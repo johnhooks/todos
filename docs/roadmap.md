@@ -27,7 +27,8 @@ Done when:
 - The list holds issues, modelled loosely on Linear: sub-issues, projects, labels,
   links, comments, priority and snooze. A task with steps is a parent issue with
   sub-issues; statuses do not cascade.
-- Every change is logged with who made it and why, in a log file, not the database.
+- Every change is recorded as history in the database, in the same transaction, with
+  where it came from and an optional reason. Diagnostics go to stderr.
 - Link state (merged, closed, new replies) is refreshed by Claude with the access it
   already has; the app holds no Slack, Linear or GitHub credentials and never writes
   to them.
@@ -43,7 +44,8 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 |---|---|---|
 | `add-todo-store` | The whole data model: issues and sub-issues, projects, labels, links (with URL parsing), comments, priority, snooze, who it waits on and is owed to | done |
 | `add-delete` | Soft delete, restore and purge for issues (with their sub-issues), projects and comments; deleted records hidden from reads and counts | done |
-| `add-change-log` | Every change appended to a log file with who made it, before and after, and why; a change without a reason is refused | planned |
+| `add-history` | Every change recorded as an event with old and new values, entry point and optional reason; history read per issue, per project or since a time; purge erases it | proposed |
+| `add-app-log` | Diagnostic log on stderr: `TODOS_LOG_LEVEL`; each interface logs an internal error once, with its detail | planned |
 
 ### 2. CLI
 
@@ -71,7 +73,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 ## Later
 
 - Relations between issues other than parent and child (blocks, related).
-- Feed the change log and closed issues into an end-of-day summary.
+- Feed the day's history into an end-of-day summary.
 - Run `/todos-refresh` on a schedule.
 - Theming and a considered visual design.
 
