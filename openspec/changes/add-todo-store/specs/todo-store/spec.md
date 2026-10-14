@@ -1,0 +1,264 @@
+## Purpose
+
+The todo store holds the list: each issue, its sub-issues, its status, priority and people, the rules between them, and the comments added to it over time. Every interface (CLI, MCP, web page) reads and writes through it, so the rules hold the same way everywhere.
+
+## ADDED Requirements
+
+### Requirement: Database location
+The store SHALL keep its data in one SQLite file. The file SHALL be `~/.local/share/todos/todos.db` unless the `TODOS_DB` environment variable names another path. Opening the store SHALL create the file and any missing parent directories.
+
+#### Scenario: Default location
+- **WHEN** the store is opened and `TODOS_DB` is not set
+- **THEN** it uses `~/.local/share/todos/todos.db`, creating the directory and file if they do not exist
+
+#### Scenario: Overridden location
+- **WHEN** the store is opened with `TODOS_DB=/tmp/x/test.db`
+- **THEN** it uses `/tmp/x/test.db` and does not touch the default location
+
+### Requirement: Schema upgrades
+Opening the store SHALL bring an older database up to the current schema without losing data. Opening a database written by a newer version SHALL fail with an error that says so and SHALL leave the file unchanged.
+
+#### Scenario: Older database
+- **WHEN** a database created by an earlier version is opened
+- **THEN** its schema is upgraded and its existing issues are unchanged
+
+#### Scenario: Newer database
+- **WHEN** a database whose schema version is higher than the store knows is opened
+- **THEN** opening fails with an error naming both versions, and the file is not modified
+
+### Requirement: Adding an issue
+An issue SHALL have a title that is a single non-empty line. Leading and trailing whitespace SHALL be trimmed. Every other field SHALL be optional. A new issue's status SHALL be `open` and its priority none unless given. Adding SHALL return the issue with its id and its created and updated timestamps.
+
+#### Scenario: Minimal issue
+- **WHEN** an issue is added with the title `Reply on ABC-123`
+- **THEN** it is stored with status `open`, no priority, no notes, no due date, and equal created and updated timestamps
+
+#### Scenario: Empty title
+- **WHEN** an issue is added with a title that is empty or only whitespace
+- **THEN** it is rejected and nothing is stored
+
+#### Scenario: Multi-line title
+- **WHEN** an issue is added with a title containing a line break
+- **THEN** it is rejected and nothing is stored
+
+#### Scenario: Source recorded
+- **WHEN** an issue is added with source `acme/repo`
+- **THEN** the stored issue's source is `acme/repo`
+
+### Requirement: Statuses
+An issue's status SHALL be one of `open`, `waiting`, `done` or `dropped`. Any other value SHALL be rejected. Issues SHALL never be deleted; an issue that no longer matters is `dropped`.
+
+#### Scenario: Unknown status
+- **WHEN** an issue is added or updated with status `blocked`
+- **THEN** the change is rejected and the issue is unchanged
+
+### Requirement: Priority
+An issue's priority SHALL be one of `urgent`, `high`, `medium`, `low`, or none. Any other value SHALL be rejected. Priority SHALL be removable.
+
+#### Scenario: Setting priority
+- **WHEN** an issue is set to priority `high`
+- **THEN** its priority is `high`
+
+#### Scenario: Unknown priority
+- **WHEN** an issue is set to priority `critical`
+- **THEN** the change is rejected
+
+### Requirement: Waiting on someone
+An issue with status `waiting` SHALL name who it waits on. Moving an issue out of `waiting` SHALL clear who it waits on.
+
+#### Scenario: Waiting without a name
+- **WHEN** an issue is set to `waiting` without saying who it waits on
+- **THEN** the change is rejected
+
+#### Scenario: Waiting with a name
+- **WHEN** an issue is set to `waiting` on `QA`
+- **THEN** its status is `waiting` and it waits on `QA`
+
+#### Scenario: No longer waiting
+- **WHEN** an issue waiting on `QA` is set to `open`
+- **THEN** it waits on no one
+
+### Requirement: Owed to someone
+An issue MAY name who it is owed to, independent of its status. The name SHALL be a single line, trimmed, and SHALL be removable. Closing an issue SHALL keep who it was owed to.
+
+#### Scenario: Owed to a person
+- **WHEN** an issue is added owed to `Sam`
+- **THEN** it is owed to `Sam`
+
+#### Scenario: Owed and waiting
+- **WHEN** an issue owed to `Sam` is set to `waiting` on `QA`
+- **THEN** it is owed to `Sam` and waits on `QA`
+
+### Requirement: Closing and reopening
+Setting an issue to `done` or `dropped` SHALL record when it was closed and SHALL clear any snooze. Setting a closed issue back to `open` or `waiting` SHALL clear the closed time. Moving between `done` and `dropped` SHALL keep the original closed time.
+
+#### Scenario: Done
+- **WHEN** an open issue is set to `done`
+- **THEN** its closed time is set to the time of the change
+
+#### Scenario: Reopened
+- **WHEN** a done issue is set to `open`
+- **THEN** it has no closed time
+
+#### Scenario: Closing a snoozed issue
+- **WHEN** an issue snoozed until next week is set to `done`
+- **THEN** it is no longer snoozed
+
+### Requirement: Dates
+Due dates and snooze dates SHALL be calendar dates in `YYYY-MM-DD` form, with no time of day. An invalid date SHALL be rejected. Either date SHALL be removable.
+
+#### Scenario: Invalid date
+- **WHEN** an issue is given the due date `2026-02-30`
+- **THEN** the change is rejected
+
+#### Scenario: Removing a due date
+- **WHEN** an issue's due date is cleared
+- **THEN** it has no due date
+
+### Requirement: Snoozing
+An open or waiting issue MAY be snoozed until a date. A snoozed issue SHALL be left out of lists until that date, judged by the local calendar date of the machine, unless the list asks for snoozed issues. On or after that date it SHALL be listed again without any change to the issue. Snoozing a closed issue SHALL be rejected.
+
+#### Scenario: Hidden while snoozed
+- **WHEN** an issue is snoozed until tomorrow and issues are listed today
+- **THEN** it is not returned
+
+#### Scenario: Back on the date
+- **WHEN** an issue snoozed until today is listed today
+- **THEN** it is returned
+
+#### Scenario: Asking for snoozed issues
+- **WHEN** issues are listed with snoozed issues included
+- **THEN** an issue snoozed until next week is returned
+
+#### Scenario: Snoozing a closed issue
+- **WHEN** a done issue is snoozed
+- **THEN** the change is rejected
+
+### Requirement: Sub-issues
+An issue MAY have one parent issue, given when it is added or changed later. Sub-issues SHALL be allowed to any depth. A parent that does not exist SHALL be rejected, and so SHALL a parent that would make an issue its own ancestor. Removing the parent SHALL make the issue top level. A status change on a parent SHALL NOT change its sub-issues, and a status change on a sub-issue SHALL NOT change its parent.
+
+#### Scenario: Adding a sub-issue
+- **WHEN** an issue is added with parent 4
+- **THEN** it is stored as a sub-issue of issue 4
+
+#### Scenario: Missing parent
+- **WHEN** an issue is added with parent 999 and no such issue exists
+- **THEN** it is rejected and nothing is stored
+
+#### Scenario: Cycle
+- **WHEN** issue 4 has sub-issue 5, which has sub-issue 6, and issue 4 is given parent 6
+- **THEN** the change is rejected and issue 4 is unchanged
+
+#### Scenario: Own parent
+- **WHEN** issue 4 is given parent 4
+- **THEN** the change is rejected
+
+#### Scenario: Back to top level
+- **WHEN** sub-issue 5's parent is removed
+- **THEN** issue 5 is top level
+
+#### Scenario: Closing a parent
+- **WHEN** issue 4 has three open sub-issues and issue 4 is set to `done`
+- **THEN** issue 4 is done and its three sub-issues are still open
+
+#### Scenario: Finishing every sub-issue
+- **WHEN** the last open sub-issue of issue 4 is set to `done`
+- **THEN** issue 4 keeps its status
+
+### Requirement: Updating an issue
+An update SHALL change only the fields it names and SHALL set the updated timestamp. The same validation as adding SHALL apply. An update that changes nothing SHALL write nothing. Updating an issue that does not exist SHALL fail with a not-found error.
+
+#### Scenario: Partial update
+- **WHEN** only the notes of an issue are updated
+- **THEN** the notes change, the title, status and due date are unchanged, and the updated timestamp moves forward
+
+#### Scenario: Missing issue
+- **WHEN** issue 999 is updated and no such issue exists
+- **THEN** the update fails with a not-found error
+
+### Requirement: Comments
+A comment SHALL be non-empty markdown text added to an existing issue, stored with the time it was added. Comments SHALL never be edited or removed, and SHALL NOT change the issue's notes. Adding a comment SHALL set the issue's updated timestamp.
+
+#### Scenario: Adding a comment
+- **WHEN** the comment `PM wants the existing checkout flow` is added to issue 4
+- **THEN** issue 4 has that comment with its time, and its notes are unchanged
+
+#### Scenario: Empty comment
+- **WHEN** an empty comment is added
+- **THEN** it is rejected
+
+### Requirement: Reading issues
+The store SHALL return a single issue by id with its parent, its project, its direct sub-issues, its labels, its links and its comments, or a not-found error.
+
+Listing SHALL return issues filtered by any combination of:
+- a set of statuses, default `open` and `waiting`;
+- text matched case-insensitively against title and notes;
+- a due date on or before a given date;
+- a parent (only its direct sub-issues), or top level only;
+- a project;
+- labels (issues carrying all of them);
+- a person, matched ignoring case against who it waits on or who it is owed to;
+- a set of priorities;
+- a link ref (issues with a link to it);
+- closed on or after a given time;
+- whether to include snoozed issues, default no.
+
+Every returned issue SHALL carry its parent id, its project, its labels, and the number of its direct sub-issues, in total and closed. Listed issues SHALL be ordered by priority (`urgent` first, none last), then by due date with undated issues after dated ones, then oldest first.
+
+#### Scenario: Default list
+- **WHEN** issues are listed with no filters
+- **THEN** only `open` and `waiting` issues that are not snoozed are returned
+
+#### Scenario: Text filter
+- **WHEN** issues are listed with the text `rebase`
+- **THEN** issues whose title or notes contain `Rebase` or `rebase` are returned, and no others
+
+#### Scenario: Due filter
+- **WHEN** issues are listed with due on or before `2026-10-20`
+- **THEN** only issues with a due date on or before that day are returned
+
+#### Scenario: Person filter
+- **WHEN** issues are listed for the person `qa`
+- **THEN** issues waiting on `QA` and issues owed to `QA` are returned
+
+#### Scenario: Already tracked
+- **WHEN** open issue 4 links to the pull request `acme/repo#12` and issues are listed with that link ref
+- **THEN** issue 4 is returned, and no issue without that link is
+
+#### Scenario: Done today
+- **WHEN** issues are listed with status `done` and closed on or after the start of today
+- **THEN** every issue set to `done` today is returned
+
+#### Scenario: Sub-issues of one issue
+- **WHEN** issues are listed with parent 4
+- **THEN** only the direct sub-issues of issue 4 that match the other filters are returned
+
+#### Scenario: Sub-issue progress
+- **WHEN** issue 4 has nine sub-issues, three of them done and one dropped
+- **THEN** issue 4 is returned with 9 sub-issues, 4 of them closed
+
+#### Scenario: Ordering
+- **WHEN** a low priority issue due tomorrow, an urgent undated issue, and an undated issue with no priority exist
+- **THEN** they are listed urgent, then low, then no priority
+
+### Requirement: Errors
+Every failed operation SHALL report a code, one of `not_found`, `invalid`, `conflict` or `internal`, and a message safe to show a user. An `invalid` error SHALL name the field at fault. An `internal` error's message SHALL NOT include database details, SQL, file paths or values; those SHALL be available to the caller for logging only.
+
+#### Scenario: Invalid input
+- **WHEN** an issue is added with an empty title
+- **THEN** the error has code `invalid`, field `title`, and a message saying the title is required
+
+#### Scenario: Missing record
+- **WHEN** issue 999 is read and does not exist
+- **THEN** the error has code `not_found` and a message naming issue 999
+
+#### Scenario: Internal failure
+- **WHEN** the database file cannot be written during an update
+- **THEN** the error has code `internal` and a generic message, and the detail, including the cause, is available for logging
+
+### Requirement: Timestamps
+All timestamps SHALL be stored in UTC with second precision.
+
+#### Scenario: Stored in UTC
+- **WHEN** an issue is added on a machine set to a non-UTC zone
+- **THEN** its created timestamp is stored in UTC

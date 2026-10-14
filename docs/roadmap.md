@@ -24,7 +24,10 @@ Done when:
   below it.
 - MCP over stdio: each Claude session starts `todos mcp`, so capture does not depend on
   a background server.
-- Checklists inside an item are markdown checkboxes in its notes, not sub-items.
+- The list holds issues, modelled loosely on Linear: sub-issues, projects, labels,
+  links, comments, priority and snooze. A task with steps is a parent issue with
+  sub-issues; statuses do not cascade.
+- Every change is logged with who made it and why, in a log file, not the database.
 - Link state (merged, closed, new replies) is refreshed by Claude with the access it
   already has; the app holds no Slack, Linear or GitHub credentials and never writes
   to them.
@@ -38,14 +41,14 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-todo-store` | Go module, SQLite file and migrations, items, status rules, activity log | next |
-| `add-item-links` | Links per item; URL to kind and ref (GitHub PR or issue, Linear issue, Slack thread, file, URL); empty columns for cached state | planned |
+| `add-todo-store` | The whole data model: issues and sub-issues, projects, labels, links (with URL parsing), comments, priority, snooze, who it waits on and is owed to | proposed |
+| `add-change-log` | Every change appended to a log file with who made it, before and after, and why; a change without a reason is refused | planned |
 
 ### 2. CLI
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-cli-items` | `todos add`, `list`, `show`, `done`, `wait`, `drop`, `edit` | planned |
+| `add-cli-issues` | `todos add`, `list`, `show`, `done`, `wait`, `drop`, `edit` | planned |
 | `add-cli-links` | `todos link add` and `rm`; URLs given to `todos add` become links | planned |
 | `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | planned |
 
@@ -66,7 +69,8 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 
 ## Later
 
-- Feed the activity log into an end-of-day summary.
+- Relations between issues other than parent and child (blocks, related).
+- Feed the change log and closed issues into an end-of-day summary.
 - Run `/todos-refresh` on a schedule.
 - Theming and a considered visual design.
 
