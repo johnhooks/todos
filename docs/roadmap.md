@@ -1,0 +1,83 @@
+# Roadmap
+
+What we are building and in what order. OpenSpec tracks each change; this file is the
+layer above it: the goal, the phases, and which change comes next. Update it when a
+change is proposed, archived, or the plan moves.
+
+## Goal
+
+One place for the follow-ups that come out of reviews, investigations and
+conversations, so they are not forgotten. Each item says what to do, links to where it
+came from, and shows whether it is waiting on someone else.
+
+Done when:
+
+- any Claude session, in any repo, can add an item in one call and read the list back;
+- each morning the list shows what is owed, to whom, and what is waiting on someone else.
+
+## Decisions
+
+- Go, one binary: `todos`.
+- SQLite in a local file (`~/.local/share/todos/todos.db` by default); nothing personal
+  in the repo.
+- Built in layers: data, then CLI, then MCP, then web. Each layer uses only the ones
+  below it.
+- MCP over stdio: each Claude session starts `todos mcp`, so capture does not depend on
+  a background server.
+- Checklists inside an item are markdown checkboxes in its notes, not sub-items.
+- Link state (merged, closed, new replies) is refreshed by Claude with the access it
+  already has; the app holds no Slack, Linear or GitHub credentials and never writes
+  to them.
+- Start simple. Look and feel are refined once the list is in daily use.
+
+## Phases
+
+Status: `next`, `planned`, `proposed`, `in progress`, `done`.
+
+### 1. Data
+
+| Change | Covers | Status |
+|---|---|---|
+| `add-todo-store` | Go module, SQLite file and migrations, items, status rules, activity log | next |
+| `add-item-links` | Links per item; URL to kind and ref (GitHub PR or issue, Linear issue, Slack thread, file, URL); empty columns for cached state | planned |
+
+### 2. CLI
+
+| Change | Covers | Status |
+|---|---|---|
+| `add-cli-items` | `todos add`, `list`, `show`, `done`, `wait`, `drop`, `edit` | planned |
+| `add-cli-links` | `todos link add` and `rm`; URLs given to `todos add` become links | planned |
+| `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | planned |
+
+### 3. MCP
+
+| Change | Covers | Status |
+|---|---|---|
+| `add-mcp-server` | `todos mcp` over stdio; `list_todos`, `get_todo`; registration and the global capture rule documented | planned |
+| `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link` | planned |
+| `add-link-refresh` | `stale_links`, `record_link_state`, the `/todos-refresh` skill | planned |
+
+### 4. Web
+
+| Change | Covers | Status |
+|---|---|---|
+| `add-web-list` | htmx page: Open, Waiting by person, Done today; text filter | planned |
+| `add-web-actions` | Quick add with pasted URLs; done, wait, drop inline; notes with tickable checkboxes | planned |
+
+## Later
+
+- Feed the activity log into an end-of-day summary.
+- Run `/todos-refresh` on a schedule.
+- Theming and a considered visual design.
+
+## Out of scope
+
+Other users, sharing, sync between machines, mobile, notifications, writing to Slack,
+Linear or GitHub.
+
+## Working rules
+
+- Changes are scaffolded one at a time when their phase comes up, so later decisions
+  can still reshape them.
+- Specs and tests use made-up examples (`acme/repo#12`, `ABC-123`), never real names,
+  tickets or PRs.

@@ -1,0 +1,4 @@
+# Personal data stays out of the repo; it lives in tmp/.
+tmp/
+*.db
+.DS_Store
