@@ -28,7 +28,8 @@ Done when:
   links, comments, priority and snooze. A task with steps is a parent issue with
   sub-issues; statuses do not cascade.
 - Every change is recorded as history in the database, in the same transaction, with
-  where it came from and an optional reason. Diagnostics go to stderr.
+  where it came from and an optional reason. Diagnostics go to a log file beside the
+  database.
 - Link state (merged, closed, new replies) is refreshed by Claude with the access it
   already has; the app holds no Slack, Linear or GitHub credentials and never writes
   to them.
@@ -45,7 +46,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `add-todo-store` | The whole data model: issues and sub-issues, projects, labels, links (with URL parsing), comments, priority, snooze, who it waits on and is owed to | done |
 | `add-delete` | Soft delete, restore and purge for issues (with their sub-issues), projects and comments; deleted records hidden from reads and counts | done |
 | `add-history` | Every change recorded as an event with old and new values, entry point and optional reason; history read per issue, per project or since a time; purge erases it | proposed |
-| `add-app-log` | Diagnostic log on stderr: `TODOS_LOG_LEVEL`; each interface logs an internal error once, with its detail | planned |
+| `add-log` | Structured JSON log file beside the database: every operation with its outcome and duration, internal errors with their detail, no record content; `TODOS_LOG_LEVEL` | proposed |
 
 ### 2. CLI
 
