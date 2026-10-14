@@ -34,7 +34,7 @@ func (s *Store) AddLink(ctx context.Context, issueID int64, input string) (Link,
 		if err != nil {
 			return false, errs.Field("url", "Link must be a URL or an absolute path.")
 		}
-		if _, err := loadIssueRow(ctx, tx, issueID); err != nil {
+		if _, err := liveIssue(ctx, tx, issueID); err != nil {
 			return false, err
 		}
 		var dup int
@@ -68,6 +68,9 @@ func (s *Store) RemoveLink(ctx context.Context, linkID int64) error {
 		}
 		if err != nil {
 			return false, fmt.Errorf("could not find link, %w", err)
+		}
+		if _, err := liveIssue(ctx, tx, issueID); err != nil {
+			return false, err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM links WHERE id = ?`, linkID); err != nil {
 			return false, fmt.Errorf("could not delete link, %w", err)

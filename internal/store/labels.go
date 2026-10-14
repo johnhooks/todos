@@ -23,7 +23,7 @@ func (s *Store) AddLabel(ctx context.Context, issueID int64, name string) error 
 		if err != nil {
 			return false, err
 		}
-		if _, err := loadIssueRow(ctx, tx, issueID); err != nil {
+		if _, err := liveIssue(ctx, tx, issueID); err != nil {
 			return false, err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO labels (name) VALUES (?) ON CONFLICT(name) DO NOTHING`, name); err != nil {
@@ -44,7 +44,7 @@ func (s *Store) AddLabel(ctx context.Context, issueID int64, name string) error 
 // RemoveLabel takes a label off an issue; the label itself stays.
 func (s *Store) RemoveLabel(ctx context.Context, issueID int64, name string) error {
 	return s.write(ctx, "remove_label", func(tx *sql.Tx, now string) (bool, error) {
-		if _, err := loadIssueRow(ctx, tx, issueID); err != nil {
+		if _, err := liveIssue(ctx, tx, issueID); err != nil {
 			return false, err
 		}
 		var labelID int64
@@ -69,7 +69,7 @@ func (s *Store) RemoveLabel(ctx context.Context, issueID int64, name string) err
 func (s *Store) ListLabels(ctx context.Context) ([]LabelCount, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT l.name, COUNT(i.id) FROM labels l
 		LEFT JOIN issue_labels il ON il.label_id = l.id
-		LEFT JOIN issues i ON i.id = il.issue_id AND i.status IN ('open','waiting')
+		LEFT JOIN issues i ON i.id = il.issue_id AND i.status IN ('open','waiting') AND i.deleted_at IS NULL
 		GROUP BY l.id ORDER BY l.name`)
 	if err != nil {
 		return nil, errs.Unexpected(fmt.Errorf("could not list labels, %w", err))

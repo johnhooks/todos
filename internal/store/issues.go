@@ -73,6 +73,7 @@ type Issue struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	ClosedAt        time.Time // zero while open or waiting
+	DeletedAt       time.Time // zero while live
 	Labels          []string
 	SubIssues       int
 	SubIssuesClosed int
@@ -122,6 +123,8 @@ type issueRow struct {
 	SnoozedUntil string
 	Source       string
 	ClosedAt     string
+	DeletedAt    string
+	DeletedWith  int64
 }
 
 // explicit records which fields the caller set, for rules that treat a given
@@ -155,7 +158,7 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 		row.Priority = n
 
 		if row.ParentID != 0 {
-			parent, err := loadIssueRow(ctx, tx, row.ParentID)
+			parent, err := liveIssue(ctx, tx, row.ParentID)
 			if err != nil {
 				return false, parentError(err, row.ParentID)
 			}
@@ -163,9 +166,10 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 		}
 		if in.ProjectID != nil {
 			row.ProjectID = *in.ProjectID
-			if err := projectExists(ctx, tx, row.ProjectID); err != nil {
-				return false, err
-			}
+		}
+		// Checked even when inherited, so a sub-issue cannot land in a deleted project.
+		if err := projectExists(ctx, tx, row.ProjectID); err != nil {
+			return false, err
 		}
 
 		old := issueRow{}
@@ -193,7 +197,7 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 
 func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue, error) {
 	err := s.write(ctx, "update_issue", func(tx *sql.Tx, now string) (bool, error) {
-		old, err := loadIssueRow(ctx, tx, id)
+		old, err := liveIssue(ctx, tx, id)
 		if err != nil {
 			return false, err
 		}
@@ -323,11 +327,12 @@ func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now string) e
 func loadIssueRow(ctx context.Context, q queryer, id int64) (issueRow, error) {
 	var r issueRow
 	var parent, project sql.NullInt64
-	var waiting, owed, due, snooze, closed sql.NullString
+	var waiting, owed, due, snooze, closed, deleted sql.NullString
+	var deletedWith sql.NullInt64
 	var status string
 	err := q.QueryRowContext(ctx, `SELECT parent_id, project_id, title, notes, status, priority,
-		waiting_on, owed_to, due_on, snoozed_until, source, closed_at FROM issues WHERE id = ?`, id).
-		Scan(&parent, &project, &r.Title, &r.Notes, &status, &r.Priority, &waiting, &owed, &due, &snooze, &r.Source, &closed)
+		waiting_on, owed_to, due_on, snoozed_until, source, closed_at, deleted_at, deleted_with FROM issues WHERE id = ?`, id).
+		Scan(&parent, &project, &r.Title, &r.Notes, &status, &r.Priority, &waiting, &owed, &due, &snooze, &r.Source, &closed, &deleted, &deletedWith)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, issueNotFound(id)
 	}
@@ -337,6 +342,20 @@ func loadIssueRow(ctx context.Context, q queryer, id int64) (issueRow, error) {
 	r.ParentID, r.ProjectID = parent.Int64, project.Int64
 	r.Status = Status(status)
 	r.WaitingOn, r.OwedTo, r.DueOn, r.SnoozedUntil, r.ClosedAt = waiting.String, owed.String, due.String, snooze.String, closed.String
+	r.DeletedAt, r.DeletedWith = deleted.String, deletedWith.Int64
+	return r, nil
+}
+
+// liveIssue loads an issue for a write, refusing one that is deleted. Every
+// write to an issue goes through it, so a restore gives back what was deleted.
+func liveIssue(ctx context.Context, q queryer, id int64) (issueRow, error) {
+	r, err := loadIssueRow(ctx, q, id)
+	if err != nil {
+		return r, err
+	}
+	if r.DeletedAt != "" {
+		return r, errs.New(errs.CodeConflict, fmt.Sprintf("Issue %d is deleted.", id))
+	}
 	return r, nil
 }
 
@@ -357,7 +376,7 @@ func checkParent(ctx context.Context, tx *sql.Tx, id, parentID int64) error {
 	if parentID == id {
 		return errs.Field("parent_id", "An issue cannot be its own parent.")
 	}
-	if _, err := loadIssueRow(ctx, tx, parentID); err != nil {
+	if _, err := liveIssue(ctx, tx, parentID); err != nil {
 		return parentError(err, parentID)
 	}
 	var found int
@@ -389,7 +408,7 @@ func (s *Store) AddComment(ctx context.Context, issueID int64, body string) (Com
 		if strings.TrimSpace(body) == "" {
 			return false, errs.Field("body", "A comment cannot be empty.")
 		}
-		if _, err := loadIssueRow(ctx, tx, issueID); err != nil {
+		if _, err := liveIssue(ctx, tx, issueID); err != nil {
 			return false, err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO comments (issue_id, body, created_at) VALUES (?, ?, ?)`, issueID, body, now)

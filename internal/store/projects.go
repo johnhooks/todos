@@ -39,8 +39,9 @@ type Project struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	ClosedAt     time.Time
-	OpenIssues   int // open or waiting
-	ClosedIssues int // done or dropped
+	DeletedAt    time.Time // zero while live
+	OpenIssues   int       // open or waiting
+	ClosedIssues int       // done or dropped
 }
 
 type NewProject struct {
@@ -63,6 +64,7 @@ type projectRow struct {
 	Status      ProjectStatus
 	TargetOn    string
 	ClosedAt    string
+	DeletedAt   string
 }
 
 func (s *Store) CreateProject(ctx context.Context, in NewProject) (Project, error) {
@@ -92,7 +94,7 @@ func (s *Store) CreateProject(ctx context.Context, in NewProject) (Project, erro
 
 func (s *Store) UpdateProject(ctx context.Context, id int64, p ProjectPatch) (Project, error) {
 	err := s.write(ctx, "update_project", func(tx *sql.Tx, now string) (bool, error) {
-		old, err := loadProjectRow(ctx, tx, id)
+		old, err := liveProject(ctx, tx, id)
 		if err != nil {
 			return false, err
 		}
@@ -148,23 +150,26 @@ func applyProjectRules(ctx context.Context, tx *sql.Tx, id int64, old, row *proj
 		row.ClosedAt = ""
 	}
 
-	var clash int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE name = ? AND id != ?`, row.Name, id).Scan(&clash)
-	if err != nil {
+	// A deleted project keeps its name until it is purged, so a restore cannot collide.
+	var clashDeleted sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT deleted_at FROM projects WHERE name = ? AND id != ?`, row.Name, id).Scan(&clashDeleted)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
 		return fmt.Errorf("could not check project name, %w", err)
+	case clashDeleted.Valid:
+		return &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "name", Msg: fmt.Sprintf("A deleted project is named %q; restore or purge it.", row.Name)}
 	}
-	if clash > 0 {
-		return &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "name", Msg: fmt.Sprintf("A project named %q already exists.", row.Name)}
-	}
-	return nil
+	return &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "name", Msg: fmt.Sprintf("A project named %q already exists.", row.Name)}
 }
 
 func loadProjectRow(ctx context.Context, q queryer, id int64) (projectRow, error) {
 	var r projectRow
-	var target, closed sql.NullString
+	var target, closed, deleted sql.NullString
 	var status string
-	err := q.QueryRowContext(ctx, `SELECT name, description, status, target_on, closed_at FROM projects WHERE id = ?`, id).
-		Scan(&r.Name, &r.Description, &status, &target, &closed)
+	err := q.QueryRowContext(ctx, `SELECT name, description, status, target_on, closed_at, deleted_at FROM projects WHERE id = ?`, id).
+		Scan(&r.Name, &r.Description, &status, &target, &closed, &deleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, errs.New(errs.CodeNotFound, fmt.Sprintf("Project %d does not exist.", id))
 	}
@@ -172,7 +177,19 @@ func loadProjectRow(ctx context.Context, q queryer, id int64) (projectRow, error
 		return r, fmt.Errorf("could not load project, %w", err)
 	}
 	r.Status = ProjectStatus(status)
-	r.TargetOn, r.ClosedAt = target.String, closed.String
+	r.TargetOn, r.ClosedAt, r.DeletedAt = target.String, closed.String, deleted.String
+	return r, nil
+}
+
+// liveProject loads a project for a write, refusing one that is deleted.
+func liveProject(ctx context.Context, q queryer, id int64) (projectRow, error) {
+	r, err := loadProjectRow(ctx, q, id)
+	if err != nil {
+		return r, err
+	}
+	if r.DeletedAt != "" {
+		return r, errs.New(errs.CodeConflict, fmt.Sprintf("Project %d is deleted.", id))
+	}
 	return r, nil
 }
 
@@ -180,7 +197,7 @@ func projectExists(ctx context.Context, q queryer, id int64) error {
 	if id == 0 {
 		return nil
 	}
-	if _, err := loadProjectRow(ctx, q, id); err != nil {
+	if _, err := liveProject(ctx, q, id); err != nil {
 		if errors.Is(err, errs.NotFound) {
 			return errs.Field("project_id", fmt.Sprintf("Project %d does not exist.", id))
 		}
@@ -189,15 +206,15 @@ func projectExists(ctx context.Context, q queryer, id int64) error {
 	return nil
 }
 
-const projectColumns = `p.id, p.name, p.description, p.status, p.target_on, p.created_at, p.updated_at, p.closed_at,
-	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.status IN ('open','waiting')),
-	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.status IN ('done','dropped'))`
+const projectColumns = `p.id, p.name, p.description, p.status, p.target_on, p.created_at, p.updated_at, p.closed_at, p.deleted_at,
+	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('open','waiting')),
+	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('done','dropped'))`
 
 func scanProject(sc interface{ Scan(...any) error }) (Project, error) {
 	var p Project
 	var status, created, updated string
-	var target, closed sql.NullString
-	if err := sc.Scan(&p.ID, &p.Name, &p.Description, &status, &target, &created, &updated, &closed, &p.OpenIssues, &p.ClosedIssues); err != nil {
+	var target, closed, deleted sql.NullString
+	if err := sc.Scan(&p.ID, &p.Name, &p.Description, &status, &target, &created, &updated, &closed, &deleted, &p.OpenIssues, &p.ClosedIssues); err != nil {
 		return p, err
 	}
 	p.Status = ProjectStatus(status)
@@ -205,6 +222,9 @@ func scanProject(sc interface{ Scan(...any) error }) (Project, error) {
 	p.CreatedAt, p.UpdatedAt = parseTime(created), parseTime(updated)
 	if closed.Valid {
 		p.ClosedAt = parseTime(closed.String)
+	}
+	if deleted.Valid {
+		p.DeletedAt = parseTime(deleted.String)
 	}
 	return p, nil
 }
@@ -220,7 +240,7 @@ func (s *Store) GetProject(ctx context.Context, id int64) (Project, error) {
 	return p, nil
 }
 
-// ListProjects returns projects with the given statuses, active and paused by default.
+// ListProjects returns live projects with the given statuses, active and paused by default.
 func (s *Store) ListProjects(ctx context.Context, statuses ...ProjectStatus) ([]Project, error) {
 	if len(statuses) == 0 {
 		statuses = []ProjectStatus{ProjectActive, ProjectPaused}
@@ -229,9 +249,17 @@ func (s *Store) ListProjects(ctx context.Context, statuses ...ProjectStatus) ([]
 	for i, st := range statuses {
 		args[i] = string(st)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+projectColumns+` FROM projects p
-		WHERE p.status IN (`+placeholders(len(args))+`)
+	return s.listProjects(ctx, `WHERE p.deleted_at IS NULL AND p.status IN (`+placeholders(len(args))+`)
 		ORDER BY p.target_on IS NULL, p.target_on, p.name`, args...)
+}
+
+// ListDeletedProjects returns deleted projects, most recently deleted first.
+func (s *Store) ListDeletedProjects(ctx context.Context) ([]Project, error) {
+	return s.listProjects(ctx, `WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC, p.id DESC`)
+}
+
+func (s *Store) listProjects(ctx context.Context, where string, args ...any) ([]Project, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+projectColumns+` FROM projects p `+where, args...)
 	if err != nil {
 		return nil, errs.Unexpected(fmt.Errorf("could not list projects, %w", err))
 	}
@@ -248,4 +276,56 @@ func (s *Store) ListProjects(ctx context.Context, statuses ...ProjectStatus) ([]
 		return nil, errs.Unexpected(fmt.Errorf("could not list projects, %w", err))
 	}
 	return out, nil
+}
+
+// DeleteProject marks a project deleted. Its issues keep it until a purge.
+func (s *Store) DeleteProject(ctx context.Context, id int64) error {
+	return s.write(ctx, "delete_project", func(tx *sql.Tx, now string) (bool, error) {
+		if _, err := liveProject(ctx, tx, id); err != nil {
+			return false, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE projects SET deleted_at = ? WHERE id = ?`, now, id); err != nil {
+			return false, fmt.Errorf("could not delete project, %w", err)
+		}
+		return true, nil
+	}, slog.Int64("project", id))
+}
+
+func (s *Store) RestoreProject(ctx context.Context, id int64) error {
+	return s.write(ctx, "restore_project", func(tx *sql.Tx, now string) (bool, error) {
+		if _, err := deletedProject(ctx, tx, id); err != nil {
+			return false, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE projects SET deleted_at = NULL WHERE id = ?`, id); err != nil {
+			return false, fmt.Errorf("could not restore project, %w", err)
+		}
+		return true, nil
+	}, slog.Int64("project", id))
+}
+
+// PurgeProject permanently removes a deleted project and takes it off its issues.
+func (s *Store) PurgeProject(ctx context.Context, id int64) error {
+	return s.write(ctx, "purge_project", func(tx *sql.Tx, now string) (bool, error) {
+		if _, err := deletedProject(ctx, tx, id); err != nil {
+			return false, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE issues SET project_id = NULL, updated_at = ? WHERE project_id = ?`, now, id); err != nil {
+			return false, fmt.Errorf("could not clear project from issues, %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id); err != nil {
+			return false, fmt.Errorf("could not purge project, %w", err)
+		}
+		return true, nil
+	}, slog.Int64("project", id))
+}
+
+func deletedProject(ctx context.Context, q queryer, id int64) (projectRow, error) {
+	r, err := loadProjectRow(ctx, q, id)
+	if err != nil {
+		return r, err
+	}
+	if r.DeletedAt == "" {
+		return r, errs.New(errs.CodeConflict, fmt.Sprintf("Project %d is not deleted.", id))
+	}
+	return r, nil
 }

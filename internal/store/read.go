@@ -23,8 +23,8 @@ type IssueDetail struct {
 }
 
 // IssueFilter narrows ListIssues. Zero values do not filter, except Statuses,
-// which defaults to open and waiting, and IncludeSnoozed, which defaults to
-// hiding issues snoozed past today.
+// which defaults to open and waiting, IncludeSnoozed, which defaults to hiding
+// issues snoozed past today, and Deleted, which defaults to live issues only.
 type IssueFilter struct {
 	Statuses       []Status
 	Text           string
@@ -38,12 +38,15 @@ type IssueFilter struct {
 	LinkRef        string // a ref or anything links.Parse recognises
 	ClosedSince    time.Time
 	IncludeSnoozed bool
+	// Only deleted issues, of every status unless Statuses is set, since they
+	// are listed to be restored or purged.
+	Deleted bool
 }
 
 const issueSelect = `SELECT i.id, i.parent_id, i.project_id, COALESCE(p.name, ''), i.title, i.notes, i.status,
-	i.priority, i.waiting_on, i.owed_to, i.due_on, i.snoozed_until, i.source, i.created_at, i.updated_at, i.closed_at,
-	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id),
-	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.status IN ('done','dropped'))
+	i.priority, i.waiting_on, i.owed_to, i.due_on, i.snoozed_until, i.source, i.created_at, i.updated_at, i.closed_at, i.deleted_at,
+	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL),
+	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND c.status IN ('done','dropped'))
 	FROM issues i LEFT JOIN projects p ON p.id = i.project_id`
 
 const issueOrder = ` ORDER BY i.priority = 0, i.priority, i.due_on IS NULL, i.due_on, i.created_at, i.id`
@@ -53,9 +56,9 @@ func scanIssue(sc interface{ Scan(...any) error }) (Issue, error) {
 	var parent, project sql.NullInt64
 	var status, created, updated string
 	var priority int
-	var waiting, owed, due, snooze, closed sql.NullString
+	var waiting, owed, due, snooze, closed, deleted sql.NullString
 	err := sc.Scan(&is.ID, &parent, &project, &is.ProjectName, &is.Title, &is.Notes, &status, &priority,
-		&waiting, &owed, &due, &snooze, &is.Source, &created, &updated, &closed, &is.SubIssues, &is.SubIssuesClosed)
+		&waiting, &owed, &due, &snooze, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssues, &is.SubIssuesClosed)
 	if err != nil {
 		return is, err
 	}
@@ -66,6 +69,9 @@ func scanIssue(sc interface{ Scan(...any) error }) (Issue, error) {
 	is.CreatedAt, is.UpdatedAt = parseTime(created), parseTime(updated)
 	if closed.Valid {
 		is.ClosedAt = parseTime(closed.String)
+	}
+	if deleted.Valid {
+		is.DeletedAt = parseTime(deleted.String)
 	}
 	return is, nil
 }
@@ -102,7 +108,9 @@ func (s *Store) GetIssue(ctx context.Context, id int64) (IssueDetail, error) {
 		}
 		d.Parent = &parent
 	}
-	if d.SubIssues, err = s.ListIssues(ctx, IssueFilter{ParentID: id, Statuses: allStatuses, IncludeSnoozed: true}); err != nil {
+	// A deleted issue's sub-issues were all deleted with it or before it.
+	sub := IssueFilter{ParentID: id, Statuses: allStatuses, IncludeSnoozed: true, Deleted: !is.DeletedAt.IsZero()}
+	if d.SubIssues, err = s.ListIssues(ctx, sub); err != nil {
 		return fail(err)
 	}
 	if d.Links, err = s.issueLinks(ctx, id); err != nil {
@@ -127,6 +135,14 @@ func (s *Store) ListIssues(ctx context.Context, f IssueFilter) ([]Issue, error) 
 	statuses := f.Statuses
 	if len(statuses) == 0 {
 		statuses = []Status{StatusOpen, StatusWaiting}
+		if f.Deleted {
+			statuses = allStatuses
+		}
+	}
+	if f.Deleted {
+		add(`i.deleted_at IS NOT NULL`)
+	} else {
+		add(`i.deleted_at IS NULL`)
 	}
 	sargs := make([]any, len(statuses))
 	for i, st := range statuses {
@@ -243,7 +259,7 @@ func (s *Store) labelsFor(ctx context.Context, ids []int64) (map[int64][]string,
 }
 
 func (s *Store) comments(ctx context.Context, issueID int64) ([]Comment, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, issue_id, body, created_at FROM comments WHERE issue_id = ? ORDER BY id`, issueID)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, issue_id, body, created_at FROM comments WHERE issue_id = ? AND deleted_at IS NULL ORDER BY id`, issueID)
 	if err != nil {
 		return nil, fmt.Errorf("could not list comments, %w", err)
 	}

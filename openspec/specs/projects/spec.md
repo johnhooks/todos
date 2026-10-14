@@ -18,7 +18,7 @@ A project SHALL have a name that is a single non-empty line, trimmed, and unique
 - **THEN** it is rejected
 
 ### Requirement: Project statuses
-A project's status SHALL be one of `active`, `paused`, `done` or `dropped`. Setting `done` or `dropped` SHALL record when it was closed; setting it back to `active` or `paused` SHALL clear that time. Projects SHALL never be deleted.
+A project's status SHALL be one of `active`, `paused`, `done` or `dropped`. Setting `done` or `dropped` SHALL record when it was closed; setting it back to `active` or `paused` SHALL clear that time. A project SHALL be removable only as described in Deleting a project.
 
 #### Scenario: Unknown status
 - **WHEN** a project is set to status `archived`
@@ -56,3 +56,33 @@ The store SHALL return a project by id with its open and closed issue counts, an
 #### Scenario: Default list
 - **WHEN** projects are listed with no filter
 - **THEN** only `active` and `paused` projects are returned
+
+### Requirement: Deleting a project
+Deleting a project SHALL mark it deleted with the time of the change and SHALL NOT change its issues, which keep the project. Restoring it SHALL clear the mark. Purging SHALL permanently remove a deleted project and remove it from every issue that had it; the issues themselves SHALL remain. Deleting a deleted project, or restoring or purging one that is not deleted, SHALL fail with a conflict error.
+
+#### Scenario: Issues survive a delete
+- **WHEN** project `Billing migration` with open issue 4 is deleted
+- **THEN** issue 4 is still open and still in `Billing migration`
+
+#### Scenario: Purging a project
+- **WHEN** deleted project `Billing migration` with issue 4 is purged
+- **THEN** the project no longer exists and issue 4 exists with no project
+
+#### Scenario: Purging a live project
+- **WHEN** a project that is not deleted is purged
+- **THEN** the purge fails with a conflict error and the project is unchanged
+
+### Requirement: Deleted projects
+A deleted project SHALL be left out of project listings unless the listing asks for deleted projects only. Getting a deleted project by id SHALL return it with its deleted time. Updating a deleted project, or putting an issue in it, SHALL fail with a conflict error. A deleted project SHALL keep its name, so creating a project with the same name ignoring case SHALL be rejected until it is purged.
+
+#### Scenario: Hidden from the list
+- **WHEN** active project `Billing migration` is deleted and projects are listed with no filter
+- **THEN** it is not returned
+
+#### Scenario: Moving an issue into a deleted project
+- **WHEN** issue 7 is put in deleted project `Billing migration`
+- **THEN** the change is rejected and issue 7 is unchanged
+
+#### Scenario: Name held by a deleted project
+- **WHEN** project `Billing migration` is deleted and a project named `billing migration` is created
+- **THEN** it is rejected

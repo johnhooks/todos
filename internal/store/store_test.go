@@ -107,8 +107,8 @@ func TestMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Open() error = %v", err)
 	}
-	if v := userVersion(t, s); v != 1 {
-		t.Errorf("user_version after first open = %d, want 1", v)
+	if v := userVersion(t, s); v != 2 {
+		t.Errorf("user_version after first open = %d, want 2", v)
 	}
 	s.Close()
 
@@ -117,8 +117,8 @@ func TestMigrations(t *testing.T) {
 		t.Fatalf("second Open() error = %v", err)
 	}
 	defer s.Close()
-	if v := userVersion(t, s); v != 1 {
-		t.Errorf("user_version after second open = %d, want 1", v)
+	if v := userVersion(t, s); v != 2 {
+		t.Errorf("user_version after second open = %d, want 2", v)
 	}
 }
 
@@ -143,7 +143,7 @@ func TestOpenRefusesNewerDatabase(t *testing.T) {
 		t.Fatal("Open() succeeded on a newer database")
 	}
 	_, msg := errs.Public(err)
-	if !strings.Contains(msg, "7") || !strings.Contains(msg, "1") {
+	if !strings.Contains(msg, "7") || !strings.Contains(msg, "2") {
 		t.Errorf("error %q does not name both versions", msg)
 	}
 	after, err := os.ReadFile(path)
@@ -155,6 +155,8 @@ func TestOpenRefusesNewerDatabase(t *testing.T) {
 	}
 }
 
+// The v1 rows are written with SQL because the store's own queries need the
+// columns later migrations add.
 func TestUpgradeKeepsData(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
@@ -163,35 +165,43 @@ func TestUpgradeKeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	v1 := fstest.MapFS{"0001_initial.sql": {Data: initial}}
-	s, err := open(ctx, path, v1)
+	s, err := open(ctx, path, fstest.MapFS{"0001_initial.sql": {Data: initial}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	is, err := s.AddIssue(ctx, NewIssue{Title: "Survive the upgrade"})
-	if err != nil {
-		t.Fatal(err)
+	now := "2026-10-14T09:00:00Z"
+	for _, q := range []string{
+		`INSERT INTO projects (id, name, created_at, updated_at) VALUES (1, 'Billing migration', '` + now + `', '` + now + `')`,
+		`INSERT INTO issues (id, project_id, title, created_at, updated_at) VALUES (1, 1, 'Survive the upgrade', '` + now + `', '` + now + `')`,
+		`INSERT INTO comments (issue_id, body, created_at) VALUES (1, 'still here', '` + now + `')`,
+	} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s.Close()
 
-	v2 := fstest.MapFS{
-		"0001_initial.sql": {Data: initial},
-		"0002_scratch.sql": {Data: []byte("CREATE TABLE scratch (id INTEGER PRIMARY KEY);")},
-	}
-	s, err = open(ctx, path, v2)
+	s, err = Open(ctx, path)
 	if err != nil {
-		t.Fatalf("upgrade open() error = %v", err)
+		t.Fatalf("upgrade Open() error = %v", err)
 	}
 	defer s.Close()
 	if v := userVersion(t, s); v != 2 {
 		t.Errorf("user_version = %d, want 2", v)
 	}
-	got, err := s.GetIssue(ctx, is.ID)
+	got, err := s.GetIssue(ctx, 1)
 	if err != nil {
 		t.Fatalf("GetIssue() after upgrade error = %v", err)
 	}
-	if got.Title != "Survive the upgrade" {
-		t.Errorf("title after upgrade = %q", got.Title)
+	if got.Title != "Survive the upgrade" || !got.DeletedAt.IsZero() {
+		t.Errorf("issue after upgrade = %q, deleted %v", got.Title, got.DeletedAt)
+	}
+	if len(got.Comments) != 1 {
+		t.Errorf("comments after upgrade = %d, want 1", len(got.Comments))
+	}
+	projects, err := s.ListProjects(ctx)
+	if err != nil || len(projects) != 1 || projects[0].OpenIssues != 1 {
+		t.Errorf("ListProjects() after upgrade = %+v, %v", projects, err)
 	}
 }
 
