@@ -1,0 +1,271 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"todos/internal/errs"
+)
+
+func TestGetIssueWithEverything(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newTestStore(t)
+	proj := mustProject(t, s, "Billing migration")
+	parent := mustAdd(t, s, NewIssue{Title: "Parent", ProjectID: ptr(proj.ID)})
+	is := mustAdd(t, s, NewIssue{Title: "Middle", ParentID: parent.ID})
+	child := mustAdd(t, s, NewIssue{Title: "Child", ParentID: is.ID})
+	closedChild := mustAdd(t, s, NewIssue{Title: "Closed child", ParentID: is.ID, Status: StatusDone})
+	if err := s.AddLabel(ctx, is.ID, "review"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddLink(ctx, is.ID, "https://github.com/acme/repo/pull/12"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddComment(ctx, is.ID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddComment(ctx, is.ID, "second"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.GetIssue(ctx, is.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Parent == nil || got.Parent.ID != parent.ID {
+		t.Errorf("parent = %+v", got.Parent)
+	}
+	if got.ProjectID != proj.ID || got.ProjectName != proj.Name {
+		t.Errorf("project = %d %q", got.ProjectID, got.ProjectName)
+	}
+	if !reflect.DeepEqual(ids(got.SubIssues), []int64{child.ID, closedChild.ID}) {
+		t.Errorf("sub-issues = %v", ids(got.SubIssues))
+	}
+	if !reflect.DeepEqual(got.Labels, []string{"review"}) {
+		t.Errorf("labels = %v", got.Labels)
+	}
+	if len(got.Links) != 1 || got.Links[0].Ref != "acme/repo#12" {
+		t.Errorf("links = %+v", got.Links)
+	}
+	if len(got.Comments) != 2 || got.Comments[0].Body != "first" || got.Comments[1].Body != "second" {
+		t.Errorf("comments = %+v", got.Comments)
+	}
+	if got.SubIssues == nil || got.Issue.SubIssues != 2 || got.SubIssuesClosed != 1 {
+		t.Errorf("sub-issue counts = %d/%d", got.SubIssuesClosed, got.Issue.SubIssues)
+	}
+
+	if _, err := s.GetIssue(ctx, 999); !errors.Is(err, errs.NotFound) {
+		t.Errorf("missing issue error = %v", err)
+	}
+}
+
+// listFixture builds a small list and returns its issues by name.
+func listFixture(t *testing.T) (*Store, *clock, map[string]Issue) {
+	t.Helper()
+	ctx := context.Background()
+	s, c := newTestStore(t)
+	proj := mustProject(t, s, "Billing migration")
+	m := map[string]Issue{}
+	add := func(name string, in NewIssue) {
+		in.Title = name
+		m[name] = mustAdd(t, s, in)
+		c.advance(time.Minute)
+	}
+	add("Rebase the stacked PR", NewIssue{Notes: "after review"})
+	add("Reply on ABC-123", NewIssue{Notes: "mention the REBASE plan", Priority: PriorityHigh, OwedTo: "Sam"})
+	add("Confirm CI run", NewIssue{Status: StatusWaiting, WaitingOn: "QA", DueOn: "2026-10-20"})
+	add("Ship 50% rollout", NewIssue{DueOn: "2026-10-25", ProjectID: ptr(proj.ID)})
+	add("Ship 50 percent", NewIssue{})
+	add("Old done", NewIssue{Status: StatusDone})
+	add("Dropped", NewIssue{Status: StatusDropped})
+	add("Snoozed", NewIssue{SnoozedUntil: "2026-10-21"})
+	add("Wakes today", NewIssue{SnoozedUntil: "2026-10-14"})
+	add("Child of rebase", NewIssue{ParentID: m["Rebase the stacked PR"].ID})
+	add("Urgent", NewIssue{Priority: PriorityUrgent})
+
+	for _, l := range []struct{ issue, label string }{
+		{"Rebase the stacked PR", "review"},
+		{"Rebase the stacked PR", "git"},
+		{"Reply on ABC-123", "review"},
+	} {
+		if err := s.AddLabel(ctx, m[l.issue].ID, l.label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.AddLink(ctx, m["Reply on ABC-123"].ID, "https://github.com/acme/repo/pull/12"); err != nil {
+		t.Fatal(err)
+	}
+	return s, c, m
+}
+
+func TestListIssueFilters(t *testing.T) {
+	ctx := context.Background()
+	s, c, m := listFixture(t)
+
+	// Close one issue "today" and leave the other closed issues yesterday.
+	c.t = time.Date(2026, 10, 14, 15, 0, 0, 0, time.UTC)
+	mustUpdate(t, s, m["Ship 50 percent"].ID, IssuePatch{Status: ptr(StatusDone)})
+	startOfToday := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name    string
+		filter  IssueFilter
+		want    []string
+		wantErr error
+	}{
+		{
+			name:   "default list is open and waiting, not snoozed",
+			filter: IssueFilter{},
+			want:   []string{"Urgent", "Reply on ABC-123", "Confirm CI run", "Ship 50% rollout", "Rebase the stacked PR", "Wakes today", "Child of rebase"},
+		},
+		{name: "text matches title or notes ignoring case", filter: IssueFilter{Text: "rebase"}, want: []string{"Reply on ABC-123", "Rebase the stacked PR", "Child of rebase"}},
+		{name: "text percent is literal", filter: IssueFilter{Text: "50%", Statuses: allStatuses}, want: []string{"Ship 50% rollout"}},
+		{name: "text underscore is literal", filter: IssueFilter{Text: "_", Statuses: allStatuses}, want: nil},
+		{name: "due on or before", filter: IssueFilter{DueOnOrBefore: "2026-10-20"}, want: []string{"Confirm CI run"}},
+		{name: "error on invalid due filter", filter: IssueFilter{DueOnOrBefore: "soon"}, wantErr: errs.Invalid},
+		{name: "sub-issues of one issue", filter: IssueFilter{ParentID: m["Rebase the stacked PR"].ID}, want: []string{"Child of rebase"}},
+		{name: "top level only", filter: IssueFilter{TopLevel: true, Text: "rebase"}, want: []string{"Reply on ABC-123", "Rebase the stacked PR"}},
+		{name: "project", filter: IssueFilter{ProjectID: m["Ship 50% rollout"].ProjectID}, want: []string{"Ship 50% rollout"}},
+		{name: "one label", filter: IssueFilter{Labels: []string{"REVIEW"}}, want: []string{"Reply on ABC-123", "Rebase the stacked PR"}},
+		{name: "all labels", filter: IssueFilter{Labels: []string{"review", "git"}}, want: []string{"Rebase the stacked PR"}},
+		{name: "person matches waiting on", filter: IssueFilter{Person: "qa"}, want: []string{"Confirm CI run"}},
+		{name: "person matches owed to", filter: IssueFilter{Person: "SAM"}, want: []string{"Reply on ABC-123"}},
+		{name: "priorities", filter: IssueFilter{Priorities: []Priority{PriorityUrgent, PriorityHigh}}, want: []string{"Urgent", "Reply on ABC-123"}},
+		{name: "error on unknown priority filter", filter: IssueFilter{Priorities: []Priority{"critical"}}, wantErr: errs.Invalid},
+		{name: "already tracked by ref", filter: IssueFilter{LinkRef: "acme/repo#12"}, want: []string{"Reply on ABC-123"}},
+		{name: "already tracked by url", filter: IssueFilter{LinkRef: "https://github.com/Acme/Repo/pull/12/files"}, want: []string{"Reply on ABC-123"}},
+		{name: "done today", filter: IssueFilter{Statuses: []Status{StatusDone}, ClosedSince: startOfToday}, want: []string{"Ship 50 percent"}},
+		{name: "all done", filter: IssueFilter{Statuses: []Status{StatusDone}}, want: []string{"Ship 50 percent", "Old done"}},
+		{name: "snoozed included", filter: IssueFilter{IncludeSnoozed: true, Text: "snooze"}, want: []string{"Snoozed"}},
+		{name: "combination", filter: IssueFilter{Text: "re", Labels: []string{"review"}, Priorities: []Priority{PriorityHigh}}, want: []string{"Reply on ABC-123"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := s.ListIssues(ctx, tt.filter)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("ListIssues() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			var names []string
+			for _, is := range got {
+				names = append(names, is.Title)
+			}
+			if !reflect.DeepEqual(names, tt.want) {
+				t.Errorf("ListIssues() = %q, want %q", names, tt.want)
+			}
+		})
+	}
+}
+
+func TestSnoozeUsesLocalDate(t *testing.T) {
+	ctx := context.Background()
+	s, c := newTestStore(t)
+	mustAdd(t, s, NewIssue{Title: "Thursday", SnoozedUntil: "2026-10-15"})
+
+	tests := []struct {
+		name    string
+		now     time.Time
+		visible bool
+	}{
+		// 23:30 on the 14th in UTC-7 is already the 15th in UTC; the local date decides.
+		{name: "hidden the evening before in local time", now: time.Date(2026, 10, 14, 23, 30, 0, 0, time.FixedZone("UTC-7", -7*3600)), visible: false},
+		{name: "back on the date", now: time.Date(2026, 10, 15, 0, 5, 0, 0, time.FixedZone("UTC-7", -7*3600)), visible: true},
+		{name: "still visible after the date", now: time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC), visible: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c.t = tt.now
+			got, err := s.ListIssues(ctx, IssueFilter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(got) == 1) != tt.visible {
+				t.Errorf("visible = %v, want %v", len(got) == 1, tt.visible)
+			}
+		})
+	}
+}
+
+func TestListRowExtrasAndOrder(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("sub-issue progress", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		parent := mustAdd(t, s, NewIssue{Title: "Roll out the config to every server"})
+		for i, st := range []Status{StatusDone, StatusDone, StatusDone, StatusDropped, StatusOpen, StatusOpen, StatusOpen, StatusOpen, StatusOpen} {
+			in := NewIssue{Title: "server", ParentID: parent.ID, Status: st}
+			if i == 4 {
+				in.Status, in.WaitingOn = StatusWaiting, "ops"
+			}
+			mustAdd(t, s, in)
+		}
+		got, err := s.ListIssues(ctx, IssueFilter{TopLevel: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].SubIssues != 9 || got[0].SubIssuesClosed != 4 {
+			t.Errorf("got %d issues, progress %d/%d, want 4/9", len(got), got[0].SubIssuesClosed, got[0].SubIssues)
+		}
+	})
+
+	t.Run("ordering", func(t *testing.T) {
+		s, c := newTestStore(t)
+		add := func(title string, in NewIssue) {
+			in.Title = title
+			mustAdd(t, s, in)
+			c.advance(time.Minute)
+		}
+		add("no priority, undated, oldest", NewIssue{})
+		add("low, due tomorrow", NewIssue{Priority: PriorityLow, DueOn: "2026-10-15"})
+		add("urgent, undated", NewIssue{Priority: PriorityUrgent})
+		add("low, due today", NewIssue{Priority: PriorityLow, DueOn: "2026-10-14"})
+		add("low, undated", NewIssue{Priority: PriorityLow})
+		add("no priority, due", NewIssue{DueOn: "2026-10-30"})
+		add("no priority, undated, newest", NewIssue{})
+
+		got, err := s.ListIssues(ctx, IssueFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, is := range got {
+			names = append(names, is.Title)
+		}
+		want := []string{
+			"urgent, undated",
+			"low, due today",
+			"low, due tomorrow",
+			"low, undated",
+			"no priority, due",
+			"no priority, undated, oldest",
+			"no priority, undated, newest",
+		}
+		if !reflect.DeepEqual(names, want) {
+			t.Errorf("order = %q\nwant    %q", names, want)
+		}
+	})
+
+	t.Run("rows carry labels, project and parent", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		proj := mustProject(t, s, "P")
+		parent := mustAdd(t, s, NewIssue{Title: "parent", ProjectID: ptr(proj.ID)})
+		child := mustAdd(t, s, NewIssue{Title: "child", ParentID: parent.ID})
+		if err := s.AddLabel(ctx, child.ID, "b"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddLabel(ctx, child.ID, "a"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.ListIssues(ctx, IssueFilter{ParentID: parent.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].ParentID != parent.ID || got[0].ProjectName != "P" || !reflect.DeepEqual(got[0].Labels, []string{"a", "b"}) {
+			t.Errorf("row = %+v", got)
+		}
+	})
+}

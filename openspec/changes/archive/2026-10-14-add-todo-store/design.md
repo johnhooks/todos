@@ -2,7 +2,7 @@
 
 The repo has no code yet. The store is the bottom layer of `docs/roadmap.md`: the CLI, the MCP server and the web page all call it in later changes, and those may run as separate processes against the same file at the same time (a terminal command while a Claude session's `todos mcp` is running, for example). Requirements are in the four spec files under `specs/`.
 
-The installed toolchain is Go 1.23.
+The module requires Go 1.27 (`toolchain go1.27.2` in `go.mod`); an older installed `go` downloads that toolchain automatically. Current `modernc.org/sqlite` releases need Go 1.26 or later.
 
 ## Goals / Non-Goals
 
@@ -22,7 +22,7 @@ The installed toolchain is Go 1.23.
 
 **Driver: `modernc.org/sqlite`.** It is pure Go, so `CGO_ENABLED=0 go build` produces one static binary. `mattn/go-sqlite3` is faster but needs cgo, and speed does not matter at this size.
 
-**Connection settings.** Each open sets WAL mode, `foreign_keys=ON` and a 5 second `busy_timeout` through the DSN, so they apply to every pooled connection. WAL lets a reader and a writer in different processes proceed together; the busy timeout makes a second writer wait instead of failing with `SQLITE_BUSY`.
+**Connection settings.** Each open sets WAL mode, `foreign_keys=ON` and a 5 second `busy_timeout` through the DSN, so they apply to every pooled connection, plus `_txlock=immediate` so a transaction that reads before it writes waits for the lock instead of failing to upgrade it. A newer-version check runs on a read-only connection first, because switching to WAL modifies the file. WAL lets a reader and a writer in different processes proceed together; the busy timeout makes a second writer wait instead of failing with `SQLITE_BUSY`.
 
 **Migrations: numbered SQL files and `PRAGMA user_version`.** Each file runs in its own transaction and sets `user_version` to its number. A database above the highest number is refused. A migration library was rejected: it adds a dependency and a table for a loop over a few files.
 
@@ -132,9 +132,9 @@ type Error struct {
 }
 ```
 
-`New(code, msg)` and `Wrap(err, code, msg)` make safe errors; `Internal(err, attrs...)` makes an unsafe one. `Is` matches by code, so callers write `errors.Is(err, errs.NotFound)` and never match message text. `Public(err)` returns the code and message an API, page or MCP tool may show: the safe message, or `internal` and "Something went wrong." for anything unsafe or not made by `errs`. `LogValue` gives slog the code, message, field, attrs and the whole cause chain, so a log line holds everything a user does not see. Plain wrapping still uses `fmt.Errorf("could not open database, %w", err)` beneath an `errs.Error`.
+`New(code, msg)`, `Wrap(err, code, msg)` and `Field(field, msg)` make safe errors; `Unexpected(err, attrs...)` makes an unsafe internal one. (The match target for internal errors is `errs.Internal`, so the constructor cannot share the name.) `Is` matches by code, so callers write `errors.Is(err, errs.NotFound)` and never match message text. `Public(err)` returns the code and message an API, page or MCP tool may show: the safe message, or `internal` and "Something went wrong." for anything unsafe or not made by `errs`. `LogValue` gives slog the code, message, field, attrs and the whole cause chain, so a log line holds everything a user does not see. Plain wrapping still uses `fmt.Errorf("could not open database, %w", err)` beneath an `errs.Error`.
 
-The store returns validation, not-found and conflict failures as safe errors with plain messages ("Title must be one line.", "Issue 999 does not exist.") and every database failure as `Internal` with the operation and ids attached. The store never logs; callers log the full error and show `Public(err)`. The source service's JSON detail tree and its de-duplication are left out, because nothing here sends errors over a network as data.
+The store returns validation, not-found and conflict failures as safe errors with plain messages ("Title must be one line.", "Issue 999 does not exist.") and every database failure as `Unexpected` with the operation and ids attached. The store never logs; callers log the full error and show `Public(err)`. The source service's JSON detail tree and its de-duplication are left out, because nothing here sends errors over a network as data.
 
 **Logging: `log/slog`, carried in the context.** `internal/logging` provides `ContextWithLogger` and `LoggerFromContext` (falling back to `slog.Default()`), and `New(format)` returning a text handler by default or JSON when `TODOS_LOG_FORMAT=json`. Loggers are scoped with `.With("issue", id)` and log key/value pairs. Output goes to stderr only, because stdout will carry the MCP protocol. This follows the shape of the zap setup in another Go service in the workspace with the standard library in place of zap, so the store keeps a single dependency.
 

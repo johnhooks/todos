@@ -1,0 +1,305 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"todos/internal/errs"
+)
+
+func TestPath(t *testing.T) {
+	tests := []struct {
+		name  string
+		home  string
+		envDB string
+		want  string
+	}{
+		{name: "default under home", home: "/home/test", want: "/home/test/.local/share/todos/todos.db"},
+		{name: "TODOS_DB overrides", home: "/home/test", envDB: "/tmp/x/test.db", want: "/tmp/x/test.db"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", tt.home)
+			t.Setenv("TODOS_DB", tt.envDB)
+			got, err := Path()
+			if err != nil {
+				t.Fatalf("Path() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("Path() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOpenCreatesFileAndDirectories(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a", "b", "todos.db")
+	s, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	defer s.Close()
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("database file not created: %v", err)
+	}
+}
+
+func TestOpenSetsPragmasOnEveryConnection(t *testing.T) {
+	s, _ := newTestStore(t)
+	ctx := context.Background()
+
+	// Hold one connection so the pool has to open a second.
+	held, err := s.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	tests := []struct {
+		pragma string
+		want   string
+	}{
+		{pragma: "journal_mode", want: "wal"},
+		{pragma: "foreign_keys", want: "1"},
+		{pragma: "busy_timeout", want: "5000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.pragma, func(t *testing.T) {
+			var got string
+			if err := conn.QueryRowContext(ctx, "PRAGMA "+tt.pragma).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("PRAGMA %s = %q, want %q", tt.pragma, got, tt.want)
+			}
+		})
+	}
+}
+
+func userVersion(t *testing.T, s *Store) int {
+	t.Helper()
+	var v int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestMigrations(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "todos.db")
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("first Open() error = %v", err)
+	}
+	if v := userVersion(t, s); v != 1 {
+		t.Errorf("user_version after first open = %d, want 1", v)
+	}
+	s.Close()
+
+	s, err = Open(ctx, path)
+	if err != nil {
+		t.Fatalf("second Open() error = %v", err)
+	}
+	defer s.Close()
+	if v := userVersion(t, s); v != 1 {
+		t.Errorf("user_version after second open = %d, want 1", v)
+	}
+}
+
+func TestOpenRefusesNewerDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "todos.db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("PRAGMA user_version = 7"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = Open(ctx, path)
+	if err == nil {
+		t.Fatal("Open() succeeded on a newer database")
+	}
+	_, msg := errs.Public(err)
+	if !strings.Contains(msg, "7") || !strings.Contains(msg, "1") {
+		t.Errorf("error %q does not name both versions", msg)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("Open() modified a database it refused")
+	}
+}
+
+func TestUpgradeKeepsData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "todos.db")
+	initial, err := os.ReadFile("migrations/0001_initial.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v1 := fstest.MapFS{"0001_initial.sql": {Data: initial}}
+	s, err := open(ctx, path, v1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	is, err := s.AddIssue(ctx, NewIssue{Title: "Survive the upgrade"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	v2 := fstest.MapFS{
+		"0001_initial.sql": {Data: initial},
+		"0002_scratch.sql": {Data: []byte("CREATE TABLE scratch (id INTEGER PRIMARY KEY);")},
+	}
+	s, err = open(ctx, path, v2)
+	if err != nil {
+		t.Fatalf("upgrade open() error = %v", err)
+	}
+	defer s.Close()
+	if v := userVersion(t, s); v != 2 {
+		t.Errorf("user_version = %d, want 2", v)
+	}
+	got, err := s.GetIssue(ctx, is.ID)
+	if err != nil {
+		t.Fatalf("GetIssue() after upgrade error = %v", err)
+	}
+	if got.Title != "Survive the upgrade" {
+		t.Errorf("title after upgrade = %q", got.Title)
+	}
+}
+
+func TestErrorCodes(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newTestStore(t)
+	issue := mustAdd(t, s, NewIssue{Title: "Exists"})
+	project := mustProject(t, s, "Billing migration")
+	if _, err := s.AddLink(ctx, issue.ID, "https://github.com/acme/repo/pull/12"); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name      string
+		call      func() error
+		wantErr   error
+		wantField string
+	}{
+		{name: "invalid title", call: func() error { _, err := s.AddIssue(ctx, NewIssue{Title: " "}); return err }, wantErr: errs.Invalid, wantField: "title"},
+		{name: "missing issue", call: func() error { _, err := s.GetIssue(ctx, 999); return err }, wantErr: errs.NotFound},
+		{name: "missing issue on update", call: func() error { _, err := s.UpdateIssue(ctx, 999, IssuePatch{Title: ptr("x")}); return err }, wantErr: errs.NotFound},
+		{name: "missing project", call: func() error { _, err := s.GetProject(ctx, 999); return err }, wantErr: errs.NotFound},
+		{name: "duplicate project name", call: func() error { _, err := s.CreateProject(ctx, NewProject{Name: "billing MIGRATION"}); return err }, wantErr: errs.Conflict, wantField: "name"},
+		{name: "duplicate link", call: func() error {
+			_, err := s.AddLink(ctx, issue.ID, "https://github.com/acme/repo/pull/12/files")
+			return err
+		}, wantErr: errs.Conflict, wantField: "url"},
+		{name: "unknown project on issue", call: func() error {
+			_, err := s.UpdateIssue(ctx, issue.ID, IssuePatch{ProjectID: ptr(project.ID + 100)})
+			return err
+		}, wantErr: errs.Invalid, wantField: "project_id"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.call()
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
+			}
+			var e *errs.Error
+			if !errors.As(err, &e) || !e.Safe {
+				t.Fatalf("error %v is not a safe errs.Error", err)
+			}
+			if e.Field != tt.wantField {
+				t.Errorf("field = %q, want %q", e.Field, tt.wantField)
+			}
+		})
+	}
+}
+
+func TestInternalErrorsHideDetail(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newTestStore(t)
+	issue := mustAdd(t, s, NewIssue{Title: "Exists"})
+	s.Close() // every database call now fails
+
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{name: "add issue", call: func() error { _, err := s.AddIssue(ctx, NewIssue{Title: "x"}); return err }},
+		{name: "update issue", call: func() error { _, err := s.UpdateIssue(ctx, issue.ID, IssuePatch{Title: ptr("y")}); return err }},
+		{name: "list issues", call: func() error { _, err := s.ListIssues(ctx, IssueFilter{}); return err }},
+		{name: "get issue", call: func() error { _, err := s.GetIssue(ctx, issue.ID); return err }},
+		{name: "add label", call: func() error { return s.AddLabel(ctx, issue.ID, "x") }},
+		{name: "list projects", call: func() error { _, err := s.ListProjects(ctx); return err }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.call()
+			if !errors.Is(err, errs.Internal) {
+				t.Fatalf("error = %v, want internal", err)
+			}
+			code, msg := errs.Public(err)
+			if code != errs.CodeInternal || msg != errs.InternalMessage {
+				t.Errorf("Public() = %q, %q", code, msg)
+			}
+			if !errors.Is(err, sql.ErrConnDone) && !strings.Contains(err.Error(), "closed") {
+				t.Errorf("detail lost: %v", err)
+			}
+		})
+	}
+}
+
+func TestUnchangedUpdateWritesNothing(t *testing.T) {
+	s, c := newTestStore(t)
+	is := mustAdd(t, s, NewIssue{Title: "Same", Notes: "n", Priority: PriorityHigh})
+	c.advance(time.Hour)
+
+	got := mustUpdate(t, s, is.ID, IssuePatch{Title: ptr("Same"), Notes: ptr("n"), Priority: ptr(PriorityHigh), Status: ptr(StatusOpen)})
+	if !got.UpdatedAt.Equal(is.UpdatedAt) {
+		t.Errorf("updated_at moved from %v to %v on an unchanged update", is.UpdatedAt, got.UpdatedAt)
+	}
+}
+
+func TestTimestampsStoredInUTC(t *testing.T) {
+	s, c := newTestStore(t)
+	zone := time.FixedZone("UTC-7", -7*3600)
+	c.t = time.Date(2026, 10, 14, 20, 30, 15, 500, zone)
+
+	is := mustAdd(t, s, NewIssue{Title: "Zoned"})
+
+	var raw string
+	if err := s.db.QueryRow("SELECT created_at FROM issues WHERE id = ?", is.ID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw != "2026-10-15T03:30:15Z" {
+		t.Errorf("created_at stored as %q, want 2026-10-15T03:30:15Z", raw)
+	}
+}

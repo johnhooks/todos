@@ -1,0 +1,420 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"todos/internal/errs"
+)
+
+type Status string
+
+const (
+	StatusOpen    Status = "open"
+	StatusWaiting Status = "waiting"
+	StatusDone    Status = "done"
+	StatusDropped Status = "dropped"
+)
+
+func (s Status) valid() bool {
+	switch s {
+	case StatusOpen, StatusWaiting, StatusDone, StatusDropped:
+		return true
+	}
+	return false
+}
+
+func (s Status) closed() bool { return s == StatusDone || s == StatusDropped }
+
+type Priority string
+
+const (
+	PriorityNone   Priority = "none"
+	PriorityUrgent Priority = "urgent"
+	PriorityHigh   Priority = "high"
+	PriorityMedium Priority = "medium"
+	PriorityLow    Priority = "low"
+)
+
+// Stored as Linear numbers priority: 0 none, 1 urgent to 4 low.
+var priorityNumbers = map[Priority]int{
+	PriorityNone: 0, "": 0, PriorityUrgent: 1, PriorityHigh: 2, PriorityMedium: 3, PriorityLow: 4,
+}
+
+var priorityNames = [...]Priority{PriorityNone, PriorityUrgent, PriorityHigh, PriorityMedium, PriorityLow}
+
+func priorityNumber(p Priority) (int, error) {
+	n, ok := priorityNumbers[p]
+	if !ok {
+		return 0, errs.Field("priority", "Priority must be urgent, high, medium, low or none.")
+	}
+	return n, nil
+}
+
+type Issue struct {
+	ID              int64
+	ParentID        int64
+	ProjectID       int64
+	ProjectName     string
+	Title           string
+	Notes           string
+	Status          Status
+	Priority        Priority
+	WaitingOn       string
+	OwedTo          string
+	DueOn           string
+	SnoozedUntil    string
+	Source          string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	ClosedAt        time.Time // zero while open or waiting
+	Labels          []string
+	SubIssues       int
+	SubIssuesClosed int
+}
+
+type NewIssue struct {
+	Title        string
+	Notes        string
+	Status       Status // default open
+	Priority     Priority
+	WaitingOn    string
+	OwedTo       string
+	DueOn        string
+	SnoozedUntil string
+	Source       string
+	ParentID     int64
+	// nil takes the parent's project; a pointer to 0 means no project.
+	ProjectID *int64
+}
+
+// IssuePatch changes only the fields that are set. A pointer to the zero value
+// clears an optional field: "" for text and dates, 0 for ids, "none" for priority.
+type IssuePatch struct {
+	Title        *string
+	Notes        *string
+	Status       *Status
+	Priority     *Priority
+	WaitingOn    *string
+	OwedTo       *string
+	DueOn        *string
+	SnoozedUntil *string
+	ParentID     *int64
+	ProjectID    *int64
+}
+
+// issueRow is the stored form of an issue, comparable so updates can diff it.
+type issueRow struct {
+	ParentID     int64
+	ProjectID    int64
+	Title        string
+	Notes        string
+	Status       Status
+	Priority     int
+	WaitingOn    string
+	OwedTo       string
+	DueOn        string
+	SnoozedUntil string
+	Source       string
+	ClosedAt     string
+}
+
+// explicit records which fields the caller set, for rules that treat a given
+// value differently from one carried over.
+type explicit struct {
+	waitingOn bool
+	snooze    bool
+}
+
+func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
+	var id int64
+	err := s.write(ctx, "add_issue", func(tx *sql.Tx, now string) (bool, error) {
+		row := issueRow{
+			ParentID:     in.ParentID,
+			Title:        in.Title,
+			Notes:        in.Notes,
+			Status:       in.Status,
+			WaitingOn:    in.WaitingOn,
+			OwedTo:       in.OwedTo,
+			DueOn:        in.DueOn,
+			SnoozedUntil: in.SnoozedUntil,
+			Source:       strings.TrimSpace(in.Source),
+		}
+		if row.Status == "" {
+			row.Status = StatusOpen
+		}
+		n, err := priorityNumber(in.Priority)
+		if err != nil {
+			return false, err
+		}
+		row.Priority = n
+
+		if row.ParentID != 0 {
+			parent, err := loadIssueRow(ctx, tx, row.ParentID)
+			if err != nil {
+				return false, parentError(err, row.ParentID)
+			}
+			row.ProjectID = parent.ProjectID
+		}
+		if in.ProjectID != nil {
+			row.ProjectID = *in.ProjectID
+			if err := projectExists(ctx, tx, row.ProjectID); err != nil {
+				return false, err
+			}
+		}
+
+		old := issueRow{}
+		if err := applyIssueRules(&old, &row, true, explicit{waitingOn: in.WaitingOn != "", snooze: in.SnoozedUntil != ""}, now); err != nil {
+			return false, err
+		}
+
+		res, err := tx.ExecContext(ctx, `INSERT INTO issues
+			(parent_id, project_id, title, notes, status, priority, waiting_on, owed_to, due_on, snoozed_until, source, created_at, updated_at, closed_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			nullInt(row.ParentID), nullInt(row.ProjectID), row.Title, row.Notes, string(row.Status), row.Priority,
+			nullString(row.WaitingOn), nullString(row.OwedTo), nullString(row.DueOn), nullString(row.SnoozedUntil),
+			row.Source, now, now, nullString(row.ClosedAt))
+		if err != nil {
+			return false, fmt.Errorf("could not insert issue, %w", err)
+		}
+		id, err = res.LastInsertId()
+		return true, err
+	})
+	if err != nil {
+		return Issue{}, err
+	}
+	return s.issue(ctx, id)
+}
+
+func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue, error) {
+	err := s.write(ctx, "update_issue", func(tx *sql.Tx, now string) (bool, error) {
+		old, err := loadIssueRow(ctx, tx, id)
+		if err != nil {
+			return false, err
+		}
+		row := old
+		if p.Title != nil {
+			row.Title = *p.Title
+		}
+		if p.Notes != nil {
+			row.Notes = *p.Notes
+		}
+		if p.Status != nil {
+			row.Status = *p.Status
+		}
+		if p.Priority != nil {
+			n, err := priorityNumber(*p.Priority)
+			if err != nil {
+				return false, err
+			}
+			row.Priority = n
+		}
+		if p.WaitingOn != nil {
+			row.WaitingOn = *p.WaitingOn
+		}
+		if p.OwedTo != nil {
+			row.OwedTo = *p.OwedTo
+		}
+		if p.DueOn != nil {
+			row.DueOn = *p.DueOn
+		}
+		if p.SnoozedUntil != nil {
+			row.SnoozedUntil = *p.SnoozedUntil
+		}
+		if p.ParentID != nil {
+			row.ParentID = *p.ParentID
+		}
+		if p.ProjectID != nil {
+			row.ProjectID = *p.ProjectID
+		}
+
+		exp := explicit{
+			waitingOn: p.WaitingOn != nil && *p.WaitingOn != "",
+			snooze:    p.SnoozedUntil != nil && *p.SnoozedUntil != "",
+		}
+		if err := applyIssueRules(&old, &row, false, exp, now); err != nil {
+			return false, err
+		}
+		if row.ParentID != old.ParentID && row.ParentID != 0 {
+			if err := checkParent(ctx, tx, id, row.ParentID); err != nil {
+				return false, err
+			}
+		}
+		if row.ProjectID != old.ProjectID && row.ProjectID != 0 {
+			if err := projectExists(ctx, tx, row.ProjectID); err != nil {
+				return false, err
+			}
+		}
+		if row == old {
+			return false, nil
+		}
+
+		_, err = tx.ExecContext(ctx, `UPDATE issues SET
+			parent_id = ?, project_id = ?, title = ?, notes = ?, status = ?, priority = ?, waiting_on = ?,
+			owed_to = ?, due_on = ?, snoozed_until = ?, updated_at = ?, closed_at = ?
+			WHERE id = ?`,
+			nullInt(row.ParentID), nullInt(row.ProjectID), row.Title, row.Notes, string(row.Status), row.Priority,
+			nullString(row.WaitingOn), nullString(row.OwedTo), nullString(row.DueOn), nullString(row.SnoozedUntil),
+			now, nullString(row.ClosedAt), id)
+		if err != nil {
+			return false, fmt.Errorf("could not update issue, %w", err)
+		}
+		return true, nil
+	}, slog.Int64("issue", id))
+	if err != nil {
+		return Issue{}, err
+	}
+	return s.issue(ctx, id)
+}
+
+// applyIssueRules validates row and applies the rules that depend on the
+// previous state in old. It mutates row into what will be stored.
+func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now string) error {
+	var err error
+	if row.Title, err = singleLine("title", "Title", row.Title, true); err != nil {
+		return err
+	}
+	if !row.Status.valid() {
+		return errs.Field("status", "Status must be open, waiting, done or dropped.")
+	}
+	if row.WaitingOn, err = singleLine("waiting_on", "Waiting on", row.WaitingOn, false); err != nil {
+		return err
+	}
+	if row.OwedTo, err = singleLine("owed_to", "Owed to", row.OwedTo, false); err != nil {
+		return err
+	}
+	if err := validDate("due_on", "Due date", row.DueOn); err != nil {
+		return err
+	}
+	if err := validDate("snoozed_until", "Snooze date", row.SnoozedUntil); err != nil {
+		return err
+	}
+
+	if row.Status == StatusWaiting {
+		if row.WaitingOn == "" {
+			return errs.Field("waiting_on", "A waiting issue must say who it is waiting on.")
+		}
+	} else {
+		if exp.waitingOn {
+			return errs.Field("waiting_on", "Only a waiting issue can say who it is waiting on; set the status to waiting.")
+		}
+		row.WaitingOn = ""
+	}
+
+	if row.Status.closed() {
+		if exp.snooze {
+			return errs.Field("snoozed_until", "A done or dropped issue cannot be snoozed.")
+		}
+		row.SnoozedUntil = ""
+		if isNew || !old.Status.closed() {
+			row.ClosedAt = now
+		}
+	} else {
+		row.ClosedAt = ""
+	}
+	return nil
+}
+
+func loadIssueRow(ctx context.Context, q queryer, id int64) (issueRow, error) {
+	var r issueRow
+	var parent, project sql.NullInt64
+	var waiting, owed, due, snooze, closed sql.NullString
+	var status string
+	err := q.QueryRowContext(ctx, `SELECT parent_id, project_id, title, notes, status, priority,
+		waiting_on, owed_to, due_on, snoozed_until, source, closed_at FROM issues WHERE id = ?`, id).
+		Scan(&parent, &project, &r.Title, &r.Notes, &status, &r.Priority, &waiting, &owed, &due, &snooze, &r.Source, &closed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, issueNotFound(id)
+	}
+	if err != nil {
+		return r, fmt.Errorf("could not load issue, %w", err)
+	}
+	r.ParentID, r.ProjectID = parent.Int64, project.Int64
+	r.Status = Status(status)
+	r.WaitingOn, r.OwedTo, r.DueOn, r.SnoozedUntil, r.ClosedAt = waiting.String, owed.String, due.String, snooze.String, closed.String
+	return r, nil
+}
+
+func issueNotFound(id int64) error {
+	return errs.New(errs.CodeNotFound, fmt.Sprintf("Issue %d does not exist.", id))
+}
+
+func parentError(err error, parentID int64) error {
+	if errors.Is(err, errs.NotFound) {
+		return errs.Field("parent_id", fmt.Sprintf("Parent issue %d does not exist.", parentID))
+	}
+	return err
+}
+
+// checkParent rejects a missing parent and any parent that would make id its
+// own ancestor, walking up from the proposed parent.
+func checkParent(ctx context.Context, tx *sql.Tx, id, parentID int64) error {
+	if parentID == id {
+		return errs.Field("parent_id", "An issue cannot be its own parent.")
+	}
+	if _, err := loadIssueRow(ctx, tx, parentID); err != nil {
+		return parentError(err, parentID)
+	}
+	var found int
+	err := tx.QueryRowContext(ctx, `WITH RECURSIVE ancestors(id) AS (
+			SELECT ?
+			UNION
+			SELECT i.parent_id FROM issues i JOIN ancestors a ON i.id = a.id WHERE i.parent_id IS NOT NULL
+		)
+		SELECT COUNT(*) FROM ancestors WHERE id = ?`, parentID, id).Scan(&found)
+	if err != nil {
+		return fmt.Errorf("could not check parent, %w", err)
+	}
+	if found > 0 {
+		return errs.Field("parent_id", fmt.Sprintf("Issue %d is a sub-issue of issue %d, so it cannot be its parent.", parentID, id))
+	}
+	return nil
+}
+
+type Comment struct {
+	ID        int64
+	IssueID   int64
+	Body      string
+	CreatedAt time.Time
+}
+
+func (s *Store) AddComment(ctx context.Context, issueID int64, body string) (Comment, error) {
+	var c Comment
+	err := s.write(ctx, "add_comment", func(tx *sql.Tx, now string) (bool, error) {
+		if strings.TrimSpace(body) == "" {
+			return false, errs.Field("body", "A comment cannot be empty.")
+		}
+		if _, err := loadIssueRow(ctx, tx, issueID); err != nil {
+			return false, err
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO comments (issue_id, body, created_at) VALUES (?, ?, ?)`, issueID, body, now)
+		if err != nil {
+			return false, fmt.Errorf("could not insert comment, %w", err)
+		}
+		if err := touchIssue(ctx, tx, issueID, now); err != nil {
+			return false, err
+		}
+		id, err := res.LastInsertId()
+		c = Comment{ID: id, IssueID: issueID, Body: body, CreatedAt: parseTime(now)}
+		return true, err
+	}, slog.Int64("issue", issueID))
+	return c, err
+}
+
+func touchIssue(ctx context.Context, tx *sql.Tx, id int64, now string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE issues SET updated_at = ? WHERE id = ?`, now, id); err != nil {
+		return fmt.Errorf("could not touch issue, %w", err)
+	}
+	return nil
+}
+
+// queryer is satisfied by *sql.DB and *sql.Tx.
+type queryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}

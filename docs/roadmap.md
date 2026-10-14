@@ -41,7 +41,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-todo-store` | The whole data model: issues and sub-issues, projects, labels, links (with URL parsing), comments, priority, snooze, who it waits on and is owed to | proposed |
+| `add-todo-store` | The whole data model: issues and sub-issues, projects, labels, links (with URL parsing), comments, priority, snooze, who it waits on and is owed to | done |
 | `add-change-log` | Every change appended to a log file with who made it, before and after, and why; a change without a reason is refused | planned |
 
 ### 2. CLI
