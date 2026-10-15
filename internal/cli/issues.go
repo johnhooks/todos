@@ -1,0 +1,241 @@
+package cli
+
+import (
+	"github.com/spf13/cobra"
+
+	"todos/internal/store"
+)
+
+func (a *app) addCmd() *cobra.Command {
+	var in store.NewIssue
+	var priority, due, snooze, project string
+	cmd := &cobra.Command{
+		Use:   "add <title>",
+		Short: "Add an issue",
+		Args:  args(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, argv []string) error {
+			ctx := cmd.Context()
+			s, err := a.open(ctx)
+			if err != nil {
+				return err
+			}
+			in.Title = argv[0]
+			in.Priority = store.Priority(priority)
+			if in.Notes, err = a.text(in.Notes); err != nil {
+				return err
+			}
+			if in.DueOn, err = a.parseDate("due", due); err != nil {
+				return err
+			}
+			if in.SnoozedUntil, err = a.parseDate("snooze", snooze); err != nil {
+				return err
+			}
+			if in.WaitingOn != "" {
+				in.Status = store.StatusWaiting
+			}
+			if cmd.Flags().Changed("project") {
+				id, err := projectID(ctx, s, project, false)
+				if err != nil {
+					return err
+				}
+				in.ProjectID = &id
+			}
+			is, err := s.AddIssue(ctx, in)
+			if err != nil {
+				return err
+			}
+			return a.printIssue(is)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&in.Notes, "notes", "", "notes; - reads them from standard input")
+	f.StringVarP(&priority, "priority", "p", "", "urgent, high, medium or low")
+	f.StringVar(&in.WaitingOn, "wait-on", "", "who it waits on; makes it waiting")
+	f.StringVar(&in.OwedTo, "owed-to", "", "who it is owed to")
+	f.StringVar(&due, "due", "", "due date: YYYY-MM-DD, today or tomorrow")
+	f.StringVar(&snooze, "snooze", "", "hide it until this date")
+	f.Int64Var(&in.ParentID, "parent", 0, "parent issue id; the project is taken from it")
+	f.StringVar(&project, "project", "", "project id or name")
+	f.StringVar(&in.Source, "source", "", "where it was captured")
+	return cmd
+}
+
+var allStatuses = []store.Status{store.StatusOpen, store.StatusWaiting, store.StatusDone, store.StatusDropped}
+
+func (a *app) listCmd() *cobra.Command {
+	var f store.IssueFilter
+	var statuses, priorities []string
+	var all bool
+	var due, closedSince, project string
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List issues; open and waiting by default",
+		Args:  args(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			s, err := a.open(ctx)
+			if err != nil {
+				return err
+			}
+			for _, st := range statuses {
+				f.Statuses = append(f.Statuses, store.Status(st))
+			}
+			if all {
+				f.Statuses = allStatuses
+			}
+			for _, p := range priorities {
+				f.Priorities = append(f.Priorities, store.Priority(p))
+			}
+			if f.DueOnOrBefore, err = a.parseDate("due", due); err != nil {
+				return err
+			}
+			if f.ClosedSince, err = a.startOfDay("closed-since", closedSince); err != nil {
+				return err
+			}
+			if f.ProjectID, err = projectID(ctx, s, project, false); err != nil {
+				return err
+			}
+			issues, err := s.ListIssues(ctx, f)
+			if err != nil {
+				return err
+			}
+			return a.printIssues(issues)
+		},
+	}
+	fl := cmd.Flags()
+	fl.StringSliceVar(&statuses, "status", nil, "only these statuses (repeatable)")
+	fl.BoolVar(&all, "all", false, "every status")
+	fl.StringVar(&f.Text, "text", "", "text in the title or notes")
+	fl.StringVar(&due, "due", "", "due on or before this date")
+	fl.Int64Var(&f.ParentID, "parent", 0, "only direct sub-issues of this issue")
+	fl.BoolVar(&f.TopLevel, "top", false, "only issues without a parent")
+	fl.StringVar(&project, "project", "", "project id or name")
+	fl.StringArrayVar(&f.Labels, "label", nil, "issues carrying this label (repeatable; all must match)")
+	fl.StringVar(&f.Person, "person", "", "waiting on or owed to this person")
+	fl.StringSliceVar(&priorities, "priority", nil, "only these priorities (repeatable)")
+	fl.StringVar(&f.LinkRef, "link", "", "issues linking to this URL or ref")
+	fl.StringVar(&closedSince, "closed-since", "", "closed on or after this date")
+	fl.BoolVar(&f.IncludeSnoozed, "snoozed", false, "include snoozed issues")
+	fl.BoolVar(&f.Deleted, "deleted", false, "only deleted issues")
+	return cmd
+}
+
+func (a *app) showCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show <id>",
+		Short: "Show an issue with its sub-issues, links and comments",
+		Args:  args(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, argv []string) error {
+			id, err := parseID("an issue", argv[0])
+			if err != nil {
+				return err
+			}
+			s, err := a.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			d, err := s.GetIssue(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			return a.printDetail(d)
+		},
+	}
+}
+
+func (a *app) editCmd() *cobra.Command {
+	var title, notes, priority, status, waitOn, owedTo, due, snooze, project string
+	var parent int64
+	cmd := &cobra.Command{
+		Use:   "edit <id>",
+		Short: "Change an issue's fields; an empty value clears an optional one",
+		Args:  args(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, argv []string) error {
+			id, err := parseID("an issue", argv[0])
+			if err != nil {
+				return err
+			}
+			if !anyChanged(cmd, "title", "notes", "priority", "status", "wait-on", "owed-to", "due", "snooze", "parent", "project") {
+				return usagef("edit needs at least one field to change")
+			}
+			ctx := cmd.Context()
+			s, err := a.open(ctx)
+			if err != nil {
+				return err
+			}
+			changed := cmd.Flags().Changed
+			var p store.IssuePatch
+			if changed("title") {
+				p.Title = &title
+			}
+			if changed("notes") {
+				if notes, err = a.text(notes); err != nil {
+					return err
+				}
+				p.Notes = &notes
+			}
+			if changed("priority") {
+				pr := store.Priority(priority)
+				p.Priority = &pr
+			}
+			if changed("status") {
+				st := store.Status(status)
+				p.Status = &st
+			}
+			if changed("wait-on") {
+				p.WaitingOn = &waitOn
+			}
+			if changed("owed-to") {
+				p.OwedTo = &owedTo
+			}
+			if changed("due") {
+				if due, err = a.parseDate("due", due); err != nil {
+					return err
+				}
+				p.DueOn = &due
+			}
+			if changed("snooze") {
+				if snooze, err = a.parseDate("snooze", snooze); err != nil {
+					return err
+				}
+				p.SnoozedUntil = &snooze
+			}
+			if changed("parent") {
+				p.ParentID = &parent
+			}
+			if changed("project") {
+				pid, err := projectID(ctx, s, project, false)
+				if err != nil {
+					return err
+				}
+				p.ProjectID = &pid
+			}
+			is, err := s.UpdateIssue(ctx, id, p)
+			if err != nil {
+				return err
+			}
+			return a.printIssue(is)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&title, "title", "", "title")
+	f.StringVar(&notes, "notes", "", "notes; - reads them from standard input")
+	f.StringVarP(&priority, "priority", "p", "", "urgent, high, medium, low or none")
+	f.StringVar(&status, "status", "", "open, waiting, done or dropped")
+	f.StringVar(&waitOn, "wait-on", "", "who it waits on")
+	f.StringVar(&owedTo, "owed-to", "", "who it is owed to")
+	f.StringVar(&due, "due", "", "due date: YYYY-MM-DD, today or tomorrow")
+	f.StringVar(&snooze, "snooze", "", "hide it until this date")
+	f.Int64Var(&parent, "parent", 0, "parent issue id; 0 makes it top level")
+	f.StringVar(&project, "project", "", "project id or name; empty removes it")
+	return cmd
+}
+
+func anyChanged(cmd *cobra.Command, names ...string) bool {
+	for _, name := range names {
+		if cmd.Flags().Changed(name) {
+			return true
+		}
+	}
+	return false
+}

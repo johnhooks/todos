@@ -52,7 +52,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-cli-issues` | cobra CLI: `todos add`, `list`, `show`, `edit`, `done`, `drop`, `reopen`, `wait`; comments and labels; `rm`, `restore`, `purge`; `todos project` commands; text or `--json` output | proposed |
+| `add-cli-issues` | cobra CLI: `todos add`, `list`, `show`, `edit`, `done`, `drop`, `reopen`, `wait`; comments and labels; `rm`, `restore`, `purge`; `todos project` commands; text or `--json` output | done |
 | `add-cli-links` | `todos link add` and `rm`; URLs given to `todos add` become links | planned |
 | `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | planned |
 

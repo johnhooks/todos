@@ -1,0 +1,92 @@
+package cli
+
+import (
+	"context"
+
+	"github.com/spf13/cobra"
+
+	"todos/internal/store"
+)
+
+// statusCmd builds done, drop and reopen: each id is its own write, so one
+// failure does not stop the rest.
+func (a *app) statusCmd(name, short string, status store.Status) *cobra.Command {
+	return &cobra.Command{
+		Use:   name + " <id>...",
+		Short: short,
+		Args:  args(cobra.MinimumNArgs(1)),
+		RunE: func(cmd *cobra.Command, argv []string) error {
+			ids, err := parseIDs("an issue", argv)
+			if err != nil {
+				return err
+			}
+			return a.eachIssue(cmd.Context(), ids, func(s *store.Store, id int64) (store.Issue, error) {
+				st := status
+				return s.UpdateIssue(cmd.Context(), id, store.IssuePatch{Status: &st})
+			})
+		},
+	}
+}
+
+func (a *app) waitCmd() *cobra.Command {
+	var on string
+	cmd := &cobra.Command{
+		Use:   "wait <id> --on <who>",
+		Short: "Mark an issue as waiting on someone",
+		Args:  args(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, argv []string) error {
+			id, err := parseID("an issue", argv[0])
+			if err != nil {
+				return err
+			}
+			// Checked here rather than with MarkFlagRequired, whose error is
+			// untyped and would not exit as a usage error.
+			if !cmd.Flags().Changed("on") {
+				return usagef("--on is required: who the issue waits on")
+			}
+			s, err := a.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			st := store.StatusWaiting
+			is, err := s.UpdateIssue(cmd.Context(), id, store.IssuePatch{Status: &st, WaitingOn: &on})
+			if err != nil {
+				return err
+			}
+			return a.printIssue(is)
+		},
+	}
+	cmd.Flags().StringVar(&on, "on", "", "who it waits on")
+	return cmd
+}
+
+// eachIssue runs change for each id and prints every changed issue, as an
+// array with --json. Failures are printed as they happen and make it exit 1.
+func (a *app) eachIssue(ctx context.Context, ids []int64, change func(s *store.Store, id int64) (store.Issue, error)) error {
+	s, err := a.open(ctx)
+	if err != nil {
+		return err
+	}
+	changed := []store.Issue{}
+	failed := false
+	for _, id := range ids {
+		is, err := change(s, id)
+		if err != nil {
+			a.printStoreError(err)
+			failed = true
+			continue
+		}
+		changed = append(changed, is)
+	}
+	if a.json {
+		if err := a.printJSON(toIssues(changed)); err != nil {
+			return err
+		}
+	} else if len(changed) > 0 {
+		issueRows(a.stdout, changed, false)
+	}
+	if failed {
+		return errReported
+	}
+	return nil
+}

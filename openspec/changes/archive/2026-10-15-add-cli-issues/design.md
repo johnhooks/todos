@@ -19,7 +19,7 @@
 
 **One file per area, constructors with an `app`.** `root.go`, `issues.go` (add, list, show, edit), `status.go` (done, drop, reopen, wait), `notes.go` (comment, label, unlabel, labels), `delete.go`, `projects.go`, `output.go`, `errors.go`. Each command is built by a function taking `*app`, which holds the writers, the `--json` and `--reason` values, and the store. Nothing is global, so each test builds a fresh root.
 
-**The store opens lazily.** The root's `PersistentPreRunE` opens the store from `store.Path()` and `Execute` closes it after the command runs. Help and `--version` never reach it, so they do not create a database.
+**The store opens lazily.** Each command that needs the store calls `app.open`, which opens it from `store.Path()` on first use; `Execute` closes it after the command runs. Help and `--version` never call it, so they do not create a database. This replaces the first plan of opening it in the root's `PersistentPreRunE`, which would also have run for commands that never read the store.
 
 **Context carries entry point and reason.** `Execute` wraps the context with `store.WithVia(ctx, "cli")`, and the pre-run adds `store.WithReason` when `--reason` is given. `--reason` is a persistent flag on the root; reads ignore it.
 
@@ -29,7 +29,7 @@
 
 **Several ids, one write each.** `done`, `drop`, `reopen`, `rm`, `restore`, `label`'s and `unlabel`'s names each loop and call the store per item. A failure is printed and the loop continues; the exit code is 1 if anything failed. Making them one transaction would need a store batch API for a convenience the user can repeat.
 
-**Exit codes from error kinds.** `Execute` maps: nil to 0; a `usageError` (wrapping cobra's arg and flag errors through `SetFlagErrorFunc` and the `Args` validators, plus the CLI's own `--yes` and empty-edit checks) to 2; anything else to 1. cobra's own error and usage printing is silenced (`SilenceErrors`, `SilenceUsage`) so `Execute` prints every error once, in text or JSON.
+**Exit codes from error kinds.** `Execute` maps: nil to 0; a `usageError` (wrapping cobra's arg and flag errors through `SetFlagErrorFunc` and the `Args` validators, plus the CLI's own `--yes`, `--on` and empty-edit checks) to 2; anything else to 1. cobra's own errors for an unknown command and a missing required flag are untyped, so the root takes any arguments and reports a leftover one as an unknown command itself, and `wait` checks `--on` itself rather than marking it required. In JSON a usage error has code `usage`. cobra's own error and usage printing is silenced (`SilenceErrors`, `SilenceUsage`) so `Execute` prints every error once, in text or JSON.
 
 **Error text.** A safe error prints `todos: <message>`. An internal error prints `todos: Something went wrong. Details are in <dir>/todos.log.`, the directory being the database's. With `--json` the same goes to stderr as `{"error":{"code":..., "message":..., "field":...}}`. The store has already logged the internal detail, so the CLI does not log it again.
 

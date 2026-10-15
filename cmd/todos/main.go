@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
-	"fmt"
-	"io"
 	"os"
 
+	"todos/internal/cli"
 	"todos/internal/logging"
 	"todos/internal/store"
 )
@@ -25,27 +22,7 @@ func main() {
 	}
 	ctx := logging.ContextWithLogger(context.Background(), logger)
 
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	code := cli.Execute(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, version)
 	closer.Close()
 	os.Exit(code)
-}
-
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("todos", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	showVersion := fs.Bool("version", false, "print the version and exit")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 2
-	}
-
-	if *showVersion {
-		fmt.Fprintln(stdout, version)
-		return 0
-	}
-
-	fmt.Fprintln(stderr, "todos: no commands yet; see docs/roadmap.md")
-	return 2
 }

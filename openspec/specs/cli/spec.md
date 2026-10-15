@@ -1,0 +1,177 @@
+# cli Specification
+
+## Purpose
+
+The `todos` command line reads and changes the list from a terminal, for John and for any Claude session with shell access, through the same store and rules as every other layer.
+
+## Requirements
+
+### Requirement: Commands
+`todos` SHALL offer these commands. Issues use flat verbs: `add`, `list`, `show`, `edit`, `done`, `drop`, `reopen`, `wait`, `comment`, `label`, `unlabel`, `labels`, `rm`, `restore` and `purge`. Projects sit under `project`: `project add`, `project list`, `project show`, `project edit`, `project rm`, `project restore` and `project purge`. `todos --help` and `todos <command> --help` SHALL describe the commands and their flags. `todos --version` SHALL print the version.
+
+#### Scenario: Help
+- **WHEN** `todos --help` is run
+- **THEN** it lists every command and exits 0
+
+#### Scenario: Unknown command
+- **WHEN** `todos finish 4` is run
+- **THEN** it prints a usage error naming `finish` and exits 2
+
+### Requirement: Database and entry point
+Every command SHALL use the database named by `TODOS_DB`, or the default location when it is unset. Every write SHALL record `cli` as its entry point. A write command given `--reason` SHALL record that reason with the write. Help and `--version` SHALL NOT open or create the database.
+
+#### Scenario: Reason recorded
+- **WHEN** `todos drop 4 --reason "superseded by ABC-9"` is run
+- **THEN** issue 4's history shows the change with entry point `cli` and reason `superseded by ABC-9`
+
+#### Scenario: Version without a database
+- **WHEN** `todos --version` is run with `TODOS_DB` naming a file that does not exist
+- **THEN** it prints the version and the file is not created
+
+### Requirement: Adding an issue
+`todos add <title>` SHALL add an issue and print it. Flags SHALL set its notes (`--notes`), priority (`--priority`, `-p`), who it waits on (`--wait-on`, which also makes it `waiting`), who it is owed to (`--owed-to`), due date (`--due`), snooze date (`--snooze`), parent (`--parent`), project (`--project`) and source (`--source`). `--notes -` SHALL read the notes from standard input.
+
+#### Scenario: Add with flags
+- **WHEN** `todos add "Reply on ABC-123" -p high --due 2026-10-20 --owed-to Sam` is run
+- **THEN** an open issue with that title, priority `high`, due `2026-10-20` and owed to `Sam` is added and printed with its id
+
+#### Scenario: Add waiting
+- **WHEN** `todos add "Review acme/repo#12" --wait-on QA` is run
+- **THEN** the issue is added with status `waiting`, waiting on `QA`
+
+#### Scenario: Sub-issue in a project
+- **WHEN** `todos add "Write tests" --parent 4` is run and issue 4 is in project `Billing`
+- **THEN** the new issue is a sub-issue of 4 in `Billing`
+
+### Requirement: Listing issues
+`todos list` SHALL list issues using the store's defaults: `open` and `waiting`, not snoozed, in the store's order. Flags SHALL narrow it: `--status` (repeatable), `--all` (every status), `--text`, `--due` (on or before), `--parent`, `--top`, `--project`, `--label` (repeatable, all required), `--person`, `--priority` (repeatable), `--link`, `--closed-since` (a date, from the start of that local day), `--snoozed` (include snoozed issues) and `--deleted` (only deleted issues). Each listed issue SHALL show its id, priority, status, title, and when set its due date, who it waits on, who it is owed to, its project, its labels and its sub-issue progress.
+
+#### Scenario: Default list
+- **WHEN** `todos list` is run
+- **THEN** open and waiting issues that are not snoozed are listed, and no others
+
+#### Scenario: Waiting on a person
+- **WHEN** `todos list --person qa` is run
+- **THEN** issues waiting on `QA` or owed to `QA` are listed
+
+#### Scenario: Done today
+- **WHEN** `todos list --status done --closed-since today` is run
+- **THEN** every issue set to `done` today is listed
+
+#### Scenario: Empty list
+- **WHEN** no issue matches
+- **THEN** it prints that no issues match and exits 0
+
+### Requirement: Showing an issue
+`todos show <id>` SHALL print every field of the issue that is set, its parent, its project, its labels, its sub-issues, its links and its comments with their times. A deleted issue SHALL be shown marked as deleted.
+
+#### Scenario: Show
+- **WHEN** `todos show 4` is run and issue 4 has two sub-issues and a comment
+- **THEN** the output includes the title, status, both sub-issues and the comment
+
+#### Scenario: Missing issue
+- **WHEN** `todos show 99` is run and there is no issue 99
+- **THEN** it prints `Issue 99 does not exist.` and exits 1
+
+### Requirement: Changing status
+`todos done`, `todos drop` and `todos reopen` SHALL set each issue they are given to `done`, `dropped` or `open`. `todos wait <id> --on <who>` SHALL set the issue to `waiting` on that person, and SHALL be rejected without `--on`. Each command SHALL print the issue after the change. A command given several ids SHALL change each in its own write, report each failure, and exit 1 if any failed.
+
+#### Scenario: Done
+- **WHEN** `todos done 4` is run on an open issue
+- **THEN** issue 4 is `done` with a closed time, and is printed
+
+#### Scenario: Several ids, one missing
+- **WHEN** `todos done 4 99` is run and there is no issue 99
+- **THEN** issue 4 is `done`, an error names issue 99, and it exits 1
+
+#### Scenario: Wait without a person
+- **WHEN** `todos wait 4` is run
+- **THEN** it prints a usage error saying `--on` is required, exits 2, and issue 4 is unchanged
+
+### Requirement: Editing an issue
+`todos edit <id>` SHALL change only the fields whose flags are given: `--title`, `--notes`, `--priority`, `--status`, `--wait-on`, `--owed-to`, `--due`, `--snooze`, `--parent` and `--project`. An empty value SHALL clear an optional field; `--priority none` SHALL clear priority; `--parent 0` and `--project ""` SHALL remove the parent and the project. `--notes -` SHALL read the notes from standard input. `todos edit` with no field flags SHALL be rejected.
+
+#### Scenario: Clearing a due date
+- **WHEN** `todos edit 4 --due ""` is run
+- **THEN** issue 4 has no due date and its other fields are unchanged
+
+#### Scenario: Nothing to change
+- **WHEN** `todos edit 4` is run with no field flags
+- **THEN** it prints a usage error and exits 2
+
+### Requirement: Dates
+Date flags SHALL accept `YYYY-MM-DD`, `today` and `tomorrow`, judged by the local calendar date. Any other value SHALL be rejected as invalid input naming the flag.
+
+#### Scenario: Snooze until tomorrow
+- **WHEN** `todos edit 4 --snooze tomorrow` is run on 2026-10-14
+- **THEN** issue 4 is snoozed until `2026-10-15`
+
+#### Scenario: Unreadable date
+- **WHEN** `todos add "x" --due friday` is run
+- **THEN** it prints an error naming `--due`, exits 1, and nothing is added
+
+### Requirement: Comments and labels
+`todos comment <id> <text>` SHALL add a comment to the issue; `-` as the text SHALL read it from standard input. `todos label <id> <name>...` SHALL add each label and `todos unlabel <id> <name>...` SHALL remove each. `todos labels` SHALL list every label with its number of open and waiting issues.
+
+#### Scenario: Labelling
+- **WHEN** `todos label 4 review urgent-fix` is run
+- **THEN** issue 4 carries both labels
+
+#### Scenario: Label counts
+- **WHEN** `todos labels` is run and two open issues carry `review`
+- **THEN** `review` is listed with 2
+
+### Requirement: Deleting, restoring and purging issues
+`todos rm <id>` SHALL delete the issue with its sub-issues, `todos restore <id>` SHALL restore it, and `todos purge <id>` SHALL purge a deleted issue for good. `todos purge` without `--yes` SHALL change nothing and say that `--yes` is needed.
+
+#### Scenario: Delete and restore
+- **WHEN** `todos rm 4` and then `todos restore 4` are run
+- **THEN** issue 4 and its sub-issues are listed again
+
+#### Scenario: Purge needs confirmation
+- **WHEN** `todos purge 4` is run on a deleted issue without `--yes`
+- **THEN** issue 4 is unchanged, the output says `--yes` is needed, and it exits 2
+
+### Requirement: Projects
+`todos project add <name>` SHALL create a project, with `--description`, `--status` and `--target` (a date). `todos project list` SHALL list active and paused projects with their open and closed issue counts; `--status` (repeatable), `--all` and `--deleted` SHALL change which are listed. `todos project show <project>` SHALL print the project and its open and waiting issues. `todos project edit <project>` SHALL change only the fields whose flags are given: `--name`, `--description`, `--status` and `--target`. `todos project rm`, `restore` and `purge` SHALL delete, restore and purge a project, `purge` needing `--yes`. Wherever a project is named, by these commands or by `--project` on issues, it SHALL be accepted as an id or as a name ignoring case.
+
+#### Scenario: Project by name
+- **WHEN** `todos add "Draft plan" --project billing` is run and project `Billing` exists
+- **THEN** the issue is added to `Billing`
+
+#### Scenario: Unknown project name
+- **WHEN** `todos project show Nope` is run and no project has that name
+- **THEN** it prints that the project does not exist and exits 1
+
+### Requirement: JSON output
+Every command given `--json` SHALL print one JSON value on standard output instead of text: an issue, project or label list as an array, a single issue or project as an object, and for a command over several ids an array of the changed issues. Field names SHALL be snake_case, unset optional fields SHALL be omitted, dates SHALL be `YYYY-MM-DD` and times RFC 3339 in UTC. With `--json`, an error SHALL be printed to standard error as an object with `code`, `message` and, for invalid input, `field`.
+
+#### Scenario: List as JSON
+- **WHEN** `todos list --json` is run
+- **THEN** standard output parses as a JSON array of issues, each with `id`, `title` and `status`
+
+#### Scenario: Error as JSON
+- **WHEN** `todos show 99 --json` is run and there is no issue 99
+- **THEN** standard error holds `{"error":{"code":"not_found","message":"Issue 99 does not exist."}}` and it exits 1
+
+### Requirement: Errors and exit codes
+A command SHALL exit 0 on success, 1 when the store rejects or fails an operation, and 2 on a usage error (an unknown command or flag, missing or extra arguments, an id that is not a number). A rejected operation SHALL print the store's message on standard error. An internal error SHALL print the generic message and the path of the log file holding the detail, and SHALL NOT print the detail.
+
+#### Scenario: Rejected write
+- **WHEN** `todos edit 4 --priority critical` is run
+- **THEN** it prints the store's message about priority on standard error and exits 1
+
+#### Scenario: Internal failure
+- **WHEN** a command fails because the database cannot be read
+- **THEN** it prints `Something went wrong.` and the log file's path, without the cause, and exits 1
+
+#### Scenario: Id not a number
+- **WHEN** `todos done four` is run
+- **THEN** it prints a usage error and exits 2
+
+### Requirement: Command log
+Each command SHALL be logged once when it finishes, with the command's name, its exit code and its duration, and without its arguments or flag values.
+
+#### Scenario: Logged command
+- **WHEN** `todos add "Reply on ABC-123"` is run
+- **THEN** the log holds an entry for command `add` with exit code 0, and no line contains `Reply on ABC-123`

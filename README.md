@@ -3,13 +3,40 @@
 A personal list of follow-ups, modelled loosely on Linear: issues and
 sub-issues, projects, labels, links to pull requests, tickets and threads,
 comments, priority and snooze. One SQLite file, read and written through a
-single Go store. A CLI, an MCP server for Claude sessions, and a web page
-come next; see `docs/roadmap.md`.
+single Go store, with a command line in front of it. An MCP server for
+Claude sessions and a web page come next; see `docs/roadmap.md`.
 
 ```shell
 make build   # ./todos
 make test    # go test ./...
+make fmt     # gofmt -w .
+make check   # formatting, go vet, staticcheck, tests with -race; run before committing
 ```
+
+`make check` needs staticcheck built with Go 1.27 or later:
+`GOTOOLCHAIN=go1.27.2 go install honnef.co/go/tools/cmd/staticcheck@latest`.
+
+## Usage
+
+```shell
+todos add "Reply on ABC-123" --due tomorrow --owed-to Sam -p high
+todos list                          # open and waiting, not snoozed
+todos list --person sam --json      # waiting on or owed to Sam, as JSON
+todos show 4
+todos edit 4 --due ""               # an empty value clears a field
+todos wait 4 --on QA
+todos done 4 7 --reason "merged in acme/repo#12"
+todos comment 4 -                   # the comment from standard input
+todos label 4 review
+todos rm 4                          # restore brings it back; purge --yes ends it
+todos project add Billing --target 2026-11-30
+todos add "Draft plan" --project billing
+```
+
+Every command takes `--json`, and writes take `--reason`, which is kept in the
+issue's history. `todos --help` lists the commands and `todos --version`
+prints the version. Exit codes: 0 on success, 1 when the store rejects or
+fails a command, 2 for a usage error.
 
 The database lives at `~/.local/share/todos/todos.db`. Set `TODOS_DB` to use
 another file. The log, `todos.log`, is JSON lines in the same directory;

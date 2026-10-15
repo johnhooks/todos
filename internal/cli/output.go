@@ -1,0 +1,277 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"todos/internal/store"
+)
+
+// The JSON types are the CLI's own, so a field added to a store struct does
+// not change what scripts and Claude sessions read.
+
+type issueOut struct {
+	ID                  int64      `json:"id"`
+	Title               string     `json:"title"`
+	Status              string     `json:"status"`
+	Priority            string     `json:"priority,omitempty"`
+	Notes               string     `json:"notes,omitempty"`
+	WaitingOn           string     `json:"waiting_on,omitempty"`
+	OwedTo              string     `json:"owed_to,omitempty"`
+	DueOn               string     `json:"due_on,omitempty"`
+	SnoozedUntil        string     `json:"snoozed_until,omitempty"`
+	Source              string     `json:"source,omitempty"`
+	ParentID            int64      `json:"parent_id,omitempty"`
+	ProjectID           int64      `json:"project_id,omitempty"`
+	Project             string     `json:"project,omitempty"`
+	Labels              []string   `json:"labels,omitempty"`
+	SubIssueCount       int        `json:"sub_issue_count,omitempty"`
+	SubIssueClosedCount int        `json:"sub_issue_closed_count,omitempty"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+	ClosedAt            *time.Time `json:"closed_at,omitempty"`
+	DeletedAt           *time.Time `json:"deleted_at,omitempty"`
+}
+
+type issueDetailOut struct {
+	issueOut
+	Parent    *issueOut    `json:"parent,omitempty"`
+	SubIssues []issueOut   `json:"sub_issues,omitempty"`
+	Links     []linkOut    `json:"links,omitempty"`
+	Comments  []commentOut `json:"comments,omitempty"`
+}
+
+type linkOut struct {
+	ID        int64      `json:"id"`
+	Kind      string     `json:"kind"`
+	Ref       string     `json:"ref"`
+	URL       string     `json:"url"`
+	Title     string     `json:"title,omitempty"`
+	State     string     `json:"state,omitempty"`
+	CheckedAt *time.Time `json:"checked_at,omitempty"`
+}
+
+type commentOut struct {
+	ID        int64     `json:"id"`
+	IssueID   int64     `json:"issue_id"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	u := t.UTC()
+	return &u
+}
+
+func toIssue(is store.Issue) issueOut {
+	o := issueOut{
+		ID: is.ID, Title: is.Title, Status: string(is.Status), Notes: is.Notes,
+		WaitingOn: is.WaitingOn, OwedTo: is.OwedTo, DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
+		Source: is.Source, ParentID: is.ParentID, ProjectID: is.ProjectID, Project: is.ProjectName,
+		Labels: is.Labels, SubIssueCount: is.SubIssues, SubIssueClosedCount: is.SubIssuesClosed,
+		CreatedAt: is.CreatedAt.UTC(), UpdatedAt: is.UpdatedAt.UTC(),
+		ClosedAt: timePtr(is.ClosedAt), DeletedAt: timePtr(is.DeletedAt),
+	}
+	if is.Priority != store.PriorityNone {
+		o.Priority = string(is.Priority)
+	}
+	return o
+}
+
+func toIssues(issues []store.Issue) []issueOut {
+	out := make([]issueOut, len(issues))
+	for i, is := range issues {
+		out[i] = toIssue(is)
+	}
+	return out
+}
+
+func toDetail(d store.IssueDetail) issueDetailOut {
+	o := issueDetailOut{issueOut: toIssue(d.Issue), SubIssues: toIssues(d.SubIssues)}
+	if d.Parent != nil {
+		p := toIssue(*d.Parent)
+		o.Parent = &p
+	}
+	for _, l := range d.Links {
+		o.Links = append(o.Links, linkOut{ID: l.ID, Kind: string(l.Kind), Ref: l.Ref, URL: l.URL,
+			Title: l.Title, State: l.State, CheckedAt: timePtr(l.CheckedAt)})
+	}
+	for _, c := range d.Comments {
+		o.Comments = append(o.Comments, toComment(c))
+	}
+	return o
+}
+
+func toComment(c store.Comment) commentOut {
+	return commentOut{ID: c.ID, IssueID: c.IssueID, Body: c.Body, CreatedAt: c.CreatedAt.UTC()}
+}
+
+func (a *app) printJSON(v any) error {
+	enc := json.NewEncoder(a.stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+// localTime is how text output shows a stored time.
+func localTime(t time.Time) string {
+	return t.Local().Format("2006-01-02 15:04")
+}
+
+// issueRows writes one row per issue: id, priority, status, title, then the
+// details that are set.
+func issueRows(w io.Writer, issues []store.Issue, header bool) {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	if header {
+		fmt.Fprintln(tw, "ID\tPRI\tSTATUS\tTITLE\tDETAILS")
+	}
+	for _, is := range issues {
+		pri := "-"
+		if is.Priority != store.PriorityNone {
+			pri = string(is.Priority)
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", is.ID, pri, is.Status, is.Title, strings.Join(issueDetails(is), ", "))
+	}
+	tw.Flush()
+}
+
+func issueDetails(is store.Issue) []string {
+	var d []string
+	add := func(cond bool, format string, args ...any) {
+		if cond {
+			d = append(d, fmt.Sprintf(format, args...))
+		}
+	}
+	add(!is.DeletedAt.IsZero(), "deleted")
+	add(is.DueOn != "", "due %s", is.DueOn)
+	add(is.WaitingOn != "", "waiting on %s", is.WaitingOn)
+	add(is.OwedTo != "", "owed to %s", is.OwedTo)
+	add(is.SnoozedUntil != "", "snoozed until %s", is.SnoozedUntil)
+	add(is.ProjectName != "", "project %s", is.ProjectName)
+	add(len(is.Labels) > 0, "labels %s", strings.Join(is.Labels, " "))
+	add(is.SubIssues > 0, "%d/%d sub-issues closed", is.SubIssuesClosed, is.SubIssues)
+	add(is.ParentID != 0, "sub-issue of %d", is.ParentID)
+	return d
+}
+
+// printIssues prints a list, or says nothing matched.
+func (a *app) printIssues(issues []store.Issue) error {
+	if a.json {
+		return a.printJSON(toIssues(issues))
+	}
+	if len(issues) == 0 {
+		fmt.Fprintln(a.stdout, "No issues match.")
+		return nil
+	}
+	issueRows(a.stdout, issues, true)
+	return nil
+}
+
+// printIssue prints one issue as written by a command that changed it.
+func (a *app) printIssue(is store.Issue) error {
+	if a.json {
+		return a.printJSON(toIssue(is))
+	}
+	issueRows(a.stdout, []store.Issue{is}, false)
+	return nil
+}
+
+func (a *app) printDetail(d store.IssueDetail) error {
+	if a.json {
+		return a.printJSON(toDetail(d))
+	}
+	w := a.stdout
+	is := d.Issue
+	fmt.Fprintf(w, "Issue %d: %s\n", is.ID, is.Title)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	field := func(label, v string) {
+		if v != "" {
+			fmt.Fprintf(tw, "%s:\t%s\n", label, v)
+		}
+	}
+	status := string(is.Status)
+	if is.WaitingOn != "" {
+		status += " on " + is.WaitingOn
+	}
+	if !is.DeletedAt.IsZero() {
+		status += " (deleted " + localTime(is.DeletedAt) + ")"
+	}
+	field("Status", status)
+	if is.Priority != store.PriorityNone {
+		field("Priority", string(is.Priority))
+	}
+	field("Due", is.DueOn)
+	field("Owed to", is.OwedTo)
+	field("Snoozed until", is.SnoozedUntil)
+	if is.ProjectID != 0 {
+		field("Project", fmt.Sprintf("%s (%d)", is.ProjectName, is.ProjectID))
+	}
+	if d.Parent != nil {
+		field("Parent", fmt.Sprintf("%d %s", d.Parent.ID, d.Parent.Title))
+	}
+	field("Labels", strings.Join(is.Labels, " "))
+	field("Source", is.Source)
+	field("Created", localTime(is.CreatedAt))
+	field("Updated", localTime(is.UpdatedAt))
+	if !is.ClosedAt.IsZero() {
+		field("Closed", localTime(is.ClosedAt))
+	}
+	tw.Flush()
+
+	if is.Notes != "" {
+		fmt.Fprintf(w, "\nNotes:\n%s\n", indent(is.Notes))
+	}
+	if len(d.SubIssues) > 0 {
+		fmt.Fprintf(w, "\nSub-issues (%d/%d closed):\n", is.SubIssuesClosed, is.SubIssues)
+		issueRows(&indentWriter{w: w}, d.SubIssues, false)
+	}
+	if len(d.Links) > 0 {
+		fmt.Fprintln(w, "\nLinks:")
+		tw := tabwriter.NewWriter(&indentWriter{w: w}, 0, 0, 2, ' ', 0)
+		for _, l := range d.Links {
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", l.ID, l.Kind, l.Ref, l.State, l.URL)
+		}
+		tw.Flush()
+	}
+	if len(d.Comments) > 0 {
+		fmt.Fprintln(w, "\nComments:")
+		for _, c := range d.Comments {
+			fmt.Fprintf(w, "  %s (comment %d)\n%s\n", localTime(c.CreatedAt), c.ID, indent(indent(c.Body)))
+		}
+	}
+	return nil
+}
+
+func indent(s string) string {
+	return "  " + strings.ReplaceAll(s, "\n", "\n  ")
+}
+
+// indentWriter prefixes each line with two spaces, for sections under a heading.
+type indentWriter struct {
+	w       io.Writer
+	midLine bool
+}
+
+func (iw *indentWriter) Write(p []byte) (int, error) {
+	for _, line := range strings.SplitAfter(string(p), "\n") {
+		if line == "" {
+			continue
+		}
+		if !iw.midLine {
+			if _, err := io.WriteString(iw.w, "  "); err != nil {
+				return 0, err
+			}
+		}
+		if _, err := io.WriteString(iw.w, line); err != nil {
+			return 0, err
+		}
+		iw.midLine = !strings.HasSuffix(line, "\n")
+	}
+	return len(p), nil
+}
