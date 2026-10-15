@@ -118,7 +118,7 @@ func (a *app) projectListCmd() *cobra.Command {
 					st = append(st, store.ProjectStatus(v))
 				}
 				if all {
-					st = allProjectStatuses
+					st = store.ProjectStatuses()
 				}
 				projects, err = s.ListProjects(cmd.Context(), st...)
 			}

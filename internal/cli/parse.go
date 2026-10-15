@@ -52,8 +52,6 @@ func (a *app) parseDate(flag, v string) (string, error) {
 	return v, nil
 }
 
-var allProjectStatuses = []store.ProjectStatus{store.ProjectActive, store.ProjectPaused, store.ProjectDone, store.ProjectDropped}
-
 // projectID resolves a project given by id or by name ignoring case. An empty
 // ref is 0, no project. A name is looked up among live projects, or among
 // deleted ones when deleted is set; an id is passed on for the store to check.
@@ -70,7 +68,7 @@ func projectID(ctx context.Context, s *store.Store, ref string, deleted bool) (i
 	if deleted {
 		projects, err = s.ListDeletedProjects(ctx)
 	} else {
-		projects, err = s.ListProjects(ctx, allProjectStatuses...)
+		projects, err = s.ListProjects(ctx, store.ProjectStatuses()...)
 	}
 	if err != nil {
 		return 0, err

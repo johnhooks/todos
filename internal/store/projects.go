@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"todos/internal/errs"
@@ -20,13 +21,11 @@ const (
 	ProjectDropped ProjectStatus = "dropped"
 )
 
-func (s ProjectStatus) valid() bool {
-	switch s {
-	case ProjectActive, ProjectPaused, ProjectDone, ProjectDropped:
-		return true
-	}
-	return false
+func ProjectStatuses() []ProjectStatus {
+	return []ProjectStatus{ProjectActive, ProjectPaused, ProjectDone, ProjectDropped}
 }
+
+func (s ProjectStatus) valid() bool { return slices.Contains(ProjectStatuses(), s) }
 
 func (s ProjectStatus) closed() bool { return s == ProjectDone || s == ProjectDropped }
 
