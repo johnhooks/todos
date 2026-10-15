@@ -58,26 +58,27 @@ func priorityNumber(p Priority) (int, error) {
 }
 
 type Issue struct {
-	ID              int64
-	ParentID        int64
-	ProjectID       int64
-	ProjectName     string
-	Title           string
-	Notes           string
-	Status          Status
-	Priority        Priority
-	WaitingOn       string
-	OwedTo          string
-	DueOn           string
-	SnoozedUntil    string
-	Source          string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	ClosedAt        time.Time // zero while open or waiting
-	DeletedAt       time.Time // zero while live
-	Labels          []string
-	SubIssues       int
-	SubIssuesClosed int
+	ID                  int64
+	ParentID            int64
+	ProjectID           int64
+	ProjectName         string
+	Title               string
+	Notes               string
+	Status              Status
+	Priority            Priority
+	WaitingOn           string
+	OwedTo              string
+	DueOn               string
+	SnoozedUntil        string
+	Source              string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	ClosedAt            time.Time // zero while open or waiting
+	DeletedAt           time.Time // zero while live
+	Labels              []string
+	BlockedBy           []int64 // live open or waiting issues that block it
+	SubIssueCount       int     // live sub-issues
+	SubIssueClosedCount int
 }
 
 type NewIssue struct {
@@ -260,23 +261,27 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 		if row == old {
 			return false, nil
 		}
-
-		_, err = tx.ExecContext(ctx, `UPDATE issues SET
-			parent_id = ?, project_id = ?, title = ?, notes = ?, status = ?, priority = ?, waiting_on = ?,
-			owed_to = ?, due_on = ?, snoozed_until = ?, updated_at = ?, closed_at = ?
-			WHERE id = ?`,
-			nullInt(row.ParentID), nullInt(row.ProjectID), row.Title, row.Notes, string(row.Status), row.Priority,
-			nullString(row.WaitingOn), nullString(row.OwedTo), nullString(row.DueOn), nullString(row.SnoozedUntil),
-			now, nullString(row.ClosedAt), id)
-		if err != nil {
-			return false, fmt.Errorf("could not update issue, %w", err)
-		}
-		return true, record(ctx, tx, changeRow{kind: IssueUpdated, issueID: id, fields: diffFields(old.fields(), row.fields())})
+		return true, saveIssue(ctx, tx, id, old, row, now)
 	}, slog.Int64("issue", id))
 	if err != nil {
 		return Issue{}, err
 	}
 	return s.issue(ctx, id)
+}
+
+// saveIssue stores row over old and records the fields that changed.
+func saveIssue(ctx context.Context, tx *sql.Tx, id int64, old, row issueRow, now string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE issues SET
+		parent_id = ?, project_id = ?, title = ?, notes = ?, status = ?, priority = ?, waiting_on = ?,
+		owed_to = ?, due_on = ?, snoozed_until = ?, updated_at = ?, closed_at = ?
+		WHERE id = ?`,
+		nullInt(row.ParentID), nullInt(row.ProjectID), row.Title, row.Notes, string(row.Status), row.Priority,
+		nullString(row.WaitingOn), nullString(row.OwedTo), nullString(row.DueOn), nullString(row.SnoozedUntil),
+		now, nullString(row.ClosedAt), id)
+	if err != nil {
+		return fmt.Errorf("could not update issue, %w", err)
+	}
+	return record(ctx, tx, changeRow{kind: IssueUpdated, issueID: id, fields: diffFields(old.fields(), row.fields())})
 }
 
 // applyIssueRules validates row and applies the rules that depend on the

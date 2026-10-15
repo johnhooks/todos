@@ -33,6 +33,8 @@ const (
 	ProjectUpdated  ChangeKind = "project_updated"
 	ProjectDeleted  ChangeKind = "project_deleted"
 	ProjectRestored ChangeKind = "project_restored"
+	RelationAdded   ChangeKind = "relation_added"
+	RelationRemoved ChangeKind = "relation_removed"
 )
 
 // Changeset is one write: what it was, when, where it came from and why,
@@ -47,13 +49,14 @@ type Changeset struct {
 }
 
 // Change is what a write did to one record. ProjectID is set only on project
-// changes.
+// changes, and RelatedID only on relation changes, naming the other issue.
 type Change struct {
 	ID        int64
 	Kind      ChangeKind
 	IssueID   int64
 	ProjectID int64
 	CommentID int64
+	RelatedID int64
 	Fields    map[string]FieldDiff
 }
 
@@ -108,6 +111,7 @@ type changeRow struct {
 	issueID   int64
 	projectID int64
 	commentID int64
+	relatedID int64
 	fields    map[string][2]any
 }
 
@@ -121,9 +125,9 @@ func record(ctx context.Context, tx *sql.Tx, c changeRow) error {
 	if err != nil {
 		return fmt.Errorf("could not encode fields, %w", err)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO changes (changeset_id, kind, issue_id, project_id, comment_id, fields)
-		VALUES ((SELECT MAX(id) FROM changesets), ?, ?, ?, ?, ?)`,
-		string(c.kind), nullInt(c.issueID), nullInt(c.projectID), nullInt(c.commentID), string(fields))
+	_, err = tx.ExecContext(ctx, `INSERT INTO changes (changeset_id, kind, issue_id, project_id, comment_id, related_id, fields)
+		VALUES ((SELECT MAX(id) FROM changesets), ?, ?, ?, ?, ?, ?)`,
+		string(c.kind), nullInt(c.issueID), nullInt(c.projectID), nullInt(c.commentID), nullInt(c.relatedID), string(fields))
 	if err != nil {
 		return fmt.Errorf("could not record %s, %w", c.kind, err)
 	}
@@ -293,7 +297,7 @@ func (s *Store) History(ctx context.Context, v query.View) (_ query.Page[Changes
 	} else {
 		where += ` AND ` + in
 	}
-	changes := `SELECT s.id, s.at, s.op, s.via, s.reason, c.id, c.kind, c.issue_id, c.project_id, c.comment_id, c.fields` +
+	changes := `SELECT s.id, s.at, s.op, s.via, s.reason, c.id, c.kind, c.issue_id, c.project_id, c.comment_id, c.related_id, c.fields` +
 		from + where + ` ORDER BY ` + c.OrderBy + `, c.id`
 	rows, err = s.db.QueryContext(ctx, changes, append(slices.Clone(c.Args), ids...)...)
 	if err != nil {
@@ -307,12 +311,12 @@ func (s *Store) History(ctx context.Context, v query.View) (_ query.Page[Changes
 		var ch Change
 		var at, kind, fields string
 		var via, reason sql.NullString
-		var issue, project, comment sql.NullInt64
-		if err := rows.Scan(&cs.ID, &at, &cs.Op, &via, &reason, &ch.ID, &kind, &issue, &project, &comment, &fields); err != nil {
+		var issue, project, comment, related sql.NullInt64
+		if err := rows.Scan(&cs.ID, &at, &cs.Op, &via, &reason, &ch.ID, &kind, &issue, &project, &comment, &related, &fields); err != nil {
 			return query.Page[Changeset]{}, errs.Unexpected(fmt.Errorf("could not read change, %w", err), attrs...)
 		}
 		ch.Kind = ChangeKind(kind)
-		ch.IssueID, ch.ProjectID, ch.CommentID = issue.Int64, project.Int64, comment.Int64
+		ch.IssueID, ch.ProjectID, ch.CommentID, ch.RelatedID = issue.Int64, project.Int64, comment.Int64, related.Int64
 		if ch.Fields, err = decodeFields(fields); err != nil {
 			return query.Page[Changeset]{}, errs.Unexpected(fmt.Errorf("could not decode change %d, %w", ch.ID, err), attrs...)
 		}

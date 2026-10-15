@@ -342,7 +342,7 @@ func TestDeletedIssuesInReads(t *testing.T) {
 	})
 	t.Run("sub-issue counts", func(t *testing.T) {
 		got, _ := list(ctx, s, query.Is("parent_id", nil))
-		if len(got) != 1 || got[0].SubIssues != 2 {
+		if len(got) != 1 || got[0].SubIssueCount != 2 {
 			t.Errorf("ListIssues(TopLevel) = %+v, want parent with 2 sub-issues", got)
 		}
 	})

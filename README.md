@@ -29,6 +29,8 @@ todos wait 4 --on QA
 todos done 4 7 --reason "merged in acme/repo#12"
 todos comment 4 -                   # the comment from standard input
 todos label 4 review
+todos relate 7 --blocked-by 4       # or --blocks, --related, --duplicate-of
+todos list --blocked                # waiting on an open or waiting blocker
 todos rm 4                          # restore brings it back; purge --yes ends it
 todos project add Billing --target 2026-11-30
 todos add "Draft plan" --project billing

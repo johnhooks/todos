@@ -287,6 +287,7 @@ func TestNoContentInLog(t *testing.T) {
 		"title-zebra", "notes-zebra", "waiting-zebra", "owed-zebra", "source-zebra",
 		"comment-zebra", "label-zebra", "acme/zebra#12", "project-zebra", "description-zebra",
 		"via-zebra", "reason-zebra", "renamed-zebra", "label-other-zebra",
+		"kind-zebra",
 	}
 	must := func(err error) {
 		t.Helper()
@@ -325,6 +326,13 @@ func TestNoContentInLog(t *testing.T) {
 	must(err)
 	_, err = s.AddLink(ctx, is.ID, "https://github.com/acme/zebra/pull/12")
 	reject(err)
+	other, err := s.AddIssue(ctx, NewIssue{Title: "title-zebra"})
+	must(err)
+	must(s.AddRelation(ctx, is.ID, RelationBlocks, other.ID))
+	reject(s.AddRelation(ctx, other.ID, RelationRelated, is.ID))
+	reject(s.AddRelation(ctx, other.ID, "kind-zebra", is.ID))
+	must(s.RemoveRelation(ctx, other.ID, is.ID))
+	must(s.AddRelation(ctx, other.ID, RelationDuplicateOf, is.ID))
 
 	_, err = s.GetIssue(ctx, is.ID)
 	must(err)

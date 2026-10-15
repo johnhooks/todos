@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func TestInvariantsUnderRandomWrites(t *testing.T) {
 			var log []string
 			const steps = 300
 			for step := range steps {
-				before := changesetSeq(t, s)
+				before, loopsBefore := changesetSeq(t, s), blockingLoops(t, s)
 				name, err := randomWrite(t, s, r)
 				log = append(log, fmt.Sprintf("%d %s: %v", step, name, err))
 				var e *errs.Error
@@ -35,6 +36,11 @@ func TestInvariantsUnderRandomWrites(t *testing.T) {
 				added := changesetSeq(t, s) - before
 				if (err != nil && added != 0) || added > 1 {
 					t.Fatalf("%s (error %v) added %d changesets\n%s", name, err, added, tail(log))
+				}
+				// Restoring an issue may close a loop, which is accepted; adding a
+				// relation never may.
+				if strings.HasPrefix(name, "AddRelation") && blockingLoops(t, s) > loopsBefore {
+					t.Fatalf("%s closed a blocking loop\n%s", name, tail(log))
 				}
 				// The read-through checks are slow under -race, so they run every 25 steps.
 				full := step%25 == 24 || step == steps-1
@@ -122,7 +128,7 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 	link := pick(t, s, r, "links")
 	labels := []string{"review", "ops"}
 
-	switch r.IntN(18) {
+	switch r.IntN(20) {
 	case 0, 1, 2:
 		in := NewIssue{Title: "x"}
 		if r.IntN(2) == 0 {
@@ -184,6 +190,14 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 		return fmt.Sprintf("DeleteProject(%d)", project), s.DeleteProject(ctx, project)
 	case 16:
 		return fmt.Sprintf("RestoreProject(%d)", project), s.RestoreProject(ctx, project)
+	case 17, 18:
+		a := pickWhere(t, s, r, issue, `deleted_at IS NULL`)
+		b := pickWhere(t, s, r, pick(t, s, r, "issues"), `deleted_at IS NULL`)
+		if r.IntN(4) == 0 {
+			return fmt.Sprintf("RemoveRelation(%d, %d)", a, b), s.RemoveRelation(ctx, a, b)
+		}
+		kind := []RelationKind{RelationBlocks, RelationBlocks, RelationBlockedBy, RelationRelated, RelationDuplicateOf}[r.IntN(5)]
+		return fmt.Sprintf("AddRelation(%d, %s, %d)", a, kind, b), s.AddRelation(ctx, a, kind, b)
 	default:
 		return fmt.Sprintf("PurgeProject(%d)", project), s.PurgeProject(ctx, project)
 	}
@@ -212,6 +226,21 @@ func restoreIssue(t *testing.T, s *Store, id int64) (string, error) {
 	return name, nil
 }
 
+// blockingLoops counts the live issues that block themselves through a chain.
+func blockingLoops(t *testing.T, s *Store) int {
+	t.Helper()
+	return count(t, s, `WITH RECURSIVE live AS (
+			SELECT r.issue_id, r.related_id FROM issue_relations r
+			JOIN issues a ON a.id = r.issue_id JOIN issues b ON b.id = r.related_id
+			WHERE r.kind = 'blocks' AND a.deleted_at IS NULL AND b.deleted_at IS NULL
+		), walk(start, id) AS (
+			SELECT issue_id, related_id FROM live
+			UNION
+			SELECT w.start, l.related_id FROM walk w JOIN live l ON l.issue_id = w.id
+		)
+		SELECT COUNT(*) FROM walk WHERE id = start`)
+}
+
 // checkInvariants returns a description of the first broken rule, or "".
 // full adds the integrity check and the checks through the public reads.
 func checkInvariants(t *testing.T, s *Store, full bool) string {
@@ -223,7 +252,12 @@ func checkInvariants(t *testing.T, s *Store, full bool) string {
 		"change naming a missing record": `SELECT COUNT(*) FROM changes c WHERE
 			(c.issue_id IS NOT NULL AND c.issue_id NOT IN (SELECT id FROM issues)) OR
 			(c.comment_id IS NOT NULL AND c.comment_id NOT IN (SELECT id FROM comments)) OR
-			(c.project_id IS NOT NULL AND c.project_id NOT IN (SELECT id FROM projects))`,
+			(c.project_id IS NOT NULL AND c.project_id NOT IN (SELECT id FROM projects)) OR
+			(c.related_id IS NOT NULL AND c.related_id NOT IN (SELECT id FROM issues))`,
+		"relation with a missing end": `SELECT COUNT(*) FROM issue_relations
+			WHERE issue_id NOT IN (SELECT id FROM issues) OR related_id NOT IN (SELECT id FROM issues)`,
+		"two relations between one pair": `SELECT COUNT(*) FROM (SELECT 1 FROM issue_relations
+			GROUP BY MIN(issue_id, related_id), MAX(issue_id, related_id) HAVING COUNT(*) > 1)`,
 		"live issue under a deleted parent": `SELECT COUNT(*) FROM issues c JOIN issues p ON p.id = c.parent_id
 			WHERE c.deleted_at IS NULL AND p.deleted_at IS NOT NULL`,
 		"deleted_at and deleted_with disagree": `SELECT COUNT(*) FROM issues
@@ -303,8 +337,8 @@ func checkInvariants(t *testing.T, s *Store, full bool) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if is.SubIssues != len(d.SubIssues) {
-			return fmt.Sprintf("issue %d counts %d sub-issues, shows %d", is.ID, is.SubIssues, len(d.SubIssues))
+		if is.SubIssueCount != len(d.SubIssues) {
+			return fmt.Sprintf("issue %d counts %d sub-issues, shows %d", is.ID, is.SubIssueCount, len(d.SubIssues))
 		}
 		for _, sub := range d.SubIssues {
 			if !sub.DeletedAt.IsZero() {

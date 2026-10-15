@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -30,6 +31,7 @@ type issueOut struct {
 	ProjectID           int64      `json:"project_id,omitempty"`
 	Project             string     `json:"project,omitempty"`
 	Labels              []string   `json:"labels,omitempty"`
+	BlockedBy           []int64    `json:"blocked_by,omitempty"`
 	SubIssueCount       int        `json:"sub_issue_count,omitempty"`
 	SubIssueClosedCount int        `json:"sub_issue_closed_count,omitempty"`
 	CreatedAt           time.Time  `json:"created_at"`
@@ -40,10 +42,18 @@ type issueOut struct {
 
 type issueDetailOut struct {
 	issueOut
-	Parent    *issueOut    `json:"parent,omitempty"`
-	SubIssues []issueOut   `json:"sub_issues,omitempty"`
-	Links     []linkOut    `json:"links,omitempty"`
-	Comments  []commentOut `json:"comments,omitempty"`
+	Parent    *issueOut     `json:"parent,omitempty"`
+	SubIssues []issueOut    `json:"sub_issues,omitempty"`
+	Relations []relationOut `json:"relations,omitempty"`
+	Links     []linkOut     `json:"links,omitempty"`
+	Comments  []commentOut  `json:"comments,omitempty"`
+}
+
+type relationOut struct {
+	Kind    string `json:"kind"`
+	IssueID int64  `json:"issue_id"`
+	Title   string `json:"title"`
+	Status  string `json:"status"`
 }
 
 type linkOut struct {
@@ -76,7 +86,7 @@ func toIssue(is store.Issue) issueOut {
 		ID: is.ID, Title: is.Title, Status: string(is.Status), Notes: is.Notes,
 		WaitingOn: is.WaitingOn, OwedTo: is.OwedTo, DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
 		Source: is.Source, ParentID: is.ParentID, ProjectID: is.ProjectID, Project: is.ProjectName,
-		Labels: is.Labels, SubIssueCount: is.SubIssues, SubIssueClosedCount: is.SubIssuesClosed,
+		Labels: is.Labels, BlockedBy: is.BlockedBy, SubIssueCount: is.SubIssueCount, SubIssueClosedCount: is.SubIssueClosedCount,
 		CreatedAt: is.CreatedAt.UTC(), UpdatedAt: is.UpdatedAt.UTC(),
 		ClosedAt: timePtr(is.ClosedAt), DeletedAt: timePtr(is.DeletedAt),
 	}
@@ -99,6 +109,9 @@ func toDetail(d store.IssueDetail) issueDetailOut {
 	if d.Parent != nil {
 		p := toIssue(*d.Parent)
 		o.Parent = &p
+	}
+	for _, r := range d.Relations {
+		o.Relations = append(o.Relations, relationOut{Kind: string(r.Kind), IssueID: r.IssueID, Title: r.Title, Status: string(r.Status)})
 	}
 	for _, l := range d.Links {
 		o.Links = append(o.Links, linkOut{ID: l.ID, Kind: string(l.Kind), Ref: l.Ref, URL: l.URL,
@@ -156,7 +169,8 @@ func issueDetails(is store.Issue) []string {
 	add(is.SnoozedUntil != "", "snoozed until %s", is.SnoozedUntil)
 	add(is.ProjectName != "", "project %s", is.ProjectName)
 	add(len(is.Labels) > 0, "labels %s", strings.Join(is.Labels, " "))
-	add(is.SubIssues > 0, "%d/%d sub-issues closed", is.SubIssuesClosed, is.SubIssues)
+	add(len(is.BlockedBy) > 0, "blocked by %s", joinIDs(is.BlockedBy))
+	add(is.SubIssueCount > 0, "%d/%d sub-issues closed", is.SubIssueClosedCount, is.SubIssueCount)
 	add(is.ParentID != 0, "sub-issue of %d", is.ParentID)
 	return d
 }
@@ -249,8 +263,16 @@ func (a *app) printDetail(d store.IssueDetail) error {
 		fmt.Fprintf(w, "\nNotes:\n%s\n", indent(is.Notes))
 	}
 	if len(d.SubIssues) > 0 {
-		fmt.Fprintf(w, "\nSub-issues (%d/%d closed):\n", is.SubIssuesClosed, is.SubIssues)
+		fmt.Fprintf(w, "\nSub-issues (%d/%d closed):\n", is.SubIssueClosedCount, is.SubIssueCount)
 		issueRows(&indentWriter{w: w}, d.SubIssues, false)
+	}
+	if len(d.Relations) > 0 {
+		fmt.Fprintln(w, "\nRelations:")
+		tw := tabwriter.NewWriter(&indentWriter{w: w}, 0, 0, 2, ' ', 0)
+		for _, r := range d.Relations {
+			fmt.Fprintf(tw, "%s\t%d\t%s\t%s\n", strings.ReplaceAll(string(r.Kind), "_", " "), r.IssueID, r.Status, r.Title)
+		}
+		tw.Flush()
 	}
 	if len(d.Links) > 0 {
 		fmt.Fprintln(w, "\nLinks:")
@@ -267,6 +289,16 @@ func (a *app) printDetail(d store.IssueDetail) error {
 		}
 	}
 	return nil
+}
+
+// joinIDs separates ids with spaces, as labels are, since details are
+// already separated by commas.
+func joinIDs(ids []int64) string {
+	s := make([]string, len(ids))
+	for i, id := range ids {
+		s[i] = strconv.FormatInt(id, 10)
+	}
+	return strings.Join(s, " ")
 }
 
 func indent(s string) string {

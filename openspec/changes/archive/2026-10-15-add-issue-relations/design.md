@@ -46,7 +46,7 @@ CREATE INDEX issue_relations_related ON issue_relations(related_id);
 
 **Deleted issues keep their rows.** Delete and restore do not touch `issue_relations`; every read joins to live issues. That makes restore bring relations back for free, matching how sub-issues behave.
 
-**CLI.** `relate` takes the issue as its argument and exactly one of `--blocks`, `--blocked-by`, `--related`, `--duplicate-of`; none or several is a usage error. It prints both issues as rows (an array in JSON). `unrelate` takes two ids. `list --blocked` adds the filter `blocked is true`; the list's details gain `blocked by 4, 9`. `show` gains a Relations section of `KIND  ID  STATUS  TITLE` rows. JSON adds `blocked_by` to `issueOut` (omitted when empty) and `relations` to `issueDetailOut`.
+**CLI.** `relate` takes the issue as its argument and exactly one of `--blocks`, `--blocked-by`, `--related`, `--duplicate-of`; none or several is a usage error. It prints both issues as rows (an array in JSON). `unrelate` takes two ids. `list --blocked` adds the filter `blocked is true`; the list's details gain `blocked by 4 9`, ids separated by spaces as labels are, since the details themselves are separated by commas. `show` gains a Relations section of `KIND  ID  STATUS  TITLE` rows. JSON adds `blocked_by` to `issueOut` (omitted when empty) and `relations` to `issueDetailOut`.
 
 **Roadmap.** The `add-issue-relations` row in phase 2, after `add-list-query`, is marked done when the change is archived.
 

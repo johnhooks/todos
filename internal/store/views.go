@@ -56,6 +56,14 @@ func (s *Store) issueView() query.Definition {
 					}
 					return "(" + strings.Join(clauses, " OR ") + ")", args
 				}},
+			"blocked": {Kind: query.Bool, Ops: []query.Operator{query.OpIs},
+				Where: func(_ query.Operator, vals []any) (string, []any) {
+					has := "EXISTS (SELECT 1 FROM issue_relations r JOIN issues b ON b.id = r.issue_id WHERE r.related_id = i.id AND " + blocking + ")"
+					if vals[0].(bool) {
+						return has, nil
+					}
+					return "NOT " + has, nil
+				}},
 			"deleted": {Kind: query.Bool, Ops: []query.Operator{query.OpIs},
 				Where: func(_ query.Operator, vals []any) (string, []any) {
 					if vals[0].(bool) {

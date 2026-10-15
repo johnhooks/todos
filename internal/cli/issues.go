@@ -70,11 +70,11 @@ func (a *app) addCmd() *cobra.Command {
 // filterFlags are the list flags that add filters; --view stands in for all
 // of them, and for the sort and page flags.
 var filterFlags = []string{"status", "all", "text", "due", "parent", "top", "project", "label", "person",
-	"priority", "link", "closed-since", "snoozed", "deleted", "sort", "desc", "page", "per-page"}
+	"priority", "link", "closed-since", "snoozed", "deleted", "blocked", "sort", "desc", "page", "per-page"}
 
 func (a *app) listCmd() *cobra.Command {
 	var statuses, priorities, labels []string
-	var all, top, snoozed, deleted, desc bool
+	var all, top, snoozed, deleted, blocked, desc bool
 	var text, due, project, person, link, closedSince, sortField, viewJSON string
 	var parent int64
 	var page, perPage int
@@ -159,6 +159,9 @@ func (a *app) listCmd() *cobra.Command {
 			if deleted {
 				add("deleted", query.Is("deleted", true))
 			}
+			if blocked {
+				add("blocked", query.Is("blocked", true))
+			}
 			if sortField != "" || desc {
 				v.Sort = &query.Sort{Field: sortField, Direction: query.Asc}
 				if sortField == "" {
@@ -187,6 +190,7 @@ func (a *app) listCmd() *cobra.Command {
 	fl.StringVar(&closedSince, "closed-since", "", "closed on or after this date")
 	fl.BoolVar(&snoozed, "snoozed", false, "include snoozed issues")
 	fl.BoolVar(&deleted, "deleted", false, "only deleted issues")
+	fl.BoolVar(&blocked, "blocked", false, "only issues blocked by an open or waiting issue")
 	fl.StringVar(&sortField, "sort", "", "sort by priority, due_on, created_at, updated_at, closed_at, title or id")
 	fl.BoolVar(&desc, "desc", false, "sort in descending order")
 	fl.IntVar(&page, "page", 0, "page number, from 1")
@@ -241,7 +245,7 @@ func (a *app) parseView(v string) (query.View, error) {
 func (a *app) showCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <id>",
-		Short: "Show an issue with its sub-issues, links and comments",
+		Short: "Show an issue with its sub-issues, relations, links and comments",
 		Args:  args(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, argv []string) error {
 			id, err := parseID("an issue", argv[0])

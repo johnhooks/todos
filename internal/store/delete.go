@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"todos/internal/errs"
 )
@@ -78,15 +79,22 @@ func (s *Store) PurgeIssue(ctx context.Context, id int64) error {
 			return false, err
 		}
 		in := placeholders(len(tree))
+		either := append(slices.Clone(tree), tree...)
 		// Issues go last, in one statement, so parent_id holds at the end of each.
-		for _, q := range []string{
-			`DELETE FROM comments WHERE issue_id IN (` + in + `)`,
-			`DELETE FROM links WHERE issue_id IN (` + in + `)`,
-			`DELETE FROM issue_labels WHERE issue_id IN (` + in + `)`,
-			`DELETE FROM changes WHERE issue_id IN (` + in + `)`,
-			`DELETE FROM issues WHERE id IN (` + in + `)`,
+		// A relation's other end records nothing: that change would name an
+		// issue this purge erases.
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`DELETE FROM comments WHERE issue_id IN (` + in + `)`, tree},
+			{`DELETE FROM links WHERE issue_id IN (` + in + `)`, tree},
+			{`DELETE FROM issue_labels WHERE issue_id IN (` + in + `)`, tree},
+			{`DELETE FROM issue_relations WHERE issue_id IN (` + in + `) OR related_id IN (` + in + `)`, either},
+			{`DELETE FROM changes WHERE issue_id IN (` + in + `) OR related_id IN (` + in + `)`, either},
+			{`DELETE FROM issues WHERE id IN (` + in + `)`, tree},
 		} {
-			if _, err := tx.ExecContext(ctx, q, tree...); err != nil {
+			if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
 				return false, fmt.Errorf("could not purge issue, %w", err)
 			}
 		}

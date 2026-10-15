@@ -21,6 +21,7 @@ type IssueDetail struct {
 	SubIssues []Issue
 	Links     []Link
 	Comments  []Comment
+	Relations []Relation
 }
 
 const (
@@ -40,7 +41,7 @@ func scanIssue(sc interface{ Scan(...any) error }, extra ...any) (Issue, error) 
 	var priority int
 	var waiting, owed, due, snooze, closed, deleted sql.NullString
 	err := sc.Scan(append([]any{&is.ID, &parent, &project, &is.ProjectName, &is.Title, &is.Notes, &status, &priority,
-		&waiting, &owed, &due, &snooze, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssues, &is.SubIssuesClosed}, extra...)...)
+		&waiting, &owed, &due, &snooze, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssueCount, &is.SubIssueClosedCount}, extra...)...)
 	if err != nil {
 		return is, err
 	}
@@ -71,6 +72,11 @@ func (s *Store) issue(ctx context.Context, id int64) (Issue, error) {
 		return is, errs.Unexpected(err, slog.Int64("issue", id))
 	}
 	is.Labels = labels[id]
+	blockers, err := s.blockersFor(ctx, []int64{id})
+	if err != nil {
+		return is, errs.Unexpected(err, slog.Int64("issue", id))
+	}
+	is.BlockedBy = blockers[id]
 	return is, nil
 }
 
@@ -107,6 +113,9 @@ func (s *Store) GetIssue(ctx context.Context, id int64) (_ IssueDetail, err erro
 		return fail(err)
 	}
 	if d.Comments, err = s.comments(ctx, id); err != nil {
+		return fail(err)
+	}
+	if d.Relations, err = s.relationsFor(ctx, id); err != nil {
 		return fail(err)
 	}
 	return d, nil
@@ -173,8 +182,12 @@ func (s *Store) listIssues(ctx context.Context, v query.View) (query.Page[Issue]
 	if err != nil {
 		return query.Page[Issue]{}, errs.Unexpected(err, attrs...)
 	}
+	blockers, err := s.blockersFor(ctx, ids)
+	if err != nil {
+		return query.Page[Issue]{}, errs.Unexpected(err, attrs...)
+	}
 	for i := range out {
-		out[i].Labels = labels[out[i].ID]
+		out[i].Labels, out[i].BlockedBy = labels[out[i].ID], blockers[out[i].ID]
 	}
 	return query.NewPage(out, total, c.View), nil
 }

@@ -610,6 +610,23 @@ func TestIdsNeverReused(t *testing.T) {
 			next, _ := s.AddComment(ctx, is.ID, "next")
 			return cm.ID, next.ID
 		}},
+		{"relation", func(t *testing.T, s *Store) (int64, int64) {
+			a, b := mustAdd(t, s, NewIssue{Title: "a"}), mustAdd(t, s, NewIssue{Title: "b"})
+			newest := func() int64 {
+				return int64(count(t, s, `SELECT COALESCE(MAX(id), 0) FROM issue_relations`))
+			}
+			if err := s.AddRelation(ctx, a.ID, RelationBlocks, b.ID); err != nil {
+				t.Fatal(err)
+			}
+			old := newest()
+			if err := s.RemoveRelation(ctx, a.ID, b.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.AddRelation(ctx, a.ID, RelationRelated, b.ID); err != nil {
+				t.Fatal(err)
+			}
+			return old, newest()
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

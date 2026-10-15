@@ -103,6 +103,8 @@ func (a *app) newRoot(version string) *cobra.Command {
 		a.labelCmd("label", "Put labels on an issue", (*store.Store).AddLabel),
 		a.labelCmd("unlabel", "Take labels off an issue", (*store.Store).RemoveLabel),
 		a.labelsCmd(),
+		a.relateCmd(),
+		a.unrelateCmd(),
 		a.deleteCmd("rm", "Delete issues with their sub-issues", (*store.Store).DeleteIssue),
 		a.deleteCmd("restore", "Restore deleted issues", (*store.Store).RestoreIssue),
 		a.purgeCmd(),

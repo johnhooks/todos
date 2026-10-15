@@ -54,8 +54,8 @@ func TestGetIssueWithEverything(t *testing.T) {
 	if len(got.Comments) != 2 || got.Comments[0].Body != "first" || got.Comments[1].Body != "second" {
 		t.Errorf("comments = %+v", got.Comments)
 	}
-	if got.SubIssues == nil || got.Issue.SubIssues != 2 || got.SubIssuesClosed != 1 {
-		t.Errorf("sub-issue counts = %d/%d", got.SubIssuesClosed, got.Issue.SubIssues)
+	if got.SubIssues == nil || got.SubIssueCount != 2 || got.SubIssueClosedCount != 1 {
+		t.Errorf("sub-issue counts = %d/%d", got.SubIssueClosedCount, got.SubIssueCount)
 	}
 
 	if _, err := s.GetIssue(ctx, 999); !errors.Is(err, errs.NotFound) {
@@ -210,8 +210,8 @@ func TestListRowExtrasAndOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got) != 1 || got[0].SubIssues != 9 || got[0].SubIssuesClosed != 4 {
-			t.Errorf("got %d issues, progress %d/%d, want 4/9", len(got), got[0].SubIssuesClosed, got[0].SubIssues)
+		if len(got) != 1 || got[0].SubIssueCount != 9 || got[0].SubIssueClosedCount != 4 {
+			t.Errorf("got %d issues, progress %d/%d, want 4/9", len(got), got[0].SubIssueClosedCount, got[0].SubIssueCount)
 		}
 	})
 
