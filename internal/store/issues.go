@@ -186,8 +186,10 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 		if err != nil {
 			return false, fmt.Errorf("could not insert issue, %w", err)
 		}
-		id, err = res.LastInsertId()
-		return true, err
+		if id, err = res.LastInsertId(); err != nil {
+			return false, err
+		}
+		return true, record(ctx, tx, changeRow{kind: IssueCreated, issueID: id, fields: diffFields(issueRow{}.fields(), row.fields())})
 	})
 	if err != nil {
 		return Issue{}, err
@@ -268,7 +270,7 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 		if err != nil {
 			return false, fmt.Errorf("could not update issue, %w", err)
 		}
-		return true, nil
+		return true, record(ctx, tx, changeRow{kind: IssueUpdated, issueID: id, fields: diffFields(old.fields(), row.fields())})
 	}, slog.Int64("issue", id))
 	if err != nil {
 		return Issue{}, err
@@ -419,8 +421,11 @@ func (s *Store) AddComment(ctx context.Context, issueID int64, body string) (Com
 			return false, err
 		}
 		id, err := res.LastInsertId()
+		if err != nil {
+			return false, err
+		}
 		c = Comment{ID: id, IssueID: issueID, Body: body, CreatedAt: parseTime(now)}
-		return true, err
+		return true, record(ctx, tx, changeRow{kind: CommentAdded, issueID: issueID, commentID: id})
 	}, slog.Int64("issue", issueID))
 	return c, err
 }

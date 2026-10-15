@@ -20,13 +20,17 @@ func (s *Store) DeleteIssue(ctx context.Context, id int64) error {
 		if err != nil {
 			return false, err
 		}
-		args := append([]any{now, id}, tree...)
+		marked, err := idsWhere(ctx, tx, `deleted_at IS NULL AND id IN (`+placeholders(len(tree))+`)`, tree...)
+		if err != nil {
+			return false, err
+		}
+		args := append([]any{now, id}, marked...)
 		_, err = tx.ExecContext(ctx, `UPDATE issues SET deleted_at = ?, deleted_with = ?
-			WHERE deleted_at IS NULL AND id IN (`+placeholders(len(tree))+`)`, args...)
+			WHERE id IN (`+placeholders(len(marked))+`)`, args...)
 		if err != nil {
 			return false, fmt.Errorf("could not delete issue, %w", err)
 		}
-		return true, nil
+		return true, recordEach(ctx, tx, IssueDeleted, marked)
 	}, slog.Int64("issue", id))
 }
 
@@ -50,12 +54,16 @@ func (s *Store) RestoreIssue(ctx context.Context, id int64) error {
 			return false, err
 		}
 		args := append([]any{row.DeletedWith}, tree...)
+		restored, err := idsWhere(ctx, tx, `deleted_with = ? AND id IN (`+placeholders(len(tree))+`)`, args...)
+		if err != nil {
+			return false, err
+		}
 		_, err = tx.ExecContext(ctx, `UPDATE issues SET deleted_at = NULL, deleted_with = NULL
-			WHERE deleted_with = ? AND id IN (`+placeholders(len(tree))+`)`, args...)
+			WHERE id IN (`+placeholders(len(restored))+`)`, restored...)
 		if err != nil {
 			return false, fmt.Errorf("could not restore issue, %w", err)
 		}
-		return true, nil
+		return true, recordEach(ctx, tx, IssueRestored, restored)
 	}, slog.Int64("issue", id))
 }
 
@@ -75,13 +83,14 @@ func (s *Store) PurgeIssue(ctx context.Context, id int64) error {
 			`DELETE FROM comments WHERE issue_id IN (` + in + `)`,
 			`DELETE FROM links WHERE issue_id IN (` + in + `)`,
 			`DELETE FROM issue_labels WHERE issue_id IN (` + in + `)`,
+			`DELETE FROM changes WHERE issue_id IN (` + in + `)`,
 			`DELETE FROM issues WHERE id IN (` + in + `)`,
 		} {
 			if _, err := tx.ExecContext(ctx, q, tree...); err != nil {
 				return false, fmt.Errorf("could not purge issue, %w", err)
 			}
 		}
-		return true, nil
+		return true, pruneChangesets(ctx, tx)
 	}, slog.Int64("issue", id))
 }
 
@@ -94,6 +103,34 @@ func deletedIssue(ctx context.Context, q queryer, id int64) (issueRow, error) {
 		return r, errs.New(errs.CodeConflict, fmt.Sprintf("Issue %d is not deleted.", id))
 	}
 	return r, nil
+}
+
+// idsWhere returns the ids of issues matching cond.
+func idsWhere(ctx context.Context, tx *sql.Tx, cond string, args ...any) ([]any, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM issues WHERE `+cond+` ORDER BY id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("could not select issues, %w", err)
+	}
+	defer rows.Close()
+	var out []any
+	for rows.Next() {
+		var v int64
+		if err := rows.Scan(&v); err != nil {
+			return nil, fmt.Errorf("could not read issue id, %w", err)
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// recordEach records one change of kind, with no fields, for each issue.
+func recordEach(ctx context.Context, tx *sql.Tx, kind ChangeKind, ids []any) error {
+	for _, id := range ids {
+		if err := record(ctx, tx, changeRow{kind: kind, issueID: id.(int64)}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // subtree returns id and every issue below it, deleted or not.
@@ -120,29 +157,38 @@ func subtree(ctx context.Context, tx *sql.Tx, id int64) ([]any, error) {
 }
 
 func (s *Store) DeleteComment(ctx context.Context, id int64) error {
-	return s.commentWrite(ctx, "delete_comment", id, false, func(tx *sql.Tx, now string) error {
-		_, err := tx.ExecContext(ctx, `UPDATE comments SET deleted_at = ? WHERE id = ?`, now, id)
-		return err
+	return s.commentWrite(ctx, "delete_comment", id, false, func(tx *sql.Tx, now string, issueID int64) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE comments SET deleted_at = ? WHERE id = ?`, now, id); err != nil {
+			return err
+		}
+		return record(ctx, tx, changeRow{kind: CommentDeleted, issueID: issueID, commentID: id})
 	})
 }
 
 func (s *Store) RestoreComment(ctx context.Context, id int64) error {
-	return s.commentWrite(ctx, "restore_comment", id, true, func(tx *sql.Tx, now string) error {
-		_, err := tx.ExecContext(ctx, `UPDATE comments SET deleted_at = NULL WHERE id = ?`, id)
-		return err
+	return s.commentWrite(ctx, "restore_comment", id, true, func(tx *sql.Tx, now string, issueID int64) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE comments SET deleted_at = NULL WHERE id = ?`, id); err != nil {
+			return err
+		}
+		return record(ctx, tx, changeRow{kind: CommentRestored, issueID: issueID, commentID: id})
 	})
 }
 
 func (s *Store) PurgeComment(ctx context.Context, id int64) error {
-	return s.commentWrite(ctx, "purge_comment", id, true, func(tx *sql.Tx, now string) error {
-		_, err := tx.ExecContext(ctx, `DELETE FROM comments WHERE id = ?`, id)
-		return err
+	return s.commentWrite(ctx, "purge_comment", id, true, func(tx *sql.Tx, now string, issueID int64) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM changes WHERE comment_id = ?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM comments WHERE id = ?`, id); err != nil {
+			return err
+		}
+		return pruneChangesets(ctx, tx)
 	})
 }
 
 // commentWrite runs change on a comment that must be deleted (wantDeleted) or
 // live, and whose issue is live: a deleted issue's comments go with it.
-func (s *Store) commentWrite(ctx context.Context, op string, id int64, wantDeleted bool, change func(tx *sql.Tx, now string) error) error {
+func (s *Store) commentWrite(ctx context.Context, op string, id int64, wantDeleted bool, change func(tx *sql.Tx, now string, issueID int64) error) error {
 	return s.write(ctx, op, func(tx *sql.Tx, now string) (bool, error) {
 		var issueID int64
 		var deleted sql.NullString
@@ -162,7 +208,7 @@ func (s *Store) commentWrite(ctx context.Context, op string, id int64, wantDelet
 		case !wantDeleted && deleted.Valid:
 			return false, errs.New(errs.CodeConflict, fmt.Sprintf("Comment %d is already deleted.", id))
 		}
-		if err := change(tx, now); err != nil {
+		if err := change(tx, now, issueID); err != nil {
 			return false, fmt.Errorf("could not change comment, %w", err)
 		}
 		return true, touchIssue(ctx, tx, issueID, now)

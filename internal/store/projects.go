@@ -83,8 +83,10 @@ func (s *Store) CreateProject(ctx context.Context, in NewProject) (Project, erro
 		if err != nil {
 			return false, fmt.Errorf("could not insert project, %w", err)
 		}
-		id, err = res.LastInsertId()
-		return true, err
+		if id, err = res.LastInsertId(); err != nil {
+			return false, err
+		}
+		return true, record(ctx, tx, changeRow{kind: ProjectCreated, projectID: id, fields: diffFields(projectRow{}.fields(), row.fields())})
 	})
 	if err != nil {
 		return Project{}, err
@@ -123,7 +125,7 @@ func (s *Store) UpdateProject(ctx context.Context, id int64, p ProjectPatch) (Pr
 		if err != nil {
 			return false, fmt.Errorf("could not update project, %w", err)
 		}
-		return true, nil
+		return true, record(ctx, tx, changeRow{kind: ProjectUpdated, projectID: id, fields: diffFields(old.fields(), row.fields())})
 	}, slog.Int64("project", id))
 	if err != nil {
 		return Project{}, err
@@ -287,7 +289,7 @@ func (s *Store) DeleteProject(ctx context.Context, id int64) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE projects SET deleted_at = ? WHERE id = ?`, now, id); err != nil {
 			return false, fmt.Errorf("could not delete project, %w", err)
 		}
-		return true, nil
+		return true, record(ctx, tx, changeRow{kind: ProjectDeleted, projectID: id})
 	}, slog.Int64("project", id))
 }
 
@@ -299,7 +301,7 @@ func (s *Store) RestoreProject(ctx context.Context, id int64) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE projects SET deleted_at = NULL WHERE id = ?`, id); err != nil {
 			return false, fmt.Errorf("could not restore project, %w", err)
 		}
-		return true, nil
+		return true, record(ctx, tx, changeRow{kind: ProjectRestored, projectID: id})
 	}, slog.Int64("project", id))
 }
 
@@ -309,13 +311,27 @@ func (s *Store) PurgeProject(ctx context.Context, id int64) error {
 		if _, err := deletedProject(ctx, tx, id); err != nil {
 			return false, err
 		}
+		held, err := idsWhere(ctx, tx, `project_id = ?`, id)
+		if err != nil {
+			return false, err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE issues SET project_id = NULL, updated_at = ? WHERE project_id = ?`, now, id); err != nil {
 			return false, fmt.Errorf("could not clear project from issues, %w", err)
+		}
+		for _, issue := range held {
+			c := changeRow{kind: IssueUpdated, issueID: issue.(int64), fields: map[string][2]any{"project_id": {id, nil}}}
+			if err := record(ctx, tx, c); err != nil {
+				return false, err
+			}
+		}
+		// Only project events set project_id, so its issues' events stay.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM changes WHERE project_id = ?`, id); err != nil {
+			return false, fmt.Errorf("could not erase project history, %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id); err != nil {
 			return false, fmt.Errorf("could not purge project, %w", err)
 		}
-		return true, nil
+		return true, pruneChangesets(ctx, tx)
 	}, slog.Int64("project", id))
 }
 

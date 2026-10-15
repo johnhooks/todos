@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -99,6 +100,20 @@ func userVersion(t *testing.T, s *Store) int {
 	return v
 }
 
+// latestVersion is the number of the newest embedded migration.
+func latestVersion(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := strconv.Atoi(strings.SplitN(entries[len(entries)-1].Name(), "_", 2)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 func TestMigrations(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
@@ -107,8 +122,8 @@ func TestMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Open() error = %v", err)
 	}
-	if v := userVersion(t, s); v != 2 {
-		t.Errorf("user_version after first open = %d, want 2", v)
+	if v := userVersion(t, s); v != latestVersion(t) {
+		t.Errorf("user_version after first open = %d, want %d", v, latestVersion(t))
 	}
 	s.Close()
 
@@ -117,8 +132,40 @@ func TestMigrations(t *testing.T) {
 		t.Fatalf("second Open() error = %v", err)
 	}
 	defer s.Close()
-	if v := userVersion(t, s); v != 2 {
-		t.Errorf("user_version after second open = %d, want 2", v)
+	if v := userVersion(t, s); v != latestVersion(t) {
+		t.Errorf("user_version after second open = %d, want %d", v, latestVersion(t))
+	}
+}
+
+func TestMigrationLeavingBrokenReference(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "todos.db")
+	initial, err := os.ReadFile("migrations/0001_initial.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := fstest.MapFS{
+		"0001_initial.sql": {Data: initial},
+		"0002_broken.sql":  {Data: []byte(`INSERT INTO comments (issue_id, body, created_at) VALUES (999, 'x', '2026-10-14T09:00:00Z');`)},
+	}
+	if _, err := open(ctx, path, steps); err == nil {
+		t.Fatal("open() succeeded with a migration that breaks a foreign key")
+	}
+
+	s, err := open(ctx, path, fstest.MapFS{"0001_initial.sql": {Data: initial}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v := userVersion(t, s); v != 1 {
+		t.Errorf("user_version = %d, want 1", v)
+	}
+	if n := count(t, s, `SELECT COUNT(*) FROM comments`); n != 0 {
+		t.Errorf("comments = %d, want the broken insert rolled back", n)
+	}
+	var on int
+	if err := s.db.QueryRow(`PRAGMA foreign_keys`).Scan(&on); err != nil || on != 1 {
+		t.Errorf("foreign_keys = %d, %v; want them back on", on, err)
 	}
 }
 
@@ -143,7 +190,7 @@ func TestOpenRefusesNewerDatabase(t *testing.T) {
 		t.Fatal("Open() succeeded on a newer database")
 	}
 	_, msg := errs.Public(err)
-	if !strings.Contains(msg, "7") || !strings.Contains(msg, "2") {
+	if !strings.Contains(msg, "7") || !strings.Contains(msg, strconv.Itoa(latestVersion(t))) {
 		t.Errorf("error %q does not name both versions", msg)
 	}
 	after, err := os.ReadFile(path)
@@ -186,8 +233,8 @@ func TestUpgradeKeepsData(t *testing.T) {
 		t.Fatalf("upgrade Open() error = %v", err)
 	}
 	defer s.Close()
-	if v := userVersion(t, s); v != 2 {
-		t.Errorf("user_version = %d, want 2", v)
+	if v := userVersion(t, s); v != latestVersion(t) {
+		t.Errorf("user_version = %d, want %d", v, latestVersion(t))
 	}
 	got, err := s.GetIssue(ctx, 1)
 	if err != nil {

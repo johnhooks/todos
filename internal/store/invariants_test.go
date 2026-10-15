@@ -23,11 +23,17 @@ func TestInvariantsUnderRandomWrites(t *testing.T) {
 			var log []string
 			const steps = 300
 			for step := range steps {
+				before := changesetSeq(t, s)
 				name, err := randomWrite(t, s, r)
 				log = append(log, fmt.Sprintf("%d %s: %v", step, name, err))
 				var e *errs.Error
 				if err != nil && (!errors.As(err, &e) || !e.Safe) {
 					t.Fatalf("unsafe error from %s: %v\n%s", name, err, tail(log))
+				}
+				// A write that changed nothing also leaves none, so success allows 0 or 1.
+				added := changesetSeq(t, s) - before
+				if (err != nil && added != 0) || added > 1 {
+					t.Fatalf("%s (error %v) added %d changesets\n%s", name, err, added, tail(log))
 				}
 				// The read-through checks are slow under -race, so they run every 25 steps.
 				full := step%25 == 24 || step == steps-1
@@ -41,6 +47,13 @@ func TestInvariantsUnderRandomWrites(t *testing.T) {
 			}
 		})
 	}
+}
+
+// changesetSeq is the last changeset id ever given; a rolled-back write
+// leaves it unchanged.
+func changesetSeq(t *testing.T, s *Store) int {
+	t.Helper()
+	return count(t, s, `SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'changesets'), 0)`)
 }
 
 func tail(log []string) string {
@@ -189,6 +202,12 @@ func checkInvariants(t *testing.T, s *Store, full bool) string {
 	t.Helper()
 	ctx := context.Background()
 	zero := map[string]string{
+		"changeset without changes": `SELECT COUNT(*) FROM changesets s
+			WHERE NOT EXISTS (SELECT 1 FROM changes c WHERE c.changeset_id = s.id)`,
+		"change naming a missing record": `SELECT COUNT(*) FROM changes c WHERE
+			(c.issue_id IS NOT NULL AND c.issue_id NOT IN (SELECT id FROM issues)) OR
+			(c.comment_id IS NOT NULL AND c.comment_id NOT IN (SELECT id FROM comments)) OR
+			(c.project_id IS NOT NULL AND c.project_id NOT IN (SELECT id FROM projects))`,
 		"live issue under a deleted parent": `SELECT COUNT(*) FROM issues c JOIN issues p ON p.id = c.parent_id
 			WHERE c.deleted_at IS NULL AND p.deleted_at IS NOT NULL`,
 		"deleted_at and deleted_with disagree": `SELECT COUNT(*) FROM issues

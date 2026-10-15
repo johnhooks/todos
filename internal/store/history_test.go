@@ -1,0 +1,712 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"todos/internal/errs"
+)
+
+func history(t *testing.T, s *Store, f HistoryFilter) []Changeset {
+	t.Helper()
+	sets, err := s.History(context.Background(), f)
+	if err != nil {
+		t.Fatalf("History(%+v) error = %v", f, err)
+	}
+	return sets
+}
+
+func flat(sets []Changeset) []Change {
+	var out []Change
+	for _, cs := range sets {
+		out = append(out, cs.Changes...)
+	}
+	return out
+}
+
+func kinds(changes []Change) []ChangeKind {
+	out := make([]ChangeKind, len(changes))
+	for i, c := range changes {
+		out[i] = c.Kind
+	}
+	return out
+}
+
+func changesetCount(t *testing.T, s *Store) int {
+	t.Helper()
+	return count(t, s, `SELECT COUNT(*) FROM changesets`)
+}
+
+// latest returns an issue's newest changeset, which must hold one change.
+func latest(t *testing.T, s *Store, issueID int64) (Changeset, Change) {
+	t.Helper()
+	sets := history(t, s, HistoryFilter{IssueID: issueID})
+	if len(sets) == 0 {
+		t.Fatalf("issue %d has no history", issueID)
+	}
+	cs := sets[len(sets)-1]
+	if len(cs.Changes) != 1 {
+		t.Fatalf("changeset %d has %d changes for issue %d, want 1", cs.ID, len(cs.Changes), issueID)
+	}
+	return cs, cs.Changes[0]
+}
+
+func sameFields(got map[string]FieldDiff, want map[string]FieldDiff) bool {
+	return fmt.Sprint(got) == fmt.Sprint(want)
+}
+
+// dump renders every row of table in id order, for comparing before and after.
+func dump(t *testing.T, db *sql.DB, table string) string {
+	t.Helper()
+	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY 1, 2`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	cols, _ := rows.Columns()
+	var b strings.Builder
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatal(err)
+		}
+		for i, c := range cols {
+			fmt.Fprintf(&b, "%s=%v ", c, vals[i])
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func TestHistoryUpgrade(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "todos.db")
+	v2 := fstest.MapFS{}
+	for _, name := range []string{"0001_initial.sql", "0002_soft_delete.sql"} {
+		body, err := os.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v2[name] = &fstest.MapFile{Data: body}
+	}
+	s, err := open(ctx, path, v2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const at = "'2026-10-01T09:00:00Z'"
+	for _, q := range []string{
+		`INSERT INTO projects (id, name, created_at, updated_at) VALUES (1, 'Billing migration', ` + at + `, ` + at + `)`,
+		`INSERT INTO projects (id, name, created_at, updated_at, deleted_at) VALUES (3, 'Old', ` + at + `, ` + at + `, ` + at + `)`,
+		`INSERT INTO issues (id, project_id, title, priority, created_at, updated_at) VALUES (1, 1, 'Parent', 2, ` + at + `, ` + at + `)`,
+		`INSERT INTO issues (id, parent_id, project_id, title, created_at, updated_at, deleted_at, deleted_with)
+			VALUES (4, 1, 1, 'Child', ` + at + `, ` + at + `, ` + at + `, 4)`,
+		`INSERT INTO labels (id, name) VALUES (1, 'review')`,
+		`INSERT INTO issue_labels (issue_id, label_id) VALUES (1, 1)`,
+		`INSERT INTO links (issue_id, kind, ref, url, created_at) VALUES (1, 'github_pr', 'acme/repo#12', 'https://github.com/acme/repo/pull/12', ` + at + `)`,
+		`INSERT INTO comments (id, issue_id, body, created_at) VALUES (2, 1, 'note', ` + at + `)`,
+	} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tables := []string{"projects", "issues", "labels", "issue_labels", "links", "comments"}
+	before := map[string]string{}
+	for _, table := range tables {
+		before[table] = dump(t, s.db, table)
+	}
+	s.Close()
+
+	s, err = Open(ctx, path)
+	if err != nil {
+		t.Fatalf("upgrade Open() error = %v", err)
+	}
+	defer s.Close()
+	if v := userVersion(t, s); v != latestVersion(t) {
+		t.Errorf("user_version = %d, want %d", v, latestVersion(t))
+	}
+	for _, table := range tables {
+		if after := dump(t, s.db, table); after != before[table] {
+			t.Errorf("%s changed by the upgrade:\nbefore\n%safter\n%s", table, before[table], after)
+		}
+	}
+	if n := count(t, s, `SELECT COUNT(*) FROM pragma_foreign_key_check`); n != 0 {
+		t.Errorf("foreign_key_check reports %d rows", n)
+	}
+	if n := changesetCount(t, s); n != 0 {
+		t.Errorf("upgrade back-filled %d changesets", n)
+	}
+
+	t.Run("ids continue past the largest", func(t *testing.T) {
+		p := mustProject(t, s, "New")
+		is := mustAdd(t, s, NewIssue{Title: "new"})
+		if p.ID <= 3 || is.ID <= 4 {
+			t.Errorf("new ids project %d, issue %d; want past 3 and 4", p.ID, is.ID)
+		}
+	})
+
+	t.Run("issue from before", func(t *testing.T) {
+		if _, err := s.UpdateIssue(ctx, 1, IssuePatch{Status: ptr(StatusDone)}); err != nil {
+			t.Fatal(err)
+		}
+		if got := kinds(flat(history(t, s, HistoryFilter{IssueID: 1}))); !slices.Equal(got, []ChangeKind{IssueUpdated}) {
+			t.Errorf("history = %v, want one issue_updated", got)
+		}
+	})
+}
+
+func TestProvenance(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name       string
+		ctx        context.Context
+		wantErr    error
+		wantField  string
+		wantVia    string
+		wantReason string
+	}{
+		{name: "none given", ctx: ctx},
+		{
+			name:       "reason given",
+			ctx:        WithReason(WithVia(ctx, "cli"), "  superseded by ABC-9 "),
+			wantVia:    "cli",
+			wantReason: "superseded by ABC-9",
+		},
+		{name: "multi-line reason", ctx: WithReason(ctx, "one\ntwo"), wantErr: errs.Invalid, wantField: "reason"},
+		{name: "multi-line entry point", ctx: WithVia(ctx, "cli\nweb"), wantErr: errs.Invalid, wantField: "via"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newTestStore(t)
+			is := mustAdd(t, s, NewIssue{Title: "a"})
+			before := changesetCount(t, s)
+
+			_, err := s.UpdateIssue(tt.ctx, is.ID, IssuePatch{Status: ptr(StatusDropped)})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("UpdateIssue() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				var e *errs.Error
+				if !errors.As(err, &e) || e.Field != tt.wantField {
+					t.Errorf("error field = %q, want %q", e.Field, tt.wantField)
+				}
+				if got := mustGet(t, s, is.ID).Status; got != StatusOpen {
+					t.Errorf("status = %s, want open", got)
+				}
+				if n := changesetCount(t, s); n != before {
+					t.Errorf("changesets = %d, want %d", n, before)
+				}
+				return
+			}
+			cs, _ := latest(t, s, is.ID)
+			if cs.Op != "update_issue" || cs.Via != tt.wantVia || cs.Reason != tt.wantReason {
+				t.Errorf("changeset op %q via %q reason %q, want update_issue %q %q", cs.Op, cs.Via, cs.Reason, tt.wantVia, tt.wantReason)
+			}
+		})
+	}
+}
+
+func TestFieldListsMatchColumns(t *testing.T) {
+	s, _ := newTestStore(t)
+	skip := []string{"id", "created_at", "updated_at", "deleted_at", "deleted_with"}
+
+	tests := []struct {
+		table  string
+		fields map[string]any
+	}{
+		{"issues", issueRow{}.fields()},
+		{"projects", projectRow{}.fields()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.table, func(t *testing.T) {
+			rows, err := s.db.Query(`SELECT name FROM pragma_table_info(?)`, tt.table)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			var columns []string
+			for rows.Next() {
+				var name string
+				rows.Scan(&name)
+				if !slices.Contains(skip, name) {
+					columns = append(columns, name)
+				}
+			}
+			var keys []string
+			for k := range tt.fields {
+				keys = append(keys, k)
+			}
+			slices.Sort(columns)
+			slices.Sort(keys)
+			if !slices.Equal(keys, columns) {
+				t.Errorf("fields() keys = %v, want columns %v", keys, columns)
+			}
+		})
+	}
+}
+
+func TestIssueChanges(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("created", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "Reply on ABC-123", Priority: PriorityHigh, OwedTo: "Sam"})
+		cs, c := latest(t, s, is.ID)
+		want := map[string]FieldDiff{
+			"title":    {nil, "Reply on ABC-123"},
+			"status":   {nil, "open"},
+			"priority": {nil, "high"},
+			"owed_to":  {nil, "Sam"},
+		}
+		if cs.Op != "add_issue" || c.Kind != IssueCreated || !sameFields(c.Fields, want) {
+			t.Errorf("got %s %s %v, want add_issue issue_created %v", cs.Op, c.Kind, c.Fields, want)
+		}
+	})
+
+	t.Run("closing an issue", func(t *testing.T) {
+		s, clk := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "a"})
+		clk.advance(time.Hour)
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDone)})
+		cs, c := latest(t, s, is.ID)
+		want := map[string]FieldDiff{
+			"status":    {"open", "done"},
+			"closed_at": {nil, formatTime(clk.t)},
+		}
+		if cs.Op != "update_issue" || !cs.At.Equal(clk.t) || c.Kind != IssueUpdated || !sameFields(c.Fields, want) {
+			t.Errorf("got %s at %v %s %v, want update_issue at %v issue_updated %v", cs.Op, cs.At, c.Kind, c.Fields, clk.t, want)
+		}
+	})
+
+	tests := []struct {
+		name    string
+		patch   IssuePatch
+		wantErr error
+	}{
+		{"unchanged update", IssuePatch{Title: ptr("a")}, nil},
+		{"rejected update", IssuePatch{Status: ptr(Status("blocked"))}, errs.Invalid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newTestStore(t)
+			is := mustAdd(t, s, NewIssue{Title: "a"})
+			before := changesetCount(t, s)
+			if _, err := s.UpdateIssue(ctx, is.ID, tt.patch); !errors.Is(err, tt.wantErr) {
+				t.Fatalf("UpdateIssue() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if n := changesetCount(t, s); n != before {
+				t.Errorf("changesets = %d, want %d", n, before)
+			}
+		})
+	}
+}
+
+func TestAttachmentChanges(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name string
+		run  func(s *Store, is Issue) error
+		want Change
+	}{
+		{
+			name: "label added",
+			run:  func(s *Store, is Issue) error { return s.AddLabel(ctx, is.ID, "review") },
+			want: Change{Kind: LabelAdded, Fields: map[string]FieldDiff{"label": {nil, "review"}}},
+		},
+		{
+			name: "label removed keeps the stored spelling",
+			run: func(s *Store, is Issue) error {
+				if err := s.AddLabel(ctx, is.ID, "Review"); err != nil {
+					return err
+				}
+				return s.RemoveLabel(ctx, is.ID, "review")
+			},
+			want: Change{Kind: LabelRemoved, Fields: map[string]FieldDiff{"label": {"Review", nil}}},
+		},
+		{
+			name: "adding a link",
+			run: func(s *Store, is Issue) error {
+				_, err := s.AddLink(ctx, is.ID, prURL)
+				return err
+			},
+			want: Change{Kind: LinkAdded, Fields: map[string]FieldDiff{"ref": {nil, "acme/repo#12"}, "url": {nil, prURL}}},
+		},
+		{
+			name: "link removed",
+			run: func(s *Store, is Issue) error {
+				l, err := s.AddLink(ctx, is.ID, prURL)
+				if err != nil {
+					return err
+				}
+				return s.RemoveLink(ctx, l.ID)
+			},
+			want: Change{Kind: LinkRemoved, Fields: map[string]FieldDiff{"ref": {"acme/repo#12", nil}, "url": {prURL, nil}}},
+		},
+		{
+			name: "comment added",
+			run: func(s *Store, is Issue) error {
+				_, err := s.AddComment(ctx, is.ID, "note")
+				return err
+			},
+			want: Change{Kind: CommentAdded, CommentID: 1, Fields: map[string]FieldDiff{}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newTestStore(t)
+			is := mustAdd(t, s, NewIssue{Title: "a"})
+			if err := tt.run(s, is); err != nil {
+				t.Fatal(err)
+			}
+			_, c := latest(t, s, is.ID)
+			if c.Kind != tt.want.Kind || c.IssueID != is.ID || c.CommentID != tt.want.CommentID || !sameFields(c.Fields, tt.want.Fields) {
+				t.Errorf("change = %s issue %d comment %d %v, want %s issue %d comment %d %v",
+					c.Kind, c.IssueID, c.CommentID, c.Fields, tt.want.Kind, is.ID, tt.want.CommentID, tt.want.Fields)
+			}
+		})
+	}
+}
+
+func TestDeleteRestoreChanges(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("one write, several records", func(t *testing.T) {
+		s, clk := newTestStore(t)
+		a, b, c := tree(t, s)
+		clk.advance(time.Hour)
+		mustDelete(t, s, a.ID)
+		got := history(t, s, HistoryFilter{Since: clk.t})
+		if len(got) != 1 || got[0].Op != "delete_issue" {
+			t.Fatalf("changesets since the delete = %+v, want one delete_issue", got)
+		}
+		var ids []int64
+		for _, ch := range got[0].Changes {
+			if ch.Kind != IssueDeleted {
+				t.Errorf("change kind = %s, want issue_deleted", ch.Kind)
+			}
+			ids = append(ids, ch.IssueID)
+		}
+		if want := []int64{a.ID, b.ID, c.ID}; !slices.Equal(ids, want) {
+			t.Errorf("deleted issues = %v, want %v", ids, want)
+		}
+	})
+
+	t.Run("restore records only what it brings back", func(t *testing.T) {
+		s, clk := newTestStore(t)
+		a, b, _ := tree(t, s)
+		mustDelete(t, s, b.ID)
+		mustDelete(t, s, a.ID)
+		clk.advance(time.Hour)
+		if err := s.RestoreIssue(ctx, a.ID); err != nil {
+			t.Fatal(err)
+		}
+		got := flat(history(t, s, HistoryFilter{Since: clk.t}))
+		if len(got) != 1 || got[0].Kind != IssueRestored || got[0].IssueID != a.ID {
+			t.Errorf("restore changes = %+v, want only issue %d restored", got, a.ID)
+		}
+	})
+
+	t.Run("comment deleted and restored", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "a"})
+		cm, err := s.AddComment(ctx, is.ID, "note")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DeleteComment(ctx, cm.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RestoreComment(ctx, cm.ID); err != nil {
+			t.Fatal(err)
+		}
+		got := flat(history(t, s, HistoryFilter{IssueID: is.ID}))
+		want := []ChangeKind{IssueCreated, CommentAdded, CommentDeleted, CommentRestored}
+		if !slices.Equal(kinds(got), want) {
+			t.Fatalf("history = %v, want %v", kinds(got), want)
+		}
+		for _, c := range got[1:] {
+			if c.CommentID != cm.ID {
+				t.Errorf("%s names comment %d, want %d", c.Kind, c.CommentID, cm.ID)
+			}
+		}
+	})
+}
+
+func TestProjectChanges(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("lifecycle", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		p := mustProject(t, s, "Billing migration")
+		if _, err := s.UpdateProject(ctx, p.ID, ProjectPatch{Status: ptr(ProjectPaused)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DeleteProject(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RestoreProject(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		got := flat(history(t, s, HistoryFilter{ProjectID: p.ID}))
+		want := []ChangeKind{ProjectCreated, ProjectUpdated, ProjectDeleted, ProjectRestored}
+		if !slices.Equal(kinds(got), want) {
+			t.Fatalf("history = %v, want %v", kinds(got), want)
+		}
+		if !sameFields(got[1].Fields, map[string]FieldDiff{"status": {"active", "paused"}}) {
+			t.Errorf("update fields = %v", got[1].Fields)
+		}
+		if got[0].Fields["name"].New != "Billing migration" {
+			t.Errorf("create fields = %v", got[0].Fields)
+		}
+	})
+
+	t.Run("purging a project", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		p := mustProject(t, s, "Billing migration")
+		live := mustAdd(t, s, NewIssue{Title: "live", ProjectID: ptr(p.ID)})
+		gone := mustAdd(t, s, NewIssue{Title: "deleted", ProjectID: ptr(p.ID)})
+		mustDelete(t, s, gone.ID)
+		if err := s.DeleteProject(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PurgeProject(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, is := range []Issue{live, gone} {
+			cs, c := latest(t, s, is.ID)
+			want := map[string]FieldDiff{"project_id": {p.ID, nil}}
+			if cs.Op != "purge_project" || c.Kind != IssueUpdated || !sameFields(c.Fields, want) {
+				t.Errorf("issue %d latest = %s %s %v, want purge_project issue_updated %v", is.ID, cs.Op, c.Kind, c.Fields, want)
+			}
+		}
+	})
+}
+
+func TestPurgeErasesHistory(t *testing.T) {
+	ctx := context.Background()
+	empty := `SELECT COUNT(*) FROM changesets s WHERE NOT EXISTS (SELECT 1 FROM changes c WHERE c.changeset_id = s.id)`
+
+	t.Run("purged issue", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		a, b, c := tree(t, s)
+		keep := mustAdd(t, s, NewIssue{Title: "keep"})
+		mustDelete(t, s, a.ID)
+		if err := s.PurgeIssue(ctx, a.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []int64{a.ID, b.ID, c.ID} {
+			if _, err := s.History(ctx, HistoryFilter{IssueID: id}); !errors.Is(err, errs.NotFound) {
+				t.Errorf("History(issue %d) error = %v, want not found", id, err)
+			}
+		}
+		if n := count(t, s, fmt.Sprintf(`SELECT COUNT(*) FROM changes WHERE issue_id IN (%d, %d, %d) OR comment_id IS NOT NULL`, a.ID, b.ID, c.ID)); n != 0 {
+			t.Errorf("%d changes about purged issues remain", n)
+		}
+		if n := count(t, s, empty); n != 0 {
+			t.Errorf("%d empty changesets remain", n)
+		}
+		if got := history(t, s, HistoryFilter{IssueID: keep.ID}); len(got) != 1 {
+			t.Errorf("other issue's history = %v, want its create", kinds(flat(got)))
+		}
+	})
+
+	t.Run("purged comment", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "a"})
+		gone, _ := s.AddComment(ctx, is.ID, "gone")
+		kept, _ := s.AddComment(ctx, is.ID, "kept")
+		if err := s.DeleteComment(ctx, gone.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PurgeComment(ctx, gone.ID); err != nil {
+			t.Fatal(err)
+		}
+		got := flat(history(t, s, HistoryFilter{IssueID: is.ID}))
+		if !slices.Equal(kinds(got), []ChangeKind{IssueCreated, CommentAdded}) || got[1].CommentID != kept.ID {
+			t.Errorf("history = %+v, want create and the kept comment", got)
+		}
+		if n := count(t, s, empty); n != 0 {
+			t.Errorf("%d empty changesets remain", n)
+		}
+	})
+
+	t.Run("purged project keeps its issues' changes", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		p := mustProject(t, s, "Billing migration")
+		is := mustAdd(t, s, NewIssue{Title: "a", ProjectID: ptr(p.ID)})
+		if err := s.DeleteProject(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PurgeProject(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if n := count(t, s, fmt.Sprintf(`SELECT COUNT(*) FROM changes WHERE project_id = %d`, p.ID)); n != 0 {
+			t.Errorf("%d project changes remain", n)
+		}
+		if got := kinds(flat(history(t, s, HistoryFilter{IssueID: is.ID}))); !slices.Equal(got, []ChangeKind{IssueCreated, IssueUpdated}) {
+			t.Errorf("issue history = %v", got)
+		}
+		if n := count(t, s, empty); n != 0 {
+			t.Errorf("%d empty changesets remain", n)
+		}
+	})
+}
+
+func TestIdsNeverReused(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name  string
+		purge func(t *testing.T, s *Store) (old, next int64)
+	}{
+		{"project", func(t *testing.T, s *Store) (int64, int64) {
+			mustProject(t, s, "First")
+			p := mustProject(t, s, "Newest")
+			if err := s.DeleteProject(ctx, p.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.PurgeProject(ctx, p.ID); err != nil {
+				t.Fatal(err)
+			}
+			return p.ID, mustProject(t, s, "Next").ID
+		}},
+		{"issue", func(t *testing.T, s *Store) (int64, int64) {
+			is := mustAdd(t, s, NewIssue{Title: "newest"})
+			mustDelete(t, s, is.ID)
+			if err := s.PurgeIssue(ctx, is.ID); err != nil {
+				t.Fatal(err)
+			}
+			return is.ID, mustAdd(t, s, NewIssue{Title: "next"}).ID
+		}},
+		{"comment", func(t *testing.T, s *Store) (int64, int64) {
+			is := mustAdd(t, s, NewIssue{Title: "a"})
+			cm, _ := s.AddComment(ctx, is.ID, "newest")
+			if err := s.DeleteComment(ctx, cm.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.PurgeComment(ctx, cm.ID); err != nil {
+				t.Fatal(err)
+			}
+			next, _ := s.AddComment(ctx, is.ID, "next")
+			return cm.ID, next.ID
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newTestStore(t)
+			old, next := tt.purge(t, s)
+			if next <= old {
+				t.Errorf("new %s id = %d, want greater than purged %d", tt.name, next, old)
+			}
+		})
+	}
+}
+
+func TestHistoryRead(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("one timeline", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "a"})
+		other := mustAdd(t, s, NewIssue{Title: "other"})
+		if err := s.AddLabel(ctx, is.ID, "review"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddComment(ctx, is.ID, "note"); err != nil {
+			t.Fatal(err)
+		}
+		mustUpdate(t, s, other.ID, IssuePatch{Notes: ptr("x")})
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDone)})
+		sets := history(t, s, HistoryFilter{IssueID: is.ID})
+		want := []ChangeKind{IssueCreated, LabelAdded, CommentAdded, IssueUpdated}
+		if len(sets) != 4 || !slices.Equal(kinds(flat(sets)), want) {
+			t.Errorf("history = %d changesets %v, want 4 with %v", len(sets), kinds(flat(sets)), want)
+		}
+	})
+
+	t.Run("only the asked-for record", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		a, b, _ := tree(t, s)
+		mustDelete(t, s, a.ID)
+		cs, c := latest(t, s, b.ID)
+		if cs.Op != "delete_issue" || c.IssueID != b.ID {
+			t.Errorf("latest for issue %d = %s with issue %d", b.ID, cs.Op, c.IssueID)
+		}
+	})
+
+	t.Run("since a time", func(t *testing.T) {
+		s, clk := newTestStore(t)
+		mustAdd(t, s, NewIssue{Title: "yesterday"})
+		clk.advance(24 * time.Hour)
+		since := clk.t
+		a, b, c := tree(t, s)
+		p := mustProject(t, s, "Billing migration")
+		mustDelete(t, s, a.ID)
+		sets := history(t, s, HistoryFilter{Since: since})
+		ops := make([]string, len(sets))
+		for i, cs := range sets {
+			ops[i] = cs.Op
+		}
+		want := []string{"add_issue", "add_issue", "add_issue", "add_comment", "add_link", "add_label", "create_project", "delete_issue"}
+		if !slices.Equal(ops, want) {
+			t.Fatalf("ops since = %v, want %v", ops, want)
+		}
+		if got := sets[6].Changes[0].ProjectID; got != p.ID {
+			t.Errorf("create_project change names project %d, want %d", got, p.ID)
+		}
+		if n := len(sets[7].Changes); n != 3 {
+			t.Errorf("delete changeset holds %d changes, want all 3 (issues %d, %d, %d)", n, a.ID, b.ID, c.ID)
+		}
+	})
+
+	t.Run("deleted records keep their history", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "a"})
+		p := mustProject(t, s, "Billing migration")
+		mustDelete(t, s, is.ID)
+		if err := s.DeleteProject(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := kinds(flat(history(t, s, HistoryFilter{IssueID: is.ID}))); !slices.Equal(got, []ChangeKind{IssueCreated, IssueDeleted}) {
+			t.Errorf("issue history = %v", got)
+		}
+		if got := kinds(flat(history(t, s, HistoryFilter{ProjectID: p.ID}))); !slices.Equal(got, []ChangeKind{ProjectCreated, ProjectDeleted}) {
+			t.Errorf("project history = %v", got)
+		}
+	})
+
+	tests := []struct {
+		name    string
+		filter  HistoryFilter
+		wantErr error
+	}{
+		{"missing issue", HistoryFilter{IssueID: 999}, errs.NotFound},
+		{"missing project", HistoryFilter{ProjectID: 999}, errs.NotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newTestStore(t)
+			_, err := s.History(ctx, tt.filter)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("History() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if _, msg := errs.Public(err); !strings.Contains(msg, "999") {
+				t.Errorf("message %q does not name the id", msg)
+			}
+		})
+	}
+}

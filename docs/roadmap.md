@@ -45,7 +45,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 |---|---|---|
 | `add-todo-store` | The whole data model: issues and sub-issues, projects, labels, links (with URL parsing), comments, priority, snooze, who it waits on and is owed to | done |
 | `add-delete` | Soft delete, restore and purge for issues (with their sub-issues), projects and comments; deleted records hidden from reads and counts | done |
-| `add-history` | Every change recorded as an event with old and new values, entry point and optional reason; history read per issue, per project or since a time; purge erases it | proposed |
+| `add-history` | Every write recorded as a changeset of old and new values, entry point and optional reason; history read per issue, per project or since a time; purge erases it | done |
 | `add-log` | Structured JSON log file beside the database: every operation with its outcome and duration, internal errors with their detail, no record content; `TODOS_LOG_LEVEL` | proposed |
 
 ### 2. CLI

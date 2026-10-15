@@ -54,7 +54,11 @@ func (s *Store) AddLink(ctx context.Context, issueID int64, input string) (Link,
 			return false, err
 		}
 		l = Link{ID: id, IssueID: issueID, Kind: parsed.Kind, Ref: parsed.Ref, URL: parsed.URL, CreatedAt: parseTime(now)}
-		return true, touchIssue(ctx, tx, issueID, now)
+		if err := touchIssue(ctx, tx, issueID, now); err != nil {
+			return false, err
+		}
+		return true, record(ctx, tx, changeRow{kind: LinkAdded, issueID: issueID,
+			fields: map[string][2]any{"ref": {nil, parsed.Ref}, "url": {nil, parsed.URL}}})
 	}, slog.Int64("issue", issueID))
 	return l, err
 }
@@ -62,7 +66,8 @@ func (s *Store) AddLink(ctx context.Context, issueID int64, input string) (Link,
 func (s *Store) RemoveLink(ctx context.Context, linkID int64) error {
 	return s.write(ctx, "remove_link", func(tx *sql.Tx, now string) (bool, error) {
 		var issueID int64
-		err := tx.QueryRowContext(ctx, `SELECT issue_id FROM links WHERE id = ?`, linkID).Scan(&issueID)
+		var ref, url string
+		err := tx.QueryRowContext(ctx, `SELECT issue_id, ref, url FROM links WHERE id = ?`, linkID).Scan(&issueID, &ref, &url)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, errs.New(errs.CodeNotFound, fmt.Sprintf("Link %d does not exist.", linkID))
 		}
@@ -75,7 +80,11 @@ func (s *Store) RemoveLink(ctx context.Context, linkID int64) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM links WHERE id = ?`, linkID); err != nil {
 			return false, fmt.Errorf("could not delete link, %w", err)
 		}
-		return true, touchIssue(ctx, tx, issueID, now)
+		if err := touchIssue(ctx, tx, issueID, now); err != nil {
+			return false, err
+		}
+		return true, record(ctx, tx, changeRow{kind: LinkRemoved, issueID: issueID,
+			fields: map[string][2]any{"ref": {ref, nil}, "url": {url, nil}}})
 	}, slog.Int64("link", linkID))
 }
 

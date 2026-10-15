@@ -156,26 +156,55 @@ func (s *Store) migrate(ctx context.Context, steps []migration) error {
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
 		return errs.Unexpected(fmt.Errorf("could not read schema version, %w", err))
 	}
+	// Rebuilding a table others reference fails with foreign keys on, and the
+	// pragma cannot change inside a transaction, so every step runs on one
+	// connection with them off and is checked before it commits.
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return errs.Unexpected(fmt.Errorf("could not reserve a connection, %w", err))
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		return errs.Unexpected(fmt.Errorf("could not disable foreign keys, %w", err))
+	}
+	// The connection goes back to the pool, so it must not stay unchecked.
+	defer conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON")
+
 	for _, m := range steps {
 		if m.version <= current {
 			continue
 		}
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return errs.Unexpected(fmt.Errorf("could not start migration, %w", err), slog.String("migration", m.name))
+		if err := applyMigration(ctx, conn, m); err != nil {
+			return errs.Unexpected(err, slog.String("migration", m.name))
 		}
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-			tx.Rollback()
-			return errs.Unexpected(fmt.Errorf("could not apply migration, %w", err), slog.String("migration", m.name))
-		}
-		// PRAGMA does not take bound parameters; the version is an integer we parsed.
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", m.version)); err != nil {
-			tx.Rollback()
-			return errs.Unexpected(fmt.Errorf("could not set schema version, %w", err), slog.String("migration", m.name))
-		}
-		if err := tx.Commit(); err != nil {
-			return errs.Unexpected(fmt.Errorf("could not commit migration, %w", err), slog.String("migration", m.name))
-		}
+	}
+	return nil
+}
+
+func applyMigration(ctx context.Context, conn *sql.Conn, m migration) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("could not start migration, %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+		return fmt.Errorf("could not apply migration, %w", err)
+	}
+	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return fmt.Errorf("could not check foreign keys, %w", err)
+	}
+	broken := rows.Next()
+	rows.Close()
+	if broken {
+		return errors.New("migration leaves a broken foreign key")
+	}
+	// PRAGMA does not take bound parameters; the version is an integer we parsed.
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", m.version)); err != nil {
+		return fmt.Errorf("could not set schema version, %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("could not commit migration, %w", err)
 	}
 	return nil
 }
@@ -185,11 +214,20 @@ func (s *Store) migrate(ctx context.Context, steps []migration) error {
 // committed when it did not. This is the one place every change passes through.
 func (s *Store) write(ctx context.Context, op string, fn func(tx *sql.Tx, now string) (bool, error), attrs ...slog.Attr) error {
 	attrs = append([]slog.Attr{slog.String("op", op)}, attrs...)
+	via, reason, err := provenance(ctx)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return errs.Unexpected(fmt.Errorf("could not start transaction, %w", err), attrs...)
 	}
-	changed, err := fn(tx, s.timestamp())
+	now := s.timestamp()
+	if err := openChangeset(ctx, tx, op, now, via, reason); err != nil {
+		tx.Rollback()
+		return errs.Unexpected(err, attrs...)
+	}
+	changed, err := fn(tx, now)
 	if err != nil {
 		tx.Rollback()
 		return asStoreError(err, attrs)

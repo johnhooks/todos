@@ -29,15 +29,22 @@ func (s *Store) AddLabel(ctx context.Context, issueID int64, name string) error 
 		if _, err := tx.ExecContext(ctx, `INSERT INTO labels (name) VALUES (?) ON CONFLICT(name) DO NOTHING`, name); err != nil {
 			return false, fmt.Errorf("could not create label, %w", err)
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO issue_labels (issue_id, label_id)
-			SELECT ?, id FROM labels WHERE name = ? ON CONFLICT DO NOTHING`, issueID, name)
+		var labelID int64
+		var stored string
+		if err := tx.QueryRowContext(ctx, `SELECT id, name FROM labels WHERE name = ?`, name).Scan(&labelID, &stored); err != nil {
+			return false, fmt.Errorf("could not find label, %w", err)
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO issue_labels (issue_id, label_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, issueID, labelID)
 		if err != nil {
 			return false, fmt.Errorf("could not label issue, %w", err)
 		}
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return false, err
 		}
-		return true, touchIssue(ctx, tx, issueID, now)
+		if err := touchIssue(ctx, tx, issueID, now); err != nil {
+			return false, err
+		}
+		return true, record(ctx, tx, changeRow{kind: LabelAdded, issueID: issueID, fields: map[string][2]any{"label": {nil, stored}}})
 	}, slog.Int64("issue", issueID), slog.String("label", name))
 }
 
@@ -48,7 +55,8 @@ func (s *Store) RemoveLabel(ctx context.Context, issueID int64, name string) err
 			return false, err
 		}
 		var labelID int64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM labels WHERE name = ?`, name).Scan(&labelID)
+		var stored string
+		err := tx.QueryRowContext(ctx, `SELECT id, name FROM labels WHERE name = ?`, name).Scan(&labelID, &stored)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, errs.New(errs.CodeNotFound, fmt.Sprintf("Label %q does not exist.", name))
 		}
@@ -62,7 +70,10 @@ func (s *Store) RemoveLabel(ctx context.Context, issueID int64, name string) err
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return false, err
 		}
-		return true, touchIssue(ctx, tx, issueID, now)
+		if err := touchIssue(ctx, tx, issueID, now); err != nil {
+			return false, err
+		}
+		return true, record(ctx, tx, changeRow{kind: LabelRemoved, issueID: issueID, fields: map[string][2]any{"label": {stored, nil}}})
 	}, slog.Int64("issue", issueID), slog.String("label", name))
 }
 
