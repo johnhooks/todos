@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"todos/internal/errs"
 )
@@ -45,7 +46,7 @@ func (s *Store) AddLabel(ctx context.Context, issueID int64, name string) error 
 			return false, err
 		}
 		return true, record(ctx, tx, changeRow{kind: LabelAdded, issueID: issueID, fields: map[string][2]any{"label": {nil, stored}}})
-	}, slog.Int64("issue", issueID), slog.String("label", name))
+	}, slog.Int64("issue", issueID))
 }
 
 // RemoveLabel takes a label off an issue; the label itself stays.
@@ -74,10 +75,11 @@ func (s *Store) RemoveLabel(ctx context.Context, issueID int64, name string) err
 			return false, err
 		}
 		return true, record(ctx, tx, changeRow{kind: LabelRemoved, issueID: issueID, fields: map[string][2]any{"label": {stored, nil}}})
-	}, slog.Int64("issue", issueID), slog.String("label", name))
+	}, slog.Int64("issue", issueID))
 }
 
-func (s *Store) ListLabels(ctx context.Context) ([]LabelCount, error) {
+func (s *Store) ListLabels(ctx context.Context) (_ []LabelCount, err error) {
+	defer s.logRead(ctx, "list_labels", time.Now(), &err)
 	rows, err := s.db.QueryContext(ctx, `SELECT l.name, COUNT(i.id) FROM labels l
 		LEFT JOIN issue_labels il ON il.label_id = l.id
 		LEFT JOIN issues i ON i.id = il.issue_id AND i.status IN ('open','waiting') AND i.deleted_at IS NULL

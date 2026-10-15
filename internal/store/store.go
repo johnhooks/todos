@@ -20,6 +20,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"todos/internal/errs"
+	"todos/internal/logging"
 )
 
 //go:embed migrations/*.sql
@@ -32,6 +33,7 @@ const (
 
 type Store struct {
 	db  *sql.DB
+	log *slog.Logger
 	now func() time.Time
 }
 
@@ -47,7 +49,8 @@ func Path() (string, error) {
 	return filepath.Join(home, ".local", "share", "todos", "todos.db"), nil
 }
 
-// Open opens the database at path, creating it and upgrading its schema.
+// Open opens the database at path, creating it and upgrading its schema. The
+// store logs through the logger on ctx.
 func Open(ctx context.Context, path string) (*Store, error) {
 	migrations, err := fs.Sub(embedded, "migrations")
 	if err != nil {
@@ -56,7 +59,15 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return open(ctx, path, migrations)
 }
 
-func open(ctx context.Context, path string, migrations fs.FS) (*Store, error) {
+func open(ctx context.Context, path string, migrations fs.FS) (s *Store, err error) {
+	log := logging.LoggerFromContext(ctx)
+	defer func() {
+		if err != nil {
+			log.LogAttrs(ctx, slog.LevelError, "open", slog.String("path", path), slog.Any("err", err))
+			return
+		}
+		log.LogAttrs(ctx, slog.LevelInfo, "open", slog.String("path", path))
+	}()
 	steps, err := loadMigrations(migrations)
 	if err != nil {
 		return nil, err
@@ -84,7 +95,7 @@ func open(ctx context.Context, path string, migrations fs.FS) (*Store, error) {
 		return nil, errs.Unexpected(fmt.Errorf("could not open database, %w", err), slog.String("path", path))
 	}
 
-	s := &Store{db: db, now: time.Now}
+	s = &Store{db: db, log: log, now: time.Now}
 	if err := s.migrate(ctx, steps); err != nil {
 		db.Close()
 		return nil, err
@@ -177,6 +188,8 @@ func (s *Store) migrate(ctx context.Context, steps []migration) error {
 		if err := applyMigration(ctx, conn, m); err != nil {
 			return errs.Unexpected(err, slog.String("migration", m.name))
 		}
+		s.log.LogAttrs(ctx, slog.LevelInfo, "upgrade", slog.Int("from", current), slog.Int("to", m.version))
+		current = m.version
 	}
 	return nil
 }
@@ -211,9 +224,14 @@ func applyMigration(ctx context.Context, conn *sql.Conn, m migration) error {
 
 // write runs fn in a transaction. fn validates, compares the new state with
 // the old, and writes; it reports whether anything changed, and nothing is
-// committed when it did not. This is the one place every change passes through.
-func (s *Store) write(ctx context.Context, op string, fn func(tx *sql.Tx, now string) (bool, error), attrs ...slog.Attr) error {
+// committed when it did not. This is the one place every change passes
+// through, so it is also where every write is logged.
+func (s *Store) write(ctx context.Context, op string, fn func(tx *sql.Tx, now string) (bool, error), attrs ...slog.Attr) (err error) {
 	attrs = append([]slog.Attr{slog.String("op", op)}, attrs...)
+	start := time.Now()
+	changed := false
+	defer func() { s.logWrite(ctx, start, changed, err, attrs) }()
+
 	via, reason, err := provenance(ctx)
 	if err != nil {
 		return err
@@ -227,8 +245,9 @@ func (s *Store) write(ctx context.Context, op string, fn func(tx *sql.Tx, now st
 		tx.Rollback()
 		return errs.Unexpected(err, attrs...)
 	}
-	changed, err := fn(tx, now)
+	changed, err = fn(tx, now)
 	if err != nil {
+		changed = false
 		tx.Rollback()
 		return asStoreError(err, attrs)
 	}
@@ -236,10 +255,59 @@ func (s *Store) write(ctx context.Context, op string, fn func(tx *sql.Tx, now st
 		return asStoreError(tx.Rollback(), attrs)
 	}
 	if err := tx.Commit(); err != nil {
+		changed = false
 		return errs.Unexpected(fmt.Errorf("could not commit, %w", err), attrs...)
 	}
 	return nil
 }
+
+// logWrite logs a write's outcome. A rejected write is routine and logs at
+// info; only an internal error carries its detail, and only here, so it is
+// logged once. The error's message is left out because it may quote values.
+func (s *Store) logWrite(ctx context.Context, start time.Time, changed bool, err error, attrs []slog.Attr) {
+	level, outcome := slog.LevelInfo, "unchanged"
+	if changed {
+		outcome = "changed"
+	}
+	if err != nil {
+		outcome = errs.CodeOf(err)
+	}
+	attrs = append(attrs, slog.String("outcome", outcome), durationMS(start))
+	if outcome == errs.CodeInternal {
+		level, attrs = slog.LevelError, append(attrs, slog.Any("err", err))
+	} else if field := errs.FieldOf(err); field != "" {
+		attrs = append(attrs, slog.String("field", field))
+	}
+	s.log.LogAttrs(ctx, level, "write", attrs...)
+}
+
+// logRead logs a read at debug, or at error when it failed internally. Each
+// public read defers it with a pointer to its named error.
+func (s *Store) logRead(ctx context.Context, op string, start time.Time, errp *error, attrs ...slog.Attr) {
+	level, outcome := slog.LevelDebug, "ok"
+	attrs = append([]slog.Attr{slog.String("op", op)}, attrs...)
+	if err := *errp; err != nil {
+		outcome = errs.CodeOf(err)
+		if outcome == errs.CodeInternal {
+			level, attrs = slog.LevelError, append(attrs, slog.Any("err", err))
+		}
+	}
+	s.log.LogAttrs(ctx, level, "read", append(attrs, slog.String("outcome", outcome), durationMS(start))...)
+}
+
+func durationMS(start time.Time) slog.Attr {
+	return slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000)
+}
+
+// newID logs the id a create assigns, which is known only after the attrs
+// are passed to write.
+func newID(key string, id *int64) slog.Attr {
+	return slog.Any(key, idValue{id})
+}
+
+type idValue struct{ id *int64 }
+
+func (v idValue) LogValue() slog.Value { return slog.Int64Value(*v.id) }
 
 // asStoreError passes errs errors through and turns anything else, a database
 // failure, into an internal error carrying the operation.

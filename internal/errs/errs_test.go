@@ -47,6 +47,31 @@ func TestAsReachesCause(t *testing.T) {
 	}
 }
 
+func TestCodeAndField(t *testing.T) {
+	tests := []struct {
+		name      string
+		err       error
+		wantCode  string
+		wantField string
+	}{
+		{name: "safe error", err: New(CodeConflict, "x"), wantCode: CodeConflict},
+		{name: "field error through a wrap", err: fmt.Errorf("could not x, %w", Field("title", "Title is required.")), wantCode: CodeInvalid, wantField: "title"},
+		{name: "unexpected error", err: Unexpected(errors.New("disk full")), wantCode: CodeInternal},
+		{name: "foreign error is internal", err: errors.New("boom"), wantCode: CodeInternal},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := CodeOf(tt.err); got != tt.wantCode {
+				t.Errorf("CodeOf() = %q, want %q", got, tt.wantCode)
+			}
+			if got := FieldOf(tt.err); got != tt.wantField {
+				t.Errorf("FieldOf() = %q, want %q", got, tt.wantField)
+			}
+		})
+	}
+}
+
 func TestPublic(t *testing.T) {
 	tests := []struct {
 		name     string

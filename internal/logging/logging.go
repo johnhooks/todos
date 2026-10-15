@@ -1,28 +1,109 @@
-// Package logging builds the slog logger and carries it through a context.
+// Package logging opens the log file beside the database and carries the
+// logger through a context.
 package logging
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"strings"
 )
 
 type ctxLogger struct{}
 
-// FromEnv builds a logger on stderr in the format named by TODOS_LOG_FORMAT.
-// Logs never go to stdout because stdout carries the MCP protocol.
-func FromEnv() *slog.Logger {
-	return New(os.Stderr, os.Getenv("TODOS_LOG_FORMAT"))
+// maxSize is the size above which the log is rotated at open.
+const maxSize = 10 << 20
+
+// Open returns a JSON logger appending to todos.log in dbPath's directory, at
+// the level named by TODOS_LOG_LEVEL, and the closer for its file. It never
+// fails: when the file cannot be opened it logs to stderr, saying why.
+func Open(dbPath string) (*slog.Logger, io.Closer) {
+	return open(dbPath, os.Stderr)
 }
 
-// New returns a JSON logger when format is "json", otherwise a text logger.
-func New(w io.Writer, format string) *slog.Logger {
-	if format == "json" {
-		return slog.New(slog.NewJSONHandler(w, nil))
+func open(dbPath string, stderr io.Writer) (*slog.Logger, io.Closer) {
+	level, unknown := levelFromEnv()
+	f, rotateErr, err := openFile(dbPath)
+	if err != nil {
+		l := New(stderr, level)
+		l.Warn("could not open log file, logging to stderr", "err", err.Error())
+		warnLevel(l, unknown)
+		return l, nopCloser{}
 	}
-	return slog.New(slog.NewTextHandler(w, nil))
+	l := New(f, level)
+	if rotateErr != nil {
+		l.Warn("could not rotate log file", "err", rotateErr.Error())
+	}
+	warnLevel(l, unknown)
+	return l, f
 }
+
+// openFile opens the log for appending, first rotating it when it is over
+// maxSize. A failed rotation is reported but does not stop the open.
+func openFile(dbPath string) (f *os.File, rotateErr, err error) {
+	if dbPath == "" {
+		return nil, nil, errors.New("no database path")
+	}
+	dir := filepath.Dir(dbPath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, nil, err
+	}
+	path := filepath.Join(dir, "todos.log")
+	if info, err := os.Stat(path); err == nil && info.Size() > maxSize {
+		rotateErr = os.Rename(path, path+".1")
+	}
+	f, err = os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	return f, rotateErr, err
+}
+
+// levelFromEnv returns the level named by TODOS_LOG_LEVEL, and the value
+// itself when it names no level.
+func levelFromEnv() (slog.Level, string) {
+	v := os.Getenv("TODOS_LOG_LEVEL")
+	if v == "" {
+		return slog.LevelInfo, ""
+	}
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(strings.ToLower(v))); err != nil || !named(level) {
+		return slog.LevelInfo, v
+	}
+	return level, ""
+}
+
+// named rejects offsets such as "info+2", which UnmarshalText accepts.
+func named(l slog.Level) bool {
+	switch l {
+	case slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError:
+		return true
+	}
+	return false
+}
+
+func warnLevel(l *slog.Logger, unknown string) {
+	if unknown != "" {
+		l.Warn("unknown log level, using info", "TODOS_LOG_LEVEL", unknown)
+	}
+}
+
+// New returns a JSON logger on w with times in UTC.
+func New(w io.Writer, level slog.Leveler) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
+		Level: level,
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey && len(groups) == 0 {
+				a.Value = slog.TimeValue(a.Value.Time().UTC())
+			}
+			return a
+		},
+	}))
+}
+
+type nopCloser struct{}
+
+func (nopCloser) Close() error { return nil }
 
 // ContextWithLogger returns a copy of ctx carrying l.
 func ContextWithLogger(ctx context.Context, l *slog.Logger) context.Context {

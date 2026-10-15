@@ -190,7 +190,7 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 			return false, err
 		}
 		return true, record(ctx, tx, changeRow{kind: IssueCreated, issueID: id, fields: diffFields(issueRow{}.fields(), row.fields())})
-	})
+	}, newID("issue", &id))
 	if err != nil {
 		return Issue{}, err
 	}
@@ -426,7 +426,7 @@ func (s *Store) AddComment(ctx context.Context, issueID int64, body string) (Com
 		}
 		c = Comment{ID: id, IssueID: issueID, Body: body, CreatedAt: parseTime(now)}
 		return true, record(ctx, tx, changeRow{kind: CommentAdded, issueID: issueID, commentID: id})
-	}, slog.Int64("issue", issueID))
+	}, slog.Int64("issue", issueID), newID("comment", &c.ID))
 	return c, err
 }
 

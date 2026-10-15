@@ -193,7 +193,8 @@ func diffFields(old, new map[string]any) map[string][2]any {
 // History returns changesets oldest first, each holding only the changes
 // that match f. An issue's changes include its comments, labels and links;
 // a deleted issue or project still has its history.
-func (s *Store) History(ctx context.Context, f HistoryFilter) ([]Changeset, error) {
+func (s *Store) History(ctx context.Context, f HistoryFilter) (_ []Changeset, err error) {
+	defer s.logRead(ctx, "history", time.Now(), &err, slog.Int64("issue", f.IssueID), slog.Int64("project", f.ProjectID))
 	attrs := []slog.Attr{slog.String("op", "history")}
 	var where []string
 	var args []any

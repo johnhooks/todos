@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"todos/internal/logging"
 )
 
 // clock is a settable time source for the store.
@@ -16,7 +19,9 @@ func (c *clock) advance(d time.Duration) { c.t = c.t.Add(d) }
 func newTestStore(t *testing.T) (*Store, *clock) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "todos.db")
-	s, err := Open(context.Background(), path)
+	// Most tests are not about the log; it is tested on its own.
+	ctx := logging.ContextWithLogger(context.Background(), slog.New(slog.DiscardHandler))
+	s, err := Open(ctx, path)
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}

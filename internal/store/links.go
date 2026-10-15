@@ -59,7 +59,7 @@ func (s *Store) AddLink(ctx context.Context, issueID int64, input string) (Link,
 		}
 		return true, record(ctx, tx, changeRow{kind: LinkAdded, issueID: issueID,
 			fields: map[string][2]any{"ref": {nil, parsed.Ref}, "url": {nil, parsed.URL}}})
-	}, slog.Int64("issue", issueID))
+	}, slog.Int64("issue", issueID), newID("link", &l.ID))
 	return l, err
 }
 

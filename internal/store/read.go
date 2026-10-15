@@ -92,7 +92,8 @@ func (s *Store) issue(ctx context.Context, id int64) (Issue, error) {
 	return is, nil
 }
 
-func (s *Store) GetIssue(ctx context.Context, id int64) (IssueDetail, error) {
+func (s *Store) GetIssue(ctx context.Context, id int64) (_ IssueDetail, err error) {
+	defer s.logRead(ctx, "get_issue", time.Now(), &err, slog.Int64("issue", id))
 	is, err := s.issue(ctx, id)
 	if err != nil {
 		return IssueDetail{}, err
@@ -110,7 +111,7 @@ func (s *Store) GetIssue(ctx context.Context, id int64) (IssueDetail, error) {
 	}
 	// A deleted issue's sub-issues were all deleted with it or before it.
 	sub := IssueFilter{ParentID: id, Statuses: allStatuses, IncludeSnoozed: true, Deleted: !is.DeletedAt.IsZero()}
-	if d.SubIssues, err = s.ListIssues(ctx, sub); err != nil {
+	if d.SubIssues, err = s.listIssues(ctx, sub); err != nil {
 		return fail(err)
 	}
 	if d.Links, err = s.issueLinks(ctx, id); err != nil {
@@ -124,7 +125,12 @@ func (s *Store) GetIssue(ctx context.Context, id int64) (IssueDetail, error) {
 
 var allStatuses = []Status{StatusOpen, StatusWaiting, StatusDone, StatusDropped}
 
-func (s *Store) ListIssues(ctx context.Context, f IssueFilter) ([]Issue, error) {
+func (s *Store) ListIssues(ctx context.Context, f IssueFilter) (_ []Issue, err error) {
+	defer s.logRead(ctx, "list_issues", time.Now(), &err)
+	return s.listIssues(ctx, f)
+}
+
+func (s *Store) listIssues(ctx context.Context, f IssueFilter) ([]Issue, error) {
 	var where []string
 	var args []any
 	add := func(clause string, a ...any) {

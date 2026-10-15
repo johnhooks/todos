@@ -87,11 +87,11 @@ func (s *Store) CreateProject(ctx context.Context, in NewProject) (Project, erro
 			return false, err
 		}
 		return true, record(ctx, tx, changeRow{kind: ProjectCreated, projectID: id, fields: diffFields(projectRow{}.fields(), row.fields())})
-	})
+	}, newID("project", &id))
 	if err != nil {
 		return Project{}, err
 	}
-	return s.GetProject(ctx, id)
+	return s.project(ctx, id)
 }
 
 func (s *Store) UpdateProject(ctx context.Context, id int64, p ProjectPatch) (Project, error) {
@@ -130,7 +130,7 @@ func (s *Store) UpdateProject(ctx context.Context, id int64, p ProjectPatch) (Pr
 	if err != nil {
 		return Project{}, err
 	}
-	return s.GetProject(ctx, id)
+	return s.project(ctx, id)
 }
 
 func applyProjectRules(ctx context.Context, tx *sql.Tx, id int64, old, row *projectRow, isNew bool, now string) error {
@@ -231,7 +231,12 @@ func scanProject(sc interface{ Scan(...any) error }) (Project, error) {
 	return p, nil
 }
 
-func (s *Store) GetProject(ctx context.Context, id int64) (Project, error) {
+func (s *Store) GetProject(ctx context.Context, id int64) (_ Project, err error) {
+	defer s.logRead(ctx, "get_project", time.Now(), &err, slog.Int64("project", id))
+	return s.project(ctx, id)
+}
+
+func (s *Store) project(ctx context.Context, id int64) (Project, error) {
 	p, err := scanProject(s.db.QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects p WHERE p.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, errs.New(errs.CodeNotFound, fmt.Sprintf("Project %d does not exist.", id))
@@ -243,7 +248,8 @@ func (s *Store) GetProject(ctx context.Context, id int64) (Project, error) {
 }
 
 // ListProjects returns live projects with the given statuses, active and paused by default.
-func (s *Store) ListProjects(ctx context.Context, statuses ...ProjectStatus) ([]Project, error) {
+func (s *Store) ListProjects(ctx context.Context, statuses ...ProjectStatus) (_ []Project, err error) {
+	defer s.logRead(ctx, "list_projects", time.Now(), &err)
 	if len(statuses) == 0 {
 		statuses = []ProjectStatus{ProjectActive, ProjectPaused}
 	}
@@ -256,7 +262,8 @@ func (s *Store) ListProjects(ctx context.Context, statuses ...ProjectStatus) ([]
 }
 
 // ListDeletedProjects returns deleted projects, most recently deleted first.
-func (s *Store) ListDeletedProjects(ctx context.Context) ([]Project, error) {
+func (s *Store) ListDeletedProjects(ctx context.Context) (_ []Project, err error) {
+	defer s.logRead(ctx, "list_deleted_projects", time.Now(), &err)
 	return s.listProjects(ctx, `WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC, p.id DESC`)
 }
 

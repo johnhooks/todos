@@ -12,6 +12,8 @@ make test    # go test ./...
 ```
 
 The database lives at `~/.local/share/todos/todos.db`. Set `TODOS_DB` to use
-another file. `TODOS_LOG_FORMAT=json` switches logs on stderr to JSON.
+another file. The log, `todos.log`, is JSON lines in the same directory;
+`TODOS_LOG_LEVEL` sets its level (`debug`, `info`, `warn`, `error`; default
+`info`).
 
 The module needs Go 1.27; an older `go` downloads that toolchain on its own.

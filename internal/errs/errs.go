@@ -89,6 +89,24 @@ func (e *Error) LogValue() slog.Value {
 	return slog.GroupValue(attrs...)
 }
 
+// CodeOf returns err's code; an error not made by this package is internal.
+func CodeOf(err error) string {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return CodeInternal
+}
+
+// FieldOf returns the field an invalid-input error names, or "".
+func FieldOf(err error) string {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Field
+	}
+	return ""
+}
+
 // Public returns the code and message an API, page or MCP tool may show.
 // Anything unsafe, or not made by this package, becomes a generic internal error.
 func Public(err error) (code, msg string) {

@@ -18,13 +18,13 @@
 
 **JSON lines, always, with UTC time.** `slog.NewJSONHandler` with a `ReplaceAttr` that writes `time` in UTC. `TODOS_LOG_FORMAT` and `FromEnv` are removed: a file read by `jq` and by Claude has no use for the text format, and nothing uses either today.
 
-**The store owns its logger.** `Open` takes the logger from the context (`logging.LoggerFromContext`) and keeps it on `Store`, so reads and writes log through `s.log` with no logger argument. A store opened without one logs to `slog.Default()`, which keeps tests quiet unless they install a handler.
+**The store owns its logger.** `Open` takes the logger from the context (`logging.LoggerFromContext`) and keeps it on `Store`, so reads and writes log through `s.log` with no logger argument. A store opened without one logs to `slog.Default()`; the store tests open theirs with a discard logger, and the log tests with a buffer.
 
 **Writes log in `Store.write`.** After the transaction it logs `msg="write"` with `op`, the attrs passed in, `outcome` and `duration_ms`. Outcome is `changed`, `unchanged`, or the error's code. `invalid`, `not_found` and `conflict` log at `info`; `internal` logs at `error` with the error itself as an attr, so `errs.Error.LogValue` supplies cause and detail. Logging there, and nowhere else in the store, is what makes an internal error appear once.
 
-**Reads log through one helper.** Each public read ends with `defer s.logRead(ctx, op, start, &err, attrs...)`: `debug` on success, `error` on an internal error, `debug` for not-found. Wrapping reads in a closure like `write` was the alternative; a deferred call changes no read's structure.
+**Reads log through one helper.** Each public read ends with `defer s.logRead(ctx, op, start, &err, attrs...)`: `debug` on success, `error` on an internal error, `debug` for any other error. `History`, added by `add-history`, is logged the same way. `GetIssue` and the project writes call private `listIssues` and `project`, so one call logs one line. Wrapping reads in a closure like `write` was the alternative; a deferred call changes no read's structure.
 
-**Attrs carry ids only.** The store's attrs today include `slog.String("label", name)` in `AddLabel` and `RemoveLabel`; those are removed. A test writes one of every operation with distinctive values (title, notes, comment, person, label, URL, project name) and asserts none appears in the log. Internal error causes are driver messages, which name tables and constraints, not values.
+**Attrs carry ids only.** The store's attrs today include `slog.String("label", name)` in `AddLabel` and `RemoveLabel`; those are removed. A create passes its new id as a `slog.LogValuer` that reads the id after the insert, since it is unknown when the attrs are built. A rejected write logs its code and field but not its message, which can quote a value (a duplicate link names its ref). A test writes one of every operation with distinctive values (title, notes, comment, person, label, URL, project name) and asserts none appears in the log. Internal error causes are driver messages, which name tables and constraints, not values.
 
 **Level from `TODOS_LOG_LEVEL`.** Parsed case-insensitively with `slog.Level.UnmarshalText`; an unknown value falls back to `info` and logs one warning naming it.
 
