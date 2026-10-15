@@ -2,7 +2,7 @@
 
 Every test below with more than one case is a table (`name`, inputs, `wantErr error`) run with `t.Run`, checking errors with `errors.Is`.
 
-- [ ] 1.1 Write `migrations/0004_relations.sql` (table, pair index, `changes.related_id` and its index); verify a version 3 database with rows opens at version 4 with every row unchanged, and that inserting the same pair in reverse fails on the index
+- [ ] 1.1 Write `migrations/0005_relations.sql` (table, pair index, `changes.related_id` and its index); verify a version 4 database with rows opens at version 5 with every row unchanged, and that inserting the same pair in reverse fails on the index
 - [ ] 1.2 Add `RelatedID` to `changeRow` and `Change`, write it in `record` and read it in `History`; verify an existing change kind still reads back with `RelatedID` 0
 
 ## 2. Store

@@ -47,6 +47,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `add-delete` | Soft delete, restore and purge for issues (with their sub-issues), projects and comments; deleted records hidden from reads and counts | done |
 | `add-history` | Every write recorded as a changeset of old and new values, entry point and optional reason; history read per issue, per project or since a time; purge erases it | done |
 | `add-log` | Structured JSON log file beside the database: every operation with its outcome and duration, internal errors with their detail, no record content; `TODOS_LOG_LEVEL` | done |
+| `fix-link-label-ids` | Stable link and label IDs with a data-preserving migration | done |
 
 ### 2. CLI
 

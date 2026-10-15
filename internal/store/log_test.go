@@ -72,13 +72,16 @@ func TestOpenLogs(t *testing.T) {
 	defer s.Close()
 
 	lines := logLines(t, &buf)
-	if len(lines) != 2 {
-		t.Fatalf("got %d lines, want upgrade then open: %v", len(lines), lines)
+	wantUpgrades := latestVersion(t) - 2
+	if len(lines) != wantUpgrades+1 {
+		t.Fatalf("got %d lines, want %d upgrades then open: %v", len(lines), wantUpgrades, lines)
 	}
-	up, opened := lines[0], lines[1]
-	if up["msg"] != "upgrade" || up["from"] != float64(2) || up["to"] != float64(latestVersion(t)) {
-		t.Errorf("upgrade entry = %v, want from 2 to %d", up, latestVersion(t))
+	for i, up := range lines[:wantUpgrades] {
+		if up["msg"] != "upgrade" || up["from"] != float64(2+i) || up["to"] != float64(3+i) {
+			t.Errorf("upgrade entry = %v, want from %d to %d", up, 2+i, 3+i)
+		}
 	}
+	opened := lines[wantUpgrades]
 	if opened["msg"] != "open" || opened["path"] != path || opened["level"] != "INFO" {
 		t.Errorf("open entry = %v, want path %s", opened, path)
 	}

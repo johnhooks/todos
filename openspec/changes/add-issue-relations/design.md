@@ -14,7 +14,7 @@ Issues relate only through `parent_id`. Every write goes through `Store.write`, 
 
 ## Decisions
 
-**One table, one row per relation.** Migration `0004_relations.sql`:
+**One table, one row per relation.** Migration `0005_relations.sql`:
 
 ```sql
 CREATE TABLE issue_relations (
@@ -38,7 +38,7 @@ CREATE INDEX issue_relations_related ON issue_relations(related_id);
 
 **Duplicates.** Inside the same write as the relation: reject if the duplicate already has a `duplicate` row as `issue_id`, if the original has one as `issue_id` (naming its original), or if the duplicate has any row as `related_id` of kind `duplicate`. Then, if the duplicate is open or waiting, apply the status change through the same path `UpdateIssue` uses (`applyIssueRules` and an `issue_updated` change), so closed time and snooze clearing behave exactly as a manual drop.
 
-**History gets `related_id`.** Migration 0004 adds `changes.related_id INTEGER` with an index. A relation change sets `issue_id` to the end it concerns and `related_id` to the other end, and `fields` holds `{"relation": [null, "blocked_by"]}` from that end's view. `Change` gains `RelatedID`. Purge then erases `WHERE issue_id IN (...) OR related_id IN (...)` with no JSON parsing, which is what makes "every change naming a purged issue" cheap and exact. The invariant test's "no change names a missing issue" check includes `related_id`.
+**History gets `related_id`.** Migration 0005 adds `changes.related_id INTEGER` with an index. A relation change sets `issue_id` to the end it concerns and `related_id` to the other end, and `fields` holds `{"relation": [null, "blocked_by"]}` from that end's view. `Change` gains `RelatedID`. Purge then erases `WHERE issue_id IN (...) OR related_id IN (...)` with no JSON parsing, which is what makes "every change naming a purged issue" cheap and exact. The invariant test's "no change names a missing issue" check includes `related_id`.
 
 **Purge removes relations silently.** `PurgeIssue` deletes relation rows with either end in the purged tree, before the issues. It records nothing on the surviving issue: any change it recorded would name the purged id, which the same purge must erase. A project purge records `issue_updated` because the survivor's own field changed; here only a separate record disappears.
 
@@ -58,4 +58,4 @@ CREATE INDEX issue_relations_related ON issue_relations(related_id);
 
 ## Migration Plan
 
-Migration 0004 creates the table and adds the column; existing data needs nothing. Earlier binaries refuse the upgraded database through the existing version check.
+Migration 0005 creates the table and adds the column; existing data needs nothing. Earlier binaries refuse the upgraded database through the existing version check.

@@ -25,8 +25,8 @@ Not in this change: relations between projects; relations to links or other outs
 
 ## Impact
 
-- Migration `0004_relations.sql`: `issue_relations` table, and a `related_id` column on `changes`.
+- Migration `0005_relations.sql`: `issue_relations` table, and a `related_id` column on `changes`.
 - `internal/store`: relation writes, reads, a `blocked` field in the issue view, purge and history.
 - `internal/cli`: `relate`, `unrelate`, `list --blocked`, relations in `show` and in list output.
 - `docs/roadmap.md`: new phase 2 row; the Later item removed.
-- Depends on `add-cli-issues` and `add-list-query` being applied first. No new dependencies.
+- Depends on `add-cli-issues`, `add-list-query` and `fix-link-label-ids` being applied first. No new dependencies.
