@@ -67,28 +67,48 @@ func tail(log []string) string {
 	return out
 }
 
+// queryIDs runs a query returning one id column; a failed read fails the
+// test rather than quietly returning fewer ids.
+func queryIDs(t *testing.T, s *Store, query string, args ...any) []int64 {
+	t.Helper()
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var v int64
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // pick returns a stored id from table, or now and then one that does not exist.
-func pick(s *Store, r *rand.Rand, table string) int64 {
+func pick(t *testing.T, s *Store, r *rand.Rand, table string) int64 {
+	t.Helper()
 	var max int64
-	s.db.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM ` + table).Scan(&max)
+	if err := s.db.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM ` + table).Scan(&max); err != nil {
+		t.Fatal(err)
+	}
 	return r.Int64N(max + 2) // 0 and max+1 never exist
 }
 
 // pickWhere usually returns an issue matching cond, so deletes and restores
 // reach nested states instead of mostly failing on a random id.
 // Ids are chosen from r, not SQL random(), so a seed replays exactly.
-func pickWhere(s *Store, r *rand.Rand, fallback int64, cond string) int64 {
+func pickWhere(t *testing.T, s *Store, r *rand.Rand, fallback int64, cond string) int64 {
+	t.Helper()
 	if r.IntN(5) == 0 {
 		return fallback
 	}
-	rows, _ := s.db.Query(`SELECT id FROM issues WHERE ` + cond + ` ORDER BY id`)
-	var found []int64
-	for rows.Next() {
-		var v int64
-		rows.Scan(&v)
-		found = append(found, v)
-	}
-	rows.Close()
+	found := queryIDs(t, s, `SELECT id FROM issues WHERE `+cond+` ORDER BY id`)
 	if len(found) == 0 {
 		return fallback
 	}
@@ -97,8 +117,8 @@ func pickWhere(s *Store, r *rand.Rand, fallback int64, cond string) int64 {
 
 func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 	ctx := context.Background()
-	issue, project, comment := pick(s, r, "issues"), pick(s, r, "projects"), pick(s, r, "comments")
-	link := pick(s, r, "links")
+	issue, project, comment := pick(t, s, r, "issues"), pick(t, s, r, "projects"), pick(t, s, r, "comments")
+	link := pick(t, s, r, "links")
 	labels := []string{"review", "ops"}
 
 	switch r.IntN(18) {
@@ -116,7 +136,7 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 		p, what := IssuePatch{}, ""
 		switch r.IntN(4) {
 		case 0:
-			p.ParentID = ptr(pick(s, r, "issues"))
+			p.ParentID = ptr(pick(t, s, r, "issues"))
 			what = fmt.Sprintf("parent %d", *p.ParentID)
 		case 1:
 			p.ProjectID, what = &project, fmt.Sprintf("project %d", project)
@@ -128,10 +148,10 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 		_, err := s.UpdateIssue(ctx, issue, p)
 		return fmt.Sprintf("UpdateIssue(%d, %s)", issue, what), err
 	case 4, 5:
-		id := pickWhere(s, r, issue, `deleted_at IS NULL`)
+		id := pickWhere(t, s, r, issue, `deleted_at IS NULL`)
 		return fmt.Sprintf("DeleteIssue(%d)", id), s.DeleteIssue(ctx, id)
 	case 6:
-		return restoreIssue(t, s, pickWhere(s, r, issue, `deleted_at IS NOT NULL
+		return restoreIssue(t, s, pickWhere(t, s, r, issue, `deleted_at IS NOT NULL
 			AND (parent_id IS NULL OR parent_id IN (SELECT id FROM issues WHERE deleted_at IS NULL))`))
 	case 7:
 		return fmt.Sprintf("PurgeIssue(%d)", issue), s.PurgeIssue(ctx, issue)
@@ -174,21 +194,16 @@ func restoreIssue(t *testing.T, s *Store, id int64) (string, error) {
 	t.Helper()
 	name := fmt.Sprintf("RestoreIssue(%d)", id)
 	tree := `WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT i.id FROM issues i JOIN tree t ON i.parent_id = t.id)`
-	var others []int64
-	rows, _ := s.db.Query(tree+` SELECT id FROM issues WHERE id IN tree AND deleted_with != (SELECT deleted_with FROM issues WHERE id = ?)`, id, id)
-	for rows.Next() {
-		var v int64
-		rows.Scan(&v)
-		others = append(others, v)
-	}
-	rows.Close()
+	others := queryIDs(t, s, tree+` SELECT id FROM issues WHERE id IN tree AND deleted_with != (SELECT deleted_with FROM issues WHERE id = ?)`, id, id)
 
 	if err := s.RestoreIssue(context.Background(), id); err != nil {
 		return name, err
 	}
 	for _, o := range others {
 		var deleted bool
-		s.db.QueryRow(`SELECT deleted_at IS NOT NULL FROM issues WHERE id = ?`, o).Scan(&deleted)
+		if err := s.db.QueryRow(`SELECT deleted_at IS NOT NULL FROM issues WHERE id = ?`, o).Scan(&deleted); err != nil {
+			t.Fatal(err)
+		}
 		if !deleted {
 			t.Fatalf("%s brought back issue %d, which was deleted separately", name, o)
 		}

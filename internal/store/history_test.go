@@ -240,10 +240,15 @@ func TestFieldListsMatchColumns(t *testing.T) {
 			var columns []string
 			for rows.Next() {
 				var name string
-				rows.Scan(&name)
+				if err := rows.Scan(&name); err != nil {
+					t.Fatal(err)
+				}
 				if !slices.Contains(skip, name) {
 					columns = append(columns, name)
 				}
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
 			}
 			var keys []string
 			for k := range tt.fields {

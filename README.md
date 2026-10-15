@@ -10,11 +10,11 @@ Claude sessions and a web page come next; see `docs/roadmap.md`.
 make build   # ./todos
 make test    # go test ./...
 make fmt     # gofmt -w .
-make check   # formatting, go vet, staticcheck, tests with -race; run before committing
+make check   # formatting, golangci-lint, tests with -race; run before committing
 ```
 
-`make check` needs staticcheck built with Go 1.27 or later:
-`GOTOOLCHAIN=go1.27.2 go install honnef.co/go/tools/cmd/staticcheck@latest`.
+`make check` needs golangci-lint v2 built with Go 1.27 or later:
+`GOTOOLCHAIN=go1.27.2 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.
 
 ## Usage
 

@@ -162,7 +162,7 @@ func loadMigrations(fsys fs.FS) ([]migration, error) {
 	return steps, nil
 }
 
-func (s *Store) migrate(ctx context.Context, steps []migration) error {
+func (s *Store) migrate(ctx context.Context, steps []migration) (err error) {
 	var current int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
 		return errs.Unexpected(fmt.Errorf("could not read schema version, %w", err))
@@ -178,8 +178,13 @@ func (s *Store) migrate(ctx context.Context, steps []migration) error {
 	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
 		return errs.Unexpected(fmt.Errorf("could not disable foreign keys, %w", err))
 	}
-	// The connection goes back to the pool, so it must not stay unchecked.
-	defer conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON")
+	// The connection goes back to the pool, so it must not stay unchecked;
+	// failing here fails Open, which closes the pool with it.
+	defer func() {
+		if _, onErr := conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON"); onErr != nil && err == nil {
+			err = errs.Unexpected(fmt.Errorf("could not enable foreign keys, %w", onErr))
+		}
+	}()
 
 	for _, m := range steps {
 		if m.version <= current {
@@ -208,7 +213,10 @@ func applyMigration(ctx context.Context, conn *sql.Conn, m migration) error {
 		return fmt.Errorf("could not check foreign keys, %w", err)
 	}
 	broken := rows.Next()
-	rows.Close()
+	// A check that stopped early must not pass as clean.
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("could not check foreign keys, %w", err)
+	}
 	if broken {
 		return errors.New("migration leaves a broken foreign key")
 	}

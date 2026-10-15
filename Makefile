@@ -13,12 +13,12 @@ test:
 fmt:
 	gofmt -w .
 
-# check is what runs before a commit: formatting, vet, staticcheck and the
+# check is what runs before a commit: formatting, golangci-lint (vet,
+# staticcheck, errcheck and the other defaults; see .golangci.yml) and the
 # tests with the race detector.
 check:
 	@test -z "$$(gofmt -l .)" || { echo "not formatted, run make fmt:"; gofmt -l .; exit 1; }
-	go vet ./...
-	staticcheck ./...
+	golangci-lint run ./...
 	go test -race ./...
 
 clean:

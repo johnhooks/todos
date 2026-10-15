@@ -46,7 +46,10 @@ func (a *app) run(ctx context.Context, args []string, version string) int {
 
 	cmd, err := root.ExecuteContextC(store.WithVia(ctx, "cli"))
 	if a.store != nil {
-		a.store.Close()
+		// The command's result stands; a failed close is only worth a log line.
+		if err := a.store.Close(); err != nil {
+			logging.LoggerFromContext(ctx).Warn("could not close the database", "err", err)
+		}
 	}
 	code := a.report(err)
 

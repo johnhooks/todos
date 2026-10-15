@@ -23,6 +23,7 @@ func main() {
 	ctx := logging.ContextWithLogger(context.Background(), logger)
 
 	code := cli.Execute(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, version)
-	closer.Close()
+	// Nothing is left to report a failed close of the log to.
+	_ = closer.Close()
 	os.Exit(code)
 }
