@@ -74,7 +74,7 @@ func TestAddIssue(t *testing.T) {
 				t.Fatalf("AddIssue() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if tt.wantErr != nil {
-				got, _ := s.ListIssues(context.Background(), IssueFilter{Statuses: allStatuses, IncludeSnoozed: true})
+				got, _ := list(context.Background(), s, everyLive...)
 				if len(got) != 0 {
 					t.Errorf("rejected add stored %d issues", len(got))
 				}

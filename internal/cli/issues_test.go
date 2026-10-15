@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"todos/internal/query"
 	"todos/internal/store"
 )
 
@@ -105,10 +106,11 @@ func TestReasonRecorded(t *testing.T) {
 	mustRun(t, "drop", itoa(is.ID), "--reason", "superseded by ABC-9")
 
 	withStore(t, func(ctx context.Context, s *store.Store) {
-		h, err := s.History(ctx, store.HistoryFilter{IssueID: is.ID})
+		page, err := s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}})
 		if err != nil {
 			t.Fatal(err)
 		}
+		h := page.Items
 		last := h[len(h)-1]
 		if last.Via != "cli" || last.Reason != "superseded by ABC-9" || last.Op != "update_issue" {
 			t.Errorf("last changeset = %+v, want update_issue via cli with the reason", last)
@@ -149,7 +151,7 @@ func TestList(t *testing.T) {
 		{name: "default", want: []string{open.Title, waiting.Title}},
 		{name: "person", argv: []string{"--person", "qa"}, want: []string{open.Title, waiting.Title}},
 		{name: "done today", argv: []string{"--status", "done", "--closed-since", "today"}, want: []string{done.Title}},
-		{name: "all statuses", argv: []string{"--all"}, want: []string{open.Title, waiting.Title, done.Title}},
+		{name: "everything live", argv: []string{"--all"}, want: []string{open.Title, waiting.Title, done.Title, snoozed.Title}},
 		{name: "snoozed included", argv: []string{"--snoozed"}, want: []string{open.Title, waiting.Title, snoozed.Title}},
 		{name: "labels all required", argv: []string{"--label", "review", "--label", "billing"}, want: []string{open.Title}},
 		{name: "deleted", argv: []string{"--deleted"}, want: []string{gone.Title}},
@@ -177,7 +179,7 @@ func TestList(t *testing.T) {
 		if r.stdout != "No issues match.\n" {
 			t.Errorf("stdout = %q", r.stdout)
 		}
-		if got := mustRun(t, "list", "--text", "nothing matches this", "--json").stdout; strings.TrimSpace(got) != "[]" {
+		if got := mustRun(t, "list", "--text", "nothing matches this", "--json").stdout; !strings.Contains(got, `"items": []`) {
 			t.Errorf("JSON = %q, want []", got)
 		}
 	})

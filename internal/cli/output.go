@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"todos/internal/query"
 	"todos/internal/store"
 )
 
@@ -160,16 +161,36 @@ func issueDetails(is store.Issue) []string {
 	return d
 }
 
-// printIssues prints a list, or says nothing matched.
-func (a *app) printIssues(issues []store.Issue) error {
+// issuePageOut is a list page. The view keeps its DataViews keys so it can
+// be passed back to --view.
+type issuePageOut struct {
+	Items      []issueOut `json:"items"`
+	Total      int        `json:"total"`
+	Page       int        `json:"page"`
+	PerPage    int        `json:"per_page"`
+	TotalPages int        `json:"total_pages"`
+	View       query.View `json:"view"`
+}
+
+// printPage prints a list page, or says nothing matched. When the page holds
+// only part of the matches, a last line says which part.
+func (a *app) printPage(p query.Page[store.Issue]) error {
 	if a.json {
-		return a.printJSON(toIssues(issues))
+		return a.printJSON(issuePageOut{Items: toIssues(p.Items), Total: p.Total, Page: p.Page,
+			PerPage: p.PerPage, TotalPages: p.TotalPages, View: p.View})
 	}
-	if len(issues) == 0 {
+	switch {
+	case p.Total == 0:
 		fmt.Fprintln(a.stdout, "No issues match.")
 		return nil
+	case len(p.Items) == 0:
+		fmt.Fprintln(a.stdout, "No issues on this page.")
+	default:
+		issueRows(a.stdout, p.Items, true)
 	}
-	issueRows(a.stdout, issues, true)
+	if len(p.Items) < p.Total {
+		fmt.Fprintf(a.stdout, "Page %d of %d, %d issues.\n", p.Page, p.TotalPages, p.Total)
+	}
 	return nil
 }
 

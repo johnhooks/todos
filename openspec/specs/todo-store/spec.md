@@ -192,48 +192,73 @@ A comment SHALL be non-empty markdown text added to an existing issue, stored wi
 ### Requirement: Reading issues
 The store SHALL return a single issue by id with its parent, its project, its direct sub-issues, its labels, its links and its comments, or a not-found error.
 
-Listing SHALL return issues filtered by any combination of:
-- a set of statuses, default `open` and `waiting`;
-- text matched case-insensitively against title and notes;
-- a due date on or before a given date;
-- a parent (only its direct sub-issues), or top level only;
-- a project;
-- labels (issues carrying all of them);
-- a person, matched ignoring case against who it waits on or who it is owed to;
-- a set of priorities;
-- a link ref (issues with a link to it);
-- closed on or after a given time;
-- whether to include snoozed issues, default no.
+Listing SHALL take a view (see `list-query`) and return a page of issues. `search` SHALL match its text case-insensitively against title and notes. The fields SHALL be:
 
-Every returned issue SHALL carry its parent id, its project, its labels, and the number of its direct sub-issues, in total and closed. Listed issues SHALL be ordered by priority (`urgent` first, none last), then by due date with undated issues after dated ones, then oldest first.
+| Field | Operators | Value |
+|---|---|---|
+| `status` | `is`, `isNot`, `isAny`, `isNone` | `open`, `waiting`, `done`, `dropped` |
+| `priority` | `is`, `isNot`, `isAny`, `isNone` | `urgent`, `high`, `medium`, `low`, `none` |
+| `project_id` | `is`, `isNot`, `isAny`, `isNone` | a project id; null with `is` or `isNot` |
+| `parent_id` | `is`, `isNot`, `isAny`, `isNone` | an issue id, matching its direct sub-issues; null with `is` or `isNot` |
+| `labels` | `isAny`, `isAll`, `isNone` | label names, matched as stored |
+| `person` | `is` | a name, matched ignoring case against who it waits on or who it is owed to |
+| `link` | `is` | a ref, or anything a ref is parsed from, matching issues with a link to it |
+| `due_on` | `is`, `isNot` with null; `before`, `after`, `beforeInc`, `afterInc`, `on` | a date |
+| `created_at`, `updated_at`, `closed_at` | `is`, `isNot` with null; `before`, `after`, `beforeInc`, `afterInc`, `on` | a date or time |
+| `snoozed` | `is`, `isAny` | `true` for issues snoozed past today, `false` for the rest |
+| `deleted` | `is` | `true` for deleted issues only, `false` for live issues only |
+
+The defaults SHALL be `status` `isAny` `open` and `waiting`, `snoozed` `is` false and `deleted` `is` false, except that a view with `deleted` `is` true SHALL get no status or snoozed default. Issues SHALL be sortable by `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` and `id`. The default sort SHALL be `priority` `asc`: `urgent` first and no priority last, then by due date with undated issues after dated ones, then oldest first.
+
+Every returned issue SHALL carry its parent id, its project, its labels, and the number of its direct sub-issues, in total and closed.
 
 #### Scenario: Default list
-- **WHEN** issues are listed with no filters
-- **THEN** only `open` and `waiting` issues that are not snoozed are returned
+- **WHEN** issues are listed with an empty view
+- **THEN** only `open` and `waiting` issues that are not snoozed or deleted are returned
 
 #### Scenario: Text filter
-- **WHEN** issues are listed with the text `rebase`
+- **WHEN** issues are listed with the search `rebase`
 - **THEN** issues whose title or notes contain `Rebase` or `rebase` are returned, and no others
 
 #### Scenario: Due filter
-- **WHEN** issues are listed with due on or before `2026-10-20`
+- **WHEN** issues are listed with `due_on` `beforeInc` `2026-10-20`
 - **THEN** only issues with a due date on or before that day are returned
 
 #### Scenario: Person filter
-- **WHEN** issues are listed for the person `qa`
+- **WHEN** issues are listed with `person` `is` `qa`
 - **THEN** issues waiting on `QA` and issues owed to `QA` are returned
 
 #### Scenario: Already tracked
-- **WHEN** open issue 4 links to the pull request `acme/repo#12` and issues are listed with that link ref
+- **WHEN** open issue 4 links to the pull request `acme/repo#12` and issues are listed with `link` `is` `acme/repo#12`
 - **THEN** issue 4 is returned, and no issue without that link is
 
 #### Scenario: Done today
-- **WHEN** issues are listed with status `done` and closed on or after the start of today
+- **WHEN** issues are listed with `status` `is` `done` and `closed_at` `on` today's date
 - **THEN** every issue set to `done` today is returned
 
 #### Scenario: Sub-issues of one issue
-- **WHEN** issues are listed with parent 4
+- **WHEN** issues are listed with `parent_id` `is` 4
 - **THEN** only the direct sub-issues of issue 4 that match the other filters are returned
+
+#### Scenario: Top level only
+- **WHEN** issues are listed with `parent_id` `is` null
+- **THEN** only issues without a parent are returned
+
+#### Scenario: No priority
+- **WHEN** issues are listed with `priority` `is` `none`
+- **THEN** only issues without a priority are returned
+
+#### Scenario: Labels
+- **WHEN** issue 4 has labels `review` and `billing`, issue 7 has `review`, and issues are listed with `labels` `isAll` `review` and `billing`
+- **THEN** issue 4 is returned and issue 7 is not; with `isAny` both are returned
+
+#### Scenario: Snoozed included
+- **WHEN** issues are listed with `snoozed` `isAny` true and false
+- **THEN** open and waiting issues are returned whether or not they are snoozed
+
+#### Scenario: Deleted issues
+- **WHEN** a done issue and a snoozed open issue are deleted and issues are listed with `deleted` `is` true
+- **THEN** both are returned
 
 #### Scenario: Sub-issue progress
 - **WHEN** issue 4 has nine sub-issues, three of them done and one dropped
@@ -242,6 +267,10 @@ Every returned issue SHALL carry its parent id, its project, its labels, and the
 #### Scenario: Ordering
 - **WHEN** a low priority issue due tomorrow, an urgent undated issue, and an undated issue with no priority exist
 - **THEN** they are listed urgent, then low, then no priority
+
+#### Scenario: Recently changed
+- **WHEN** issue 7 is edited after issue 4 and issues are listed sorted by `updated_at` `desc`
+- **THEN** issue 7 is listed before issue 4
 
 ### Requirement: Errors
 Every failed operation SHALL report a code, one of `not_found`, `invalid`, `conflict` or `internal`, and a message safe to show a user. An `invalid` error SHALL name the field at fault. An `internal` error's message SHALL NOT include database details, SQL, file paths or values; those SHALL be available to the caller for logging only.

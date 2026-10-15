@@ -5,12 +5,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
+	"slices"
 	"time"
 
 	"todos/internal/errs"
+	"todos/internal/query"
 )
 
 type ChangeKind string
@@ -59,13 +61,6 @@ type Change struct {
 type FieldDiff struct {
 	Old any
 	New any
-}
-
-// HistoryFilter narrows History. Set fields combine; none returns everything.
-type HistoryFilter struct {
-	IssueID   int64
-	ProjectID int64
-	Since     time.Time
 }
 
 type ctxVia struct{}
@@ -190,67 +185,149 @@ func diffFields(old, new map[string]any) map[string][2]any {
 	return out
 }
 
-// History returns changesets oldest first, each holding only the changes
-// that match f. An issue's changes include its comments, labels and links;
-// a deleted issue or project still has its history.
-func (s *Store) History(ctx context.Context, f HistoryFilter) (_ []Changeset, err error) {
-	defer s.logRead(ctx, "history", time.Now(), &err, slog.Int64("issue", f.IssueID), slog.Int64("project", f.ProjectID))
+// historyView is what reading history allows.
+func (s *Store) historyView() query.Definition {
+	timeOps := []query.Operator{query.OpBefore, query.OpAfter, query.OpBeforeInc, query.OpAfterInc, query.OpOn}
+	return query.Definition{
+		Fields: map[string]query.Field{
+			"issue_id":   {Kind: query.ID, Ops: []query.Operator{query.OpIs}, Column: "c.issue_id"},
+			"project_id": {Kind: query.ID, Ops: []query.Operator{query.OpIs}, Column: "c.project_id"},
+			"at":         {Kind: query.DateTime, Ops: timeOps, Column: "s.at"},
+		},
+		// Changesets in one second keep the order they were written in.
+		Sorts:       map[string]query.SortKey{"at": {Expr: "s.at"}},
+		DefaultSort: query.Sort{Field: "at", Direction: query.Asc},
+		ID:          "s.id",
+		Location:    s.now().Location(),
+		FormatTime:  formatTime,
+	}
+}
+
+// History returns the page of changesets the view asks for, each holding
+// only the changes that match it. An issue's changes include its comments,
+// labels and links; a deleted issue or project still has its history. Paging
+// counts changesets, not changes.
+func (s *Store) History(ctx context.Context, v query.View) (_ query.Page[Changeset], err error) {
 	attrs := []slog.Attr{slog.String("op", "history")}
-	var where []string
-	var args []any
-	if f.IssueID != 0 {
-		if _, err := loadIssueRow(ctx, s.db, f.IssueID); err != nil {
-			return nil, asStoreError(err, attrs)
-		}
-		where, args = append(where, `c.issue_id = ?`), append(args, f.IssueID)
-	}
-	if f.ProjectID != 0 {
-		if _, err := loadProjectRow(ctx, s.db, f.ProjectID); err != nil {
-			return nil, asStoreError(err, attrs)
-		}
-		where, args = append(where, `c.project_id = ?`), append(args, f.ProjectID)
-	}
-	if !f.Since.IsZero() {
-		where, args = append(where, `s.at >= ?`), append(args, formatTime(f.Since))
-	}
-	query := `SELECT s.id, s.at, s.op, s.via, s.reason, c.id, c.kind, c.issue_id, c.project_id, c.comment_id, c.fields
-		FROM changes c JOIN changesets s ON s.id = c.changeset_id`
-	if len(where) > 0 {
-		query += ` WHERE ` + strings.Join(where, " AND ")
-	}
-	rows, err := s.db.QueryContext(ctx, query+` ORDER BY c.id`, args...)
+	var issueID, projectID int64
+	defer func() {
+		s.logRead(ctx, "history", time.Now(), &err, slog.Int64("issue", issueID), slog.Int64("project", projectID))
+	}()
+	c, err := query.Compile(v, s.historyView())
 	if err != nil {
-		return nil, errs.Unexpected(fmt.Errorf("could not read history, %w", err), attrs...)
+		return query.Page[Changeset]{}, err
+	}
+	for _, f := range c.View.Filters {
+		id, _ := query.ToID(f.Value)
+		switch f.Field {
+		case "issue_id":
+			issueID = id
+			if _, err := loadIssueRow(ctx, s.db, id); err != nil {
+				return query.Page[Changeset]{}, asStoreError(err, attrs)
+			}
+		case "project_id":
+			projectID = id
+			if _, err := loadProjectRow(ctx, s.db, id); err != nil {
+				return query.Page[Changeset]{}, asStoreError(err, attrs)
+			}
+		}
+	}
+
+	from := ` FROM changes c JOIN changesets s ON s.id = c.changeset_id`
+	where := ""
+	if c.Where != "" {
+		where = ` WHERE ` + c.Where
+	}
+	count := func() (int, error) {
+		var n int
+		err := s.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT s.id)`+from+where, c.Args...).Scan(&n)
+		return n, err
+	}
+	fail := func(err error) (query.Page[Changeset], error) {
+		return query.Page[Changeset]{}, errs.Unexpected(fmt.Errorf("could not read history, %w", err), attrs...)
+	}
+	if c.Skip() {
+		total, err := count()
+		if err != nil {
+			return fail(err)
+		}
+		return query.NewPage([]Changeset{}, total, c.View), nil
+	}
+
+	// The page is chosen by changeset; the window count runs over the groups.
+	pageQuery := `SELECT s.id, COUNT(*) OVER ()` + from + where + ` GROUP BY s.id ORDER BY ` + c.OrderBy
+	args := c.Args
+	if c.Limit > 0 {
+		pageQuery += ` LIMIT ? OFFSET ?`
+		args = append(slices.Clone(args), c.Limit, c.Offset)
+	}
+	rows, err := s.db.QueryContext(ctx, pageQuery, args...)
+	if err != nil {
+		return fail(err)
+	}
+	var ids []any
+	total := 0
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id, &total); err != nil {
+			rows.Close()
+			return fail(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fail(err)
+	}
+	if len(ids) == 0 {
+		if c.Offset > 0 {
+			if total, err = count(); err != nil {
+				return fail(err)
+			}
+		}
+		return query.NewPage([]Changeset{}, total, c.View), nil
+	}
+
+	in := `s.id IN (` + placeholders(len(ids)) + `)`
+	if where == "" {
+		where = ` WHERE ` + in
+	} else {
+		where += ` AND ` + in
+	}
+	changes := `SELECT s.id, s.at, s.op, s.via, s.reason, c.id, c.kind, c.issue_id, c.project_id, c.comment_id, c.fields` +
+		from + where + ` ORDER BY ` + c.OrderBy + `, c.id`
+	rows, err = s.db.QueryContext(ctx, changes, append(slices.Clone(c.Args), ids...)...)
+	if err != nil {
+		return fail(err)
 	}
 	defer rows.Close()
 
-	var out []Changeset
+	out := []Changeset{}
 	for rows.Next() {
 		var cs Changeset
-		var c Change
+		var ch Change
 		var at, kind, fields string
 		var via, reason sql.NullString
 		var issue, project, comment sql.NullInt64
-		if err := rows.Scan(&cs.ID, &at, &cs.Op, &via, &reason, &c.ID, &kind, &issue, &project, &comment, &fields); err != nil {
-			return nil, errs.Unexpected(fmt.Errorf("could not read change, %w", err), attrs...)
+		if err := rows.Scan(&cs.ID, &at, &cs.Op, &via, &reason, &ch.ID, &kind, &issue, &project, &comment, &fields); err != nil {
+			return query.Page[Changeset]{}, errs.Unexpected(fmt.Errorf("could not read change, %w", err), attrs...)
 		}
-		c.Kind = ChangeKind(kind)
-		c.IssueID, c.ProjectID, c.CommentID = issue.Int64, project.Int64, comment.Int64
-		if c.Fields, err = decodeFields(fields); err != nil {
-			return nil, errs.Unexpected(fmt.Errorf("could not decode change %d, %w", c.ID, err), attrs...)
+		ch.Kind = ChangeKind(kind)
+		ch.IssueID, ch.ProjectID, ch.CommentID = issue.Int64, project.Int64, comment.Int64
+		if ch.Fields, err = decodeFields(fields); err != nil {
+			return query.Page[Changeset]{}, errs.Unexpected(fmt.Errorf("could not decode change %d, %w", ch.ID, err), attrs...)
 		}
-		// Change ids rise with changeset ids, so a changeset's rows are adjacent.
+		// Rows are ordered by changeset, so a changeset's changes are adjacent.
 		if n := len(out); n > 0 && out[n-1].ID == cs.ID {
-			out[n-1].Changes = append(out[n-1].Changes, c)
+			out[n-1].Changes = append(out[n-1].Changes, ch)
 			continue
 		}
-		cs.At, cs.Via, cs.Reason, cs.Changes = parseTime(at), via.String, reason.String, []Change{c}
+		cs.At, cs.Via, cs.Reason, cs.Changes = parseTime(at), via.String, reason.String, []Change{ch}
 		out = append(out, cs)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, errs.Unexpected(fmt.Errorf("could not read history, %w", err), attrs...)
+		return fail(err)
 	}
-	return out, nil
+	return query.NewPage(out, total, c.View), nil
 }
 
 // decodeFields keeps whole numbers as int64 so ids compare with the store's

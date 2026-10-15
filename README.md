@@ -22,6 +22,7 @@ make check   # formatting, golangci-lint, tests with -race; run before committin
 todos add "Reply on ABC-123" --due tomorrow --owed-to Sam -p high
 todos list                          # open and waiting, not snoozed
 todos list --person sam --json      # waiting on or owed to Sam, as JSON
+todos list --all --sort closed_at --desc --per-page 20 --page 2
 todos show 4
 todos edit 4 --due ""               # an empty value clears a field
 todos wait 4 --on QA
@@ -31,6 +32,16 @@ todos label 4 review
 todos rm 4                          # restore brings it back; purge --yes ends it
 todos project add Billing --target 2026-11-30
 todos add "Draft plan" --project billing
+```
+
+Every list is a view: filters, a sort and a page, in the shape of WordPress
+DataViews. `list`'s flags build one; `--view` takes one whole as JSON, inline
+or `-` for standard input, and `--json` prints the page with the view as
+applied, ready to pass back:
+
+```shell
+echo '{"filters":[{"field":"priority","operator":"isAny","value":["urgent","high"]}],
+       "sort":{"field":"due_on","direction":"asc"},"perPage":20}' | todos list --view -
 ```
 
 Every command takes `--json`, and writes take `--reason`, which is kept in the

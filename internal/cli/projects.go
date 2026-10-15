@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"todos/internal/query"
 	"todos/internal/store"
 )
 
@@ -165,10 +166,11 @@ func (a *app) projectShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			issues, err := s.ListIssues(ctx, store.IssueFilter{ProjectID: id})
+			page, err := s.ListIssues(ctx, query.View{Filters: []query.Filter{query.Is("project_id", id)}})
 			if err != nil {
 				return err
 			}
+			issues := page.Items
 			if a.json {
 				return a.printJSON(projectDetailOut{toProject(p), toIssues(issues)})
 			}

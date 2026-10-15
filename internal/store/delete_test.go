@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"todos/internal/errs"
+	"todos/internal/query"
 )
 
 const prURL = "https://github.com/acme/repo/pull/12"
@@ -317,19 +318,19 @@ func TestDeletedIssuesInReads(t *testing.T) {
 	mustDelete(t, s, done.ID)
 
 	t.Run("hidden from the list", func(t *testing.T) {
-		got, _ := s.ListIssues(ctx, IssueFilter{Statuses: allStatuses})
+		got, _ := list(ctx, s, query.IsAny("status", Statuses()))
 		if want := []int64{parent.ID, subs[1].ID, subs[2].ID}; !slices.Equal(ids(got), want) {
 			t.Errorf("ListIssues() = %v, want %v", ids(got), want)
 		}
 	})
 	t.Run("link-ref filter", func(t *testing.T) {
-		got, _ := s.ListIssues(ctx, IssueFilter{LinkRef: prURL})
+		got, _ := list(ctx, s, query.Is("link", prURL))
 		if want := []int64{parent.ID}; !slices.Equal(ids(got), want) {
 			t.Errorf("ListIssues(LinkRef) = %v, want %v", ids(got), want)
 		}
 	})
 	t.Run("listing deleted issues", func(t *testing.T) {
-		got, _ := s.ListIssues(ctx, IssueFilter{Deleted: true})
+		got, _ := list(ctx, s, query.Is("deleted", true))
 		if want := []int64{subs[0].ID, done.ID}; !slices.Equal(ids(got), want) {
 			t.Fatalf("ListIssues(Deleted) = %v, want %v", ids(got), want)
 		}
@@ -340,7 +341,7 @@ func TestDeletedIssuesInReads(t *testing.T) {
 		}
 	})
 	t.Run("sub-issue counts", func(t *testing.T) {
-		got, _ := s.ListIssues(ctx, IssueFilter{TopLevel: true})
+		got, _ := list(ctx, s, query.Is("parent_id", nil))
 		if len(got) != 1 || got[0].SubIssues != 2 {
 			t.Errorf("ListIssues(TopLevel) = %+v, want parent with 2 sub-issues", got)
 		}
@@ -613,7 +614,7 @@ func TestDeleteProject(t *testing.T) {
 			if n := count(t, s, `SELECT COUNT(*) FROM projects`); n != 1 {
 				t.Errorf("projects stored = %d, want 1", n)
 			}
-			all, _ := s.ListIssues(ctx, IssueFilter{Statuses: allStatuses, IncludeSnoozed: true, ProjectID: p.ID})
+			all, _ := list(ctx, s, append(everyLive, query.Is("project_id", p.ID))...)
 			if len(all) != 1 {
 				t.Errorf("issues in project = %v, want only %d", ids(all), is.ID)
 			}

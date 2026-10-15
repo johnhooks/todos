@@ -52,15 +52,6 @@ func (a *app) parseDate(flag, v string) (string, error) {
 	return v, nil
 }
 
-// startOfDay is the local midnight of a date flag's day.
-func (a *app) startOfDay(flag, v string) (time.Time, error) {
-	d, err := a.parseDate(flag, v)
-	if err != nil || d == "" {
-		return time.Time{}, err
-	}
-	return time.ParseInLocation(dateFormat, d, time.Local)
-}
-
 var allProjectStatuses = []store.ProjectStatus{store.ProjectActive, store.ProjectPaused, store.ProjectDone, store.ProjectDropped}
 
 // projectID resolves a project given by id or by name ignoring case. An empty

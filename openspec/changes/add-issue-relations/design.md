@@ -42,13 +42,13 @@ CREATE INDEX issue_relations_related ON issue_relations(related_id);
 
 **Purge removes relations silently.** `PurgeIssue` deletes relation rows with either end in the purged tree, before the issues. It records nothing on the surviving issue: any change it recorded would name the purged id, which the same purge must erase. A project purge records `issue_updated` because the survivor's own field changed; here only a separate record disappears.
 
-**Reads.** `Issue` gains `BlockedBy []int64`, filled for listed issues by one extra query over the listed ids (live blockers that are open or waiting), the way labels are filled today. `IssueFilter` gains `Blocked bool`, an `EXISTS` clause with the same condition. `IssueDetail` gains `Relations []Relation{Kind, IssueID, Title, Status}` in the five side-relative kinds, joined to live issues only, ordered by kind then id.
+**Reads.** `Issue` gains `BlockedBy []int64`, filled for listed issues by one extra query over the listed ids (live blockers that are open or waiting), the way labels are filled today. The issue view (see `list-query`) gains a `blocked` field taking `is` true or false, an `EXISTS` clause with the same condition or its negation; it is one entry in the field table. `IssueDetail` gains `Relations []Relation{Kind, IssueID, Title, Status}` in the five side-relative kinds, joined to live issues only, ordered by kind then id.
 
 **Deleted issues keep their rows.** Delete and restore do not touch `issue_relations`; every read joins to live issues. That makes restore bring relations back for free, matching how sub-issues behave.
 
-**CLI.** `relate` takes the issue as its argument and exactly one of `--blocks`, `--blocked-by`, `--related`, `--duplicate-of`; none or several is a usage error. It prints both issues as rows (an array in JSON). `unrelate` takes two ids. `list --blocked` maps to the filter; the list's details gain `blocked by 4, 9`. `show` gains a Relations section of `KIND  ID  STATUS  TITLE` rows. JSON adds `blocked_by` to `issueOut` (omitted when empty) and `relations` to `issueDetailOut`.
+**CLI.** `relate` takes the issue as its argument and exactly one of `--blocks`, `--blocked-by`, `--related`, `--duplicate-of`; none or several is a usage error. It prints both issues as rows (an array in JSON). `unrelate` takes two ids. `list --blocked` adds the filter `blocked is true`; the list's details gain `blocked by 4, 9`. `show` gains a Relations section of `KIND  ID  STATUS  TITLE` rows. JSON adds `blocked_by` to `issueOut` (omitted when empty) and `relations` to `issueDetailOut`.
 
-**Roadmap.** A row `add-issue-relations` in phase 2 after `add-cli-issues`; the Later item for relations is removed.
+**Roadmap.** A row `add-issue-relations` in phase 2 after `add-list-query`; the Later item for relations is removed.
 
 ## Risks / Trade-offs
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,13 +22,10 @@ const (
 	StatusDropped Status = "dropped"
 )
 
-func (s Status) valid() bool {
-	switch s {
-	case StatusOpen, StatusWaiting, StatusDone, StatusDropped:
-		return true
-	}
-	return false
-}
+// Statuses is every status, in the order lists and messages give them.
+func Statuses() []Status { return []Status{StatusOpen, StatusWaiting, StatusDone, StatusDropped} }
+
+func (s Status) valid() bool { return slices.Contains(Statuses(), s) }
 
 func (s Status) closed() bool { return s == StatusDone || s == StatusDropped }
 
@@ -47,6 +45,9 @@ var priorityNumbers = map[Priority]int{
 }
 
 var priorityNames = [...]Priority{PriorityNone, PriorityUrgent, PriorityHigh, PriorityMedium, PriorityLow}
+
+// Priorities is every priority, most urgent first and none last.
+func Priorities() []Priority { return append(slices.Clone(priorityNames[1:]), PriorityNone) }
 
 func priorityNumber(p Priority) (int, error) {
 	n, ok := priorityNumbers[p]

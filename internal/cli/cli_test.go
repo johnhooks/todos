@@ -84,7 +84,7 @@ func addJSON(t *testing.T, argv ...string) issueOut {
 
 func listJSON(t *testing.T, argv ...string) []issueOut {
 	t.Helper()
-	return decode[[]issueOut](t, mustRun(t, append(append([]string{"list"}, argv...), "--json")...).stdout)
+	return decode[issuePageOut](t, mustRun(t, append(append([]string{"list"}, argv...), "--json")...).stdout).Items
 }
 
 func titles(issues []issueOut) []string {

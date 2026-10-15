@@ -1,8 +1,10 @@
+# list-query Specification
+
 ## Purpose
 
 A view describes which records a list returns, in what order and which page of them. One shape, borrowed from WordPress DataViews, serves the store, the command line and the MCP and web layers, so a filter written once means the same thing everywhere.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: View shape
 A list SHALL be asked for with a view holding: `search`, a string; `filters`, a list of filters each with a `field`, an `operator` and a `value`; `sort`, with a `field` and a `direction` of `asc` or `desc`; `page`, counted from 1; and `perPage`. Every part SHALL be optional. As JSON, a view SHALL use exactly these keys. Filters SHALL all apply together, including several filters on the same field.
@@ -77,7 +79,7 @@ A list SHALL have a default sort used when the view has none. A sort SHALL place
 - **THEN** they are returned due `2026-10-20`, then `2026-10-16`, then undated
 
 ### Requirement: Paging
-`page` SHALL default to 1 and `perPage` to 0, which SHALL mean every match on one page. A negative `perPage`, or a `page` below 1, SHALL be rejected as invalid. A page past the last SHALL return no items and the same total.
+`page` SHALL default to 1, with 0 meaning the same, and `perPage` to 0, which SHALL mean every match on one page. A negative `perPage` or `page` SHALL be rejected as invalid. A page past the last SHALL return no items and the same total.
 
 #### Scenario: Second page
 - **WHEN** 45 issues match and page 2 is asked for with `perPage` 20

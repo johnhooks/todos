@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"todos/internal/errs"
+	"todos/internal/query"
 )
 
 // TestInvariantsUnderRandomWrites runs random sequences of every write, valid
@@ -261,11 +262,11 @@ func checkInvariants(t *testing.T, s *Store, full bool) string {
 	}
 
 	// Every issue is reachable through exactly one of the two listings.
-	live, err := s.ListIssues(ctx, IssueFilter{Statuses: allStatuses, IncludeSnoozed: true})
+	live, err := list(ctx, s, everyLive...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := s.ListIssues(ctx, IssueFilter{Deleted: true, IncludeSnoozed: true})
+	deleted, err := list(ctx, s, query.Is("deleted", true))
 	if err != nil {
 		t.Fatal(err)
 	}

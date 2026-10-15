@@ -5,6 +5,7 @@
 ## Goals / Non-Goals
 
 **Goals:**
+- One query language for every entry point. The CLI builds a view from flags, MCP takes it as JSON, the web list builds it from its controls; all get the same validation, errors and results.
 - One view type that the store, the CLI's `--view`, and later MCP and the web list all pass unchanged.
 - No caller-supplied string ever reaches SQL except as a bound argument.
 - Adding a field (`blocked` next) is one entry in a table, not a new struct field and a new branch.
@@ -12,6 +13,7 @@
 **Non-Goals:**
 - Full-text search; `search` keeps today's `LIKE` match and a later change can swap the matcher behind it.
 - Views for projects, labels or comments.
+- Views for reads that are not a flat page of rows: grouped, ranked or aggregated reads, or an OR across fields. Those are store methods with their own SQL; they may compile a view to reuse its filters (`Compiled.Where` and `Args`) and add their own grouping. The view is data, so nothing ties the SQL behind it to one shape.
 - Matching every DataViews operator; only those the fields need (`isNotAll`, `notOn`, `between`, `inThePast` and `over` are left out until something asks for them).
 
 ## Decisions
@@ -28,7 +30,7 @@
 
 **Sorts are named ORDER BY lists, nulls last, id last.** Each sortable field maps to its ordering. Every sort puts empty values last (`x IS NULL, x DIR`) whatever the direction and ends with `i.id DIR`, so pages never overlap or skip on unchanged data. `priority` keeps its current secondaries: undated last, then due date, then created time, ascending whatever the direction.
 
-**Page numbers, with the count in the same read transaction.** Offsets are simple for every caller and match DataViews; a cursor would protect against a row moving between pages, which at this scale is accepted. The list runs `SELECT COUNT(*)` and the page query inside one read transaction so the total and the items agree. `perPage` 0 means no LIMIT. Labels are still filled by one query over the page's ids.
+**Page numbers, with the count in the page query.** Offsets are simple for every caller and match DataViews; a cursor would protect against a row moving between pages, which at this scale is accepted. The page query selects `COUNT(*) OVER ()`, which is computed before LIMIT, so the total and the items come from one statement and always agree; a separate count runs only for a page past the end, which has no rows to carry it. This replaces a count in a read transaction, which would take the write lock, since the store opens transactions with `_txlock=immediate`. `perPage` 0 means no LIMIT. Page 0 is the first page, as Go cannot tell it from an omitted page. Labels are still filled by one query over the page's ids.
 
 **History pages by changeset.** The view first selects matching changeset ids (`DISTINCT`, ordered by `at` then id, limited), counts them with the same WHERE, then loads the matching changes for those ids. Today's grouping of adjacent rows into changesets is kept.
 

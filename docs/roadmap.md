@@ -53,6 +53,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | Change | Covers | Status |
 |---|---|---|
 | `add-cli-issues` | cobra CLI: `todos add`, `list`, `show`, `edit`, `done`, `drop`, `reopen`, `wait`; comments and labels; `rm`, `restore`, `purge`; `todos project` commands; text or `--json` output | done |
+| `add-list-query` | One view for every list, in the DataViews shape: fixed filter fields and operators, sorting, paging with totals; `list --sort`, `--page`, `--per-page` and `--view`; history read the same way | done |
 | `add-cli-links` | `todos link add` and `rm`; URLs given to `todos add` become links | planned |
 | `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | planned |
 
@@ -74,6 +75,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 ## Later
 
 - Relations between issues other than parent and child (blocks, related).
+- Full-text search with word matching and ranking, behind the view's `search`.
 - Feed the day's history into an end-of-day summary.
 - Run `/todos-refresh` on a schedule.
 - Theming and a considered visual design.

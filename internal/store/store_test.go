@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"todos/internal/errs"
+	"todos/internal/query"
 )
 
 func TestPath(t *testing.T) {
@@ -311,7 +312,7 @@ func TestInternalErrorsHideDetail(t *testing.T) {
 	}{
 		{name: "add issue", call: func() error { _, err := s.AddIssue(ctx, NewIssue{Title: "x"}); return err }},
 		{name: "update issue", call: func() error { _, err := s.UpdateIssue(ctx, issue.ID, IssuePatch{Title: ptr("y")}); return err }},
-		{name: "list issues", call: func() error { _, err := s.ListIssues(ctx, IssueFilter{}); return err }},
+		{name: "list issues", call: func() error { _, err := s.ListIssues(ctx, query.View{}); return err }},
 		{name: "get issue", call: func() error { _, err := s.GetIssue(ctx, issue.ID); return err }},
 		{name: "add label", call: func() error { return s.AddLabel(ctx, issue.ID, "x") }},
 		{name: "list projects", call: func() error { _, err := s.ListProjects(ctx); return err }},

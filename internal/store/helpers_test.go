@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"todos/internal/logging"
+	"todos/internal/query"
 )
 
 // clock is a settable time source for the store.
@@ -67,3 +68,12 @@ func ids(issues []Issue) []int64 {
 	}
 	return out
 }
+
+// list returns the items of a view holding filters.
+func list(ctx context.Context, s *Store, filters ...query.Filter) ([]Issue, error) {
+	page, err := s.ListIssues(ctx, query.View{Filters: filters})
+	return page.Items, err
+}
+
+// everyLive is every status, snoozed or not, of live issues.
+var everyLive = []query.Filter{query.IsAny("status", Statuses()), query.IsAny("snoozed", []bool{true, false})}

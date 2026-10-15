@@ -53,14 +53,14 @@ Removing the relation between two issues SHALL delete it whatever its kind, give
 - **THEN** neither issue has a relation
 
 ### Requirement: Blocked issues
-An issue SHALL be blocked while at least one live issue that blocks it is `open` or `waiting`. Blocked SHALL NOT be a status; closing, deleting or removing the blocker SHALL unblock it with no change to the blocked issue. Every listed issue SHALL carry the ids of the issues currently blocking it. Listing SHALL accept a filter for blocked issues only.
+An issue SHALL be blocked while at least one live issue that blocks it is `open` or `waiting`. Blocked SHALL NOT be a status; closing, deleting or removing the blocker SHALL unblock it with no change to the blocked issue. Every listed issue SHALL carry the ids of the issues currently blocking it. Listing SHALL accept a `blocked` field taking `is` true, for blocked issues only, or false, for the rest.
 
 #### Scenario: Blocker closed
 - **WHEN** issue 4 blocks issue 7 and issue 4 is set to `done`
 - **THEN** issue 7 is no longer blocked and is not returned by a blocked-only list
 
 #### Scenario: Blocked list
-- **WHEN** issue 4 blocks 7 and issues are listed blocked only
+- **WHEN** issue 4 blocks 7 and issues are listed with `blocked` `is` true
 - **THEN** issue 7 is returned with blocker 4, and issue 4 is not
 
 ### Requirement: Reading relations

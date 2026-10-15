@@ -14,6 +14,7 @@ import (
 
 	"todos/internal/errs"
 	"todos/internal/logging"
+	"todos/internal/query"
 )
 
 // newLoggedStore returns a store logging at level into the returned buffer.
@@ -201,7 +202,7 @@ func TestReadLogs(t *testing.T) {
 			name:  "debug enabled",
 			level: slog.LevelDebug,
 			read: func(s *Store, id int64) error {
-				_, err := s.ListIssues(ctx, IssueFilter{})
+				_, err := s.ListIssues(ctx, query.View{})
 				return err
 			},
 			want: []map[string]any{{"level": "DEBUG", "msg": "read", "op": "list_issues", "outcome": "ok"}},
@@ -324,7 +325,7 @@ func TestNoContentInLog(t *testing.T) {
 
 	_, err = s.GetIssue(ctx, is.ID)
 	must(err)
-	_, err = s.ListIssues(ctx, IssueFilter{Text: "title-zebra", Person: "owed-zebra", Labels: []string{"label-zebra"}})
+	_, err = s.ListIssues(ctx, query.View{Search: "title-zebra", Filters: []query.Filter{query.Is("person", "owed-zebra"), query.IsAny("labels", []string{"label-zebra"})}})
 	must(err)
 	_, err = s.GetProject(ctx, p.ID)
 	must(err)
@@ -332,8 +333,14 @@ func TestNoContentInLog(t *testing.T) {
 	must(err)
 	_, err = s.ListLabels(ctx)
 	must(err)
-	_, err = s.History(ctx, HistoryFilter{IssueID: is.ID})
+	_, err = s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}})
 	must(err)
+	// A rejected view's message quotes what was wrong; only its code and
+	// field may reach the log.
+	_, err = s.ListIssues(ctx, query.View{Filters: []query.Filter{query.Is("field-zebra", "x")}})
+	reject(err)
+	_, err = s.ListIssues(ctx, query.View{Filters: []query.Filter{query.Is("priority", "priority-zebra")}})
+	reject(err)
 
 	must(s.RemoveLink(ctx, l.ID))
 	must(s.DeleteComment(ctx, c.ID))

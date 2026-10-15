@@ -1,0 +1,277 @@
+package query
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"todos/internal/errs"
+)
+
+// Field is one name a view may filter by. Column fields are compared
+// directly; anything else, such as a subquery or a test against today, gives
+// Where.
+type Field struct {
+	Kind     Kind
+	Values   []string // the members of an Enum
+	Ops      []Operator
+	Nullable bool // is and isNot accept null, matching an empty field
+
+	Column string           // the SQL compared, when Where is nil
+	Encode func(string) any // an Enum member's stored value, when it differs
+
+	// Where builds the clause for one filter from its decoded, encoded
+	// values: one for is, isNot and the date operators, several for the list
+	// operators, none for null.
+	Where func(op Operator, vals []any) (string, []any)
+}
+
+// SortKey is how one field orders a list.
+type SortKey struct {
+	Expr  string   // what is sorted on
+	Empty string   // SQL that is true when the value is empty; those rows go last
+	Then  []string // fixed ascending orderings before the id
+}
+
+// Definition is everything a list allows. The store builds one per read, so
+// Defaults and Where may close over the current day.
+type Definition struct {
+	Fields      map[string]Field
+	Sorts       map[string]SortKey
+	DefaultSort Sort
+	ID          string // the id column, the last tiebreak of every sort
+
+	Search   func(text string) (string, []any) // nil rejects a search
+	Defaults func(v View) []Filter             // added for fields the view leaves out
+
+	Location   *time.Location         // whose days DateTime dates mean
+	FormatTime func(time.Time) string // how DateTime columns are stored
+}
+
+// Compiled is a view turned into SQL for one Definition.
+type Compiled struct {
+	Where   string // conditions joined with AND; empty when none
+	Args    []any
+	OrderBy string
+	Limit   int // 0 for no limit
+	Offset  int
+	View    View // as applied
+}
+
+// Skip reports that the page asked for lies past every match: with no limit
+// all matches are on page 1.
+func (c Compiled) Skip() bool { return c.Limit == 0 && c.View.Page > 1 }
+
+func Compile(v View, d Definition) (Compiled, error) {
+	var c Compiled
+	var where []string
+	if d.Location == nil {
+		d.Location = time.Local
+	}
+
+	if s := strings.TrimSpace(v.Search); s != "" {
+		if d.Search == nil {
+			return c, errs.Field("search", "This list cannot be searched.")
+		}
+		clause, args := d.Search(s)
+		where, c.Args = append(where, clause), append(c.Args, args...)
+	}
+
+	applied := slices.Clone(v.Filters)
+	present := map[string]bool{}
+	for _, f := range v.Filters {
+		present[f.Field] = true
+	}
+	if d.Defaults != nil {
+		for _, f := range d.Defaults(v) {
+			if !present[f.Field] {
+				applied = append(applied, f)
+			}
+		}
+	}
+	for i, f := range applied {
+		clause, args, err := d.filter(i, f)
+		if err != nil {
+			return c, err
+		}
+		where, c.Args = append(where, clause), append(c.Args, args...)
+	}
+	c.Where = strings.Join(where, " AND ")
+
+	sort := d.DefaultSort
+	if v.Sort != nil {
+		sort = *v.Sort
+		if sort.Direction == "" {
+			sort.Direction = Asc
+		}
+	}
+	key, ok := d.Sorts[sort.Field]
+	if !ok {
+		return c, errs.Field("sort", fmt.Sprintf("This list cannot be sorted by %s.", quote(sort.Field)))
+	}
+	if sort.Direction != Asc && sort.Direction != Desc {
+		return c, errs.Field("sort", "The sort direction must be asc or desc.")
+	}
+	dir := " ASC"
+	if sort.Direction == Desc {
+		dir = " DESC"
+	}
+	var order []string
+	if key.Empty != "" {
+		order = append(order, key.Empty)
+	}
+	order = append(order, key.Expr+dir)
+	order = append(order, key.Then...)
+	c.OrderBy = strings.Join(append(order, d.ID+dir), ", ")
+
+	switch {
+	case v.PerPage < 0:
+		return c, errs.Field("perPage", "perPage must be 0, for every match, or more.")
+	case v.Page < 0:
+		return c, errs.Field("page", "page must be 1 or more.")
+	}
+	page := max(v.Page, 1)
+	c.Limit, c.Offset = v.PerPage, (page-1)*v.PerPage
+
+	c.View = View{Search: v.Search, Filters: applied, Sort: &sort, Page: page, PerPage: v.PerPage}
+	return c, nil
+}
+
+// FilterError is the cause of an invalid filter. A caller that built the
+// view from its own inputs, such as the CLI's flags, reads it to name the
+// input instead of the filter.
+type FilterError struct {
+	Index  int    // the filter's place in the view, from 0
+	Detail string // what was wrong, without the place
+}
+
+func (e *FilterError) Error() string { return fmt.Sprintf("filter %d: %s", e.Index+1, e.Detail) }
+
+// filter compiles filter i, naming it in any error by its place in the view.
+func (d Definition) filter(i int, f Filter) (string, []any, error) {
+	fail := func(format string, args ...any) (string, []any, error) {
+		cause := &FilterError{Index: i, Detail: fmt.Sprintf(format, args...)}
+		e := errs.Wrap(cause, errs.CodeInvalid, fmt.Sprintf("Filter %d: %s", i+1, cause.Detail))
+		e.Field = fmt.Sprintf("filters[%d]", i)
+		return "", nil, e
+	}
+	field, ok := d.Fields[f.Field]
+	if !ok {
+		return fail("%s is not a field this list can be filtered by.", quote(f.Field))
+	}
+	if !slices.Contains(field.Ops, f.Operator) {
+		return fail("%s does not take the operator %s.", f.Field, quote(string(f.Operator)))
+	}
+
+	var vals []any
+	switch f.Operator {
+	case OpIsAny, OpIsNone, OpIsAll:
+		list, ok := toList(f.Value)
+		if !ok || len(list) == 0 {
+			return fail("%s %s needs a list of one or more values.", f.Field, f.Operator)
+		}
+		for _, x := range list {
+			v, msg := field.decode(x, d.Location)
+			if msg != "" {
+				return fail("each %s value %s.", f.Field, msg)
+			}
+			vals = append(vals, v)
+		}
+	default:
+		if f.Value == nil {
+			if !field.Nullable || (f.Operator != OpIs && f.Operator != OpIsNot) {
+				return fail("%s %s needs a value.", f.Field, f.Operator)
+			}
+			break
+		}
+		if (field.Kind == Date || field.Kind == DateTime) && (f.Operator == OpIs || f.Operator == OpIsNot) {
+			return fail("%s %s takes only null; compare dates with before, after or on.", f.Field, f.Operator)
+		}
+		v, msg := field.decode(f.Value, d.Location)
+		if msg != "" {
+			return fail("%s %s.", f.Field, msg)
+		}
+		if m, ok := v.(Moment); ok && f.Operator == OpOn && !m.Day {
+			return fail("%s on needs a date, not a time.", f.Field)
+		}
+		vals = []any{v}
+	}
+
+	for i, v := range vals {
+		if s, ok := v.(string); ok && field.Encode != nil {
+			vals[i] = field.Encode(s)
+		}
+	}
+	if field.Where != nil {
+		clause, args := field.Where(f.Operator, vals)
+		return clause, args, nil
+	}
+	clause, args := d.column(field, f.Operator, vals)
+	return clause, args, nil
+}
+
+// column compares a column field. isNot and isNone match an empty field, as
+// it equals none of the values.
+func (d Definition) column(field Field, op Operator, vals []any) (string, []any) {
+	col := field.Column
+	if len(vals) == 0 {
+		if op == OpIs {
+			return col + " IS NULL", nil
+		}
+		return col + " IS NOT NULL", nil
+	}
+	if m, ok := vals[0].(Moment); ok {
+		return d.moment(col, op, m)
+	}
+	switch op {
+	case OpIs:
+		return col + " = ?", vals
+	case OpIsNot:
+		return "(" + col + " IS NULL OR " + col + " != ?)", vals
+	case OpIsAny:
+		return col + " IN (" + placeholders(len(vals)) + ")", vals
+	case OpIsNone:
+		return "(" + col + " IS NULL OR " + col + " NOT IN (" + placeholders(len(vals)) + "))", vals
+	case OpBefore:
+		return col + " < ?", vals
+	case OpAfter:
+		return col + " > ?", vals
+	case OpBeforeInc:
+		return col + " <= ?", vals
+	case OpAfterInc:
+		return col + " >= ?", vals
+	case OpOn:
+		return col + " = ?", vals
+	}
+	panic("query: operator " + string(op) + " has no column form")
+}
+
+// moment compares a stored time with a day or an instant. A day runs from
+// Start to just before End.
+func (d Definition) moment(col string, op Operator, m Moment) (string, []any) {
+	start, end := d.FormatTime(m.Start), d.FormatTime(m.End)
+	switch op {
+	case OpBefore:
+		return col + " < ?", []any{start}
+	case OpAfterInc:
+		return col + " >= ?", []any{start}
+	case OpAfter:
+		if m.Day {
+			return col + " >= ?", []any{end}
+		}
+		return col + " > ?", []any{start}
+	case OpBeforeInc:
+		if m.Day {
+			return col + " < ?", []any{end}
+		}
+		return col + " <= ?", []any{start}
+	case OpOn:
+		return "(" + col + " >= ? AND " + col + " < ?)", []any{start, end}
+	}
+	panic("query: operator " + string(op) + " has no time form")
+}
+
+func placeholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
+}

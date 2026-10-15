@@ -1,0 +1,85 @@
+// Package query is the view a list is asked for with, in the shape of
+// WordPress DataViews, and the compiler that turns a view into SQL from a
+// fixed table of fields. Nothing in a view reaches SQL except as a bound
+// argument.
+package query
+
+// Operator names follow DataViews so a view can pass between layers as is.
+type Operator string
+
+const (
+	OpIs        Operator = "is"
+	OpIsNot     Operator = "isNot"
+	OpIsAny     Operator = "isAny"
+	OpIsNone    Operator = "isNone"
+	OpIsAll     Operator = "isAll"
+	OpBefore    Operator = "before"
+	OpAfter     Operator = "after"
+	OpBeforeInc Operator = "beforeInc"
+	OpAfterInc  Operator = "afterInc"
+	OpOn        Operator = "on"
+)
+
+type Direction string
+
+const (
+	Asc  Direction = "asc"
+	Desc Direction = "desc"
+)
+
+type Filter struct {
+	Field    string   `json:"field"`
+	Operator Operator `json:"operator"`
+	Value    any      `json:"value"`
+}
+
+type Sort struct {
+	Field     string    `json:"field"`
+	Direction Direction `json:"direction"`
+}
+
+// View asks for a list. Page 0 is the first page; PerPage 0 is every match.
+type View struct {
+	Search  string   `json:"search,omitempty"`
+	Filters []Filter `json:"filters,omitempty"`
+	Sort    *Sort    `json:"sort,omitempty"`
+	Page    int      `json:"page,omitempty"`
+	PerPage int      `json:"perPage,omitempty"`
+}
+
+// Page is one page of a list, with the view as it was applied: defaults
+// filled in, the sort used and the page number.
+type Page[T any] struct {
+	Items      []T
+	Total      int
+	Page       int
+	PerPage    int
+	TotalPages int
+	View       View
+}
+
+// NewPage builds the page result for items out of total matches under the
+// applied view v.
+func NewPage[T any](items []T, total int, v View) Page[T] {
+	p := Page[T]{Items: items, Total: total, Page: v.Page, PerPage: v.PerPage, View: v}
+	switch {
+	case total == 0:
+	case v.PerPage == 0:
+		p.TotalPages = 1
+	default:
+		p.TotalPages = (total + v.PerPage - 1) / v.PerPage
+	}
+	return p
+}
+
+// Is and the helpers below build filters for Go callers.
+func Is(field string, value any) Filter     { return Filter{field, OpIs, value} }
+func IsNot(field string, value any) Filter  { return Filter{field, OpIsNot, value} }
+func IsAny(field string, values any) Filter { return Filter{field, OpIsAny, values} }
+func IsNone(field string, values any) Filter {
+	return Filter{field, OpIsNone, values}
+}
+func IsAll(field string, values any) Filter { return Filter{field, OpIsAll, values} }
+func Where(field string, op Operator, value any) Filter {
+	return Filter{field, op, value}
+}

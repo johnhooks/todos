@@ -14,15 +14,16 @@ import (
 	"time"
 
 	"todos/internal/errs"
+	"todos/internal/query"
 )
 
-func history(t *testing.T, s *Store, f HistoryFilter) []Changeset {
+func history(t *testing.T, s *Store, v query.View) []Changeset {
 	t.Helper()
-	sets, err := s.History(context.Background(), f)
+	page, err := s.History(context.Background(), v)
 	if err != nil {
-		t.Fatalf("History(%+v) error = %v", f, err)
+		t.Fatalf("History(%+v) error = %v", v, err)
 	}
-	return sets
+	return page.Items
 }
 
 func flat(sets []Changeset) []Change {
@@ -49,7 +50,7 @@ func changesetCount(t *testing.T, s *Store) int {
 // latest returns an issue's newest changeset, which must hold one change.
 func latest(t *testing.T, s *Store, issueID int64) (Changeset, Change) {
 	t.Helper()
-	sets := history(t, s, HistoryFilter{IssueID: issueID})
+	sets := history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", issueID)}})
 	if len(sets) == 0 {
 		t.Fatalf("issue %d has no history", issueID)
 	}
@@ -161,7 +162,7 @@ func TestHistoryUpgrade(t *testing.T) {
 		if _, err := s.UpdateIssue(ctx, 1, IssuePatch{Status: ptr(StatusDone)}); err != nil {
 			t.Fatal(err)
 		}
-		if got := kinds(flat(history(t, s, HistoryFilter{IssueID: 1}))); !slices.Equal(got, []ChangeKind{IssueUpdated}) {
+		if got := kinds(flat(history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", 1)}}))); !slices.Equal(got, []ChangeKind{IssueUpdated}) {
 			t.Errorf("history = %v, want one issue_updated", got)
 		}
 	})
@@ -394,7 +395,7 @@ func TestDeleteRestoreChanges(t *testing.T) {
 		a, b, c := tree(t, s)
 		clk.advance(time.Hour)
 		mustDelete(t, s, a.ID)
-		got := history(t, s, HistoryFilter{Since: clk.t})
+		got := history(t, s, query.View{Filters: []query.Filter{query.Where("at", query.OpAfterInc, clk.t.Format(time.RFC3339))}})
 		if len(got) != 1 || got[0].Op != "delete_issue" {
 			t.Fatalf("changesets since the delete = %+v, want one delete_issue", got)
 		}
@@ -419,7 +420,7 @@ func TestDeleteRestoreChanges(t *testing.T) {
 		if err := s.RestoreIssue(ctx, a.ID); err != nil {
 			t.Fatal(err)
 		}
-		got := flat(history(t, s, HistoryFilter{Since: clk.t}))
+		got := flat(history(t, s, query.View{Filters: []query.Filter{query.Where("at", query.OpAfterInc, clk.t.Format(time.RFC3339))}}))
 		if len(got) != 1 || got[0].Kind != IssueRestored || got[0].IssueID != a.ID {
 			t.Errorf("restore changes = %+v, want only issue %d restored", got, a.ID)
 		}
@@ -438,7 +439,7 @@ func TestDeleteRestoreChanges(t *testing.T) {
 		if err := s.RestoreComment(ctx, cm.ID); err != nil {
 			t.Fatal(err)
 		}
-		got := flat(history(t, s, HistoryFilter{IssueID: is.ID}))
+		got := flat(history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}}))
 		want := []ChangeKind{IssueCreated, CommentAdded, CommentDeleted, CommentRestored}
 		if !slices.Equal(kinds(got), want) {
 			t.Fatalf("history = %v, want %v", kinds(got), want)
@@ -466,7 +467,7 @@ func TestProjectChanges(t *testing.T) {
 		if err := s.RestoreProject(ctx, p.ID); err != nil {
 			t.Fatal(err)
 		}
-		got := flat(history(t, s, HistoryFilter{ProjectID: p.ID}))
+		got := flat(history(t, s, query.View{Filters: []query.Filter{query.Is("project_id", p.ID)}}))
 		want := []ChangeKind{ProjectCreated, ProjectUpdated, ProjectDeleted, ProjectRestored}
 		if !slices.Equal(kinds(got), want) {
 			t.Fatalf("history = %v, want %v", kinds(got), want)
@@ -514,7 +515,7 @@ func TestPurgeErasesHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, id := range []int64{a.ID, b.ID, c.ID} {
-			if _, err := s.History(ctx, HistoryFilter{IssueID: id}); !errors.Is(err, errs.NotFound) {
+			if _, err := s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", id)}}); !errors.Is(err, errs.NotFound) {
 				t.Errorf("History(issue %d) error = %v, want not found", id, err)
 			}
 		}
@@ -524,7 +525,7 @@ func TestPurgeErasesHistory(t *testing.T) {
 		if n := count(t, s, empty); n != 0 {
 			t.Errorf("%d empty changesets remain", n)
 		}
-		if got := history(t, s, HistoryFilter{IssueID: keep.ID}); len(got) != 1 {
+		if got := history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", keep.ID)}}); len(got) != 1 {
 			t.Errorf("other issue's history = %v, want its create", kinds(flat(got)))
 		}
 	})
@@ -540,7 +541,7 @@ func TestPurgeErasesHistory(t *testing.T) {
 		if err := s.PurgeComment(ctx, gone.ID); err != nil {
 			t.Fatal(err)
 		}
-		got := flat(history(t, s, HistoryFilter{IssueID: is.ID}))
+		got := flat(history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}}))
 		if !slices.Equal(kinds(got), []ChangeKind{IssueCreated, CommentAdded}) || got[1].CommentID != kept.ID {
 			t.Errorf("history = %+v, want create and the kept comment", got)
 		}
@@ -562,7 +563,7 @@ func TestPurgeErasesHistory(t *testing.T) {
 		if n := count(t, s, fmt.Sprintf(`SELECT COUNT(*) FROM changes WHERE project_id = %d`, p.ID)); n != 0 {
 			t.Errorf("%d project changes remain", n)
 		}
-		if got := kinds(flat(history(t, s, HistoryFilter{IssueID: is.ID}))); !slices.Equal(got, []ChangeKind{IssueCreated, IssueUpdated}) {
+		if got := kinds(flat(history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}}))); !slices.Equal(got, []ChangeKind{IssueCreated, IssueUpdated}) {
 			t.Errorf("issue history = %v", got)
 		}
 		if n := count(t, s, empty); n != 0 {
@@ -636,7 +637,7 @@ func TestHistoryRead(t *testing.T) {
 		}
 		mustUpdate(t, s, other.ID, IssuePatch{Notes: ptr("x")})
 		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDone)})
-		sets := history(t, s, HistoryFilter{IssueID: is.ID})
+		sets := history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}})
 		want := []ChangeKind{IssueCreated, LabelAdded, CommentAdded, IssueUpdated}
 		if len(sets) != 4 || !slices.Equal(kinds(flat(sets)), want) {
 			t.Errorf("history = %d changesets %v, want 4 with %v", len(sets), kinds(flat(sets)), want)
@@ -661,7 +662,7 @@ func TestHistoryRead(t *testing.T) {
 		a, b, c := tree(t, s)
 		p := mustProject(t, s, "Billing migration")
 		mustDelete(t, s, a.ID)
-		sets := history(t, s, HistoryFilter{Since: since})
+		sets := history(t, s, query.View{Filters: []query.Filter{query.Where("at", query.OpAfterInc, since.Format(time.RFC3339))}})
 		ops := make([]string, len(sets))
 		for i, cs := range sets {
 			ops[i] = cs.Op
@@ -686,21 +687,21 @@ func TestHistoryRead(t *testing.T) {
 		if err := s.DeleteProject(ctx, p.ID); err != nil {
 			t.Fatal(err)
 		}
-		if got := kinds(flat(history(t, s, HistoryFilter{IssueID: is.ID}))); !slices.Equal(got, []ChangeKind{IssueCreated, IssueDeleted}) {
+		if got := kinds(flat(history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}}))); !slices.Equal(got, []ChangeKind{IssueCreated, IssueDeleted}) {
 			t.Errorf("issue history = %v", got)
 		}
-		if got := kinds(flat(history(t, s, HistoryFilter{ProjectID: p.ID}))); !slices.Equal(got, []ChangeKind{ProjectCreated, ProjectDeleted}) {
+		if got := kinds(flat(history(t, s, query.View{Filters: []query.Filter{query.Is("project_id", p.ID)}}))); !slices.Equal(got, []ChangeKind{ProjectCreated, ProjectDeleted}) {
 			t.Errorf("project history = %v", got)
 		}
 	})
 
 	tests := []struct {
 		name    string
-		filter  HistoryFilter
+		filter  query.View
 		wantErr error
 	}{
-		{"missing issue", HistoryFilter{IssueID: 999}, errs.NotFound},
-		{"missing project", HistoryFilter{ProjectID: 999}, errs.NotFound},
+		{"missing issue", query.View{Filters: []query.Filter{query.Is("issue_id", 999)}}, errs.NotFound},
+		{"missing project", query.View{Filters: []query.Filter{query.Is("project_id", 999)}}, errs.NotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -714,4 +715,69 @@ func TestHistoryRead(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHistoryPaging(t *testing.T) {
+	ctx := context.Background()
+	s, c := newTestStore(t)
+	is := mustAdd(t, s, NewIssue{Title: "x"})
+	for i := range 29 {
+		c.advance(time.Minute)
+		mustUpdate(t, s, is.ID, IssuePatch{Notes: ptr(fmt.Sprint(i))})
+	}
+	ofIssue := query.Is("issue_id", is.ID)
+
+	t.Run("latest first, one page", func(t *testing.T) {
+		page, err := s.History(ctx, query.View{Filters: []query.Filter{ofIssue},
+			Sort: &query.Sort{Field: "at", Direction: query.Desc}, PerPage: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) != 10 || page.Total != 30 || page.TotalPages != 3 {
+			t.Fatalf("got %d changesets, total %d, %d pages; want 10 of 30 in 3", len(page.Items), page.Total, page.TotalPages)
+		}
+		for i := 1; i < len(page.Items); i++ {
+			if !page.Items[i-1].At.After(page.Items[i].At) {
+				t.Fatalf("changesets %d and %d are not newest first", i-1, i)
+			}
+		}
+		if got := page.Items[0].Changes[0].Fields["notes"].New; got != "28" {
+			t.Errorf("newest change sets notes to %v, want 28", got)
+		}
+	})
+
+	t.Run("pages count changesets, not changes", func(t *testing.T) {
+		// One write that changes two issues is one changeset with two changes.
+		mustAdd(t, s, NewIssue{Title: "child", ParentID: is.ID})
+		if err := s.DeleteIssue(ctx, is.ID); err != nil {
+			t.Fatal(err)
+		}
+		page, err := s.History(ctx, query.View{Sort: &query.Sort{Field: "at", Direction: query.Desc}, PerPage: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) != 1 || len(page.Items[0].Changes) != 2 || page.Total != 32 {
+			t.Errorf("got %d changesets, %d changes in the first, total %d; want 1, 2 and 32", len(page.Items), len(page.Items[0].Changes), page.Total)
+		}
+	})
+
+	t.Run("past the end", func(t *testing.T) {
+		page, err := s.History(ctx, query.View{Filters: []query.Filter{ofIssue}, Page: 9, PerPage: 10})
+		if err != nil || len(page.Items) != 0 || page.Total != 31 {
+			t.Errorf("got %d changesets, total %d, err %v; want none of 31", len(page.Items), page.Total, err)
+		}
+	})
+
+	t.Run("on a day", func(t *testing.T) {
+		page, err := s.History(ctx, query.View{Filters: []query.Filter{query.Where("at", query.OpOn, "2026-10-13")}})
+		if err != nil || page.Total != 0 {
+			t.Errorf("history the day before: total %d, err %v; want none", page.Total, err)
+		}
+	})
+
+	t.Run("search rejected", func(t *testing.T) {
+		if _, err := s.History(ctx, query.View{Search: "rebase"}); !errors.Is(err, errs.Invalid) {
+			t.Errorf("err = %v, want invalid", err)
+		}
+	})
 }

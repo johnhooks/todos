@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"todos/internal/errs"
+	"todos/internal/query"
 )
 
 func TestGetIssueWithEverything(t *testing.T) {
@@ -110,47 +111,49 @@ func TestListIssueFilters(t *testing.T) {
 	mustUpdate(t, s, m["Ship 50 percent"].ID, IssuePatch{Status: ptr(StatusDone)})
 	startOfToday := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
 
+	all := query.IsAny("status", Statuses())
+	view := func(fs ...query.Filter) query.View { return query.View{Filters: fs} }
 	tests := []struct {
 		name    string
-		filter  IssueFilter
+		view    query.View
 		want    []string
 		wantErr error
 	}{
 		{
-			name:   "default list is open and waiting, not snoozed",
-			filter: IssueFilter{},
-			want:   []string{"Urgent", "Reply on ABC-123", "Confirm CI run", "Ship 50% rollout", "Rebase the stacked PR", "Wakes today", "Child of rebase"},
+			name: "default list is open and waiting, not snoozed",
+			view: query.View{},
+			want: []string{"Urgent", "Reply on ABC-123", "Confirm CI run", "Ship 50% rollout", "Rebase the stacked PR", "Wakes today", "Child of rebase"},
 		},
-		{name: "text matches title or notes ignoring case", filter: IssueFilter{Text: "rebase"}, want: []string{"Reply on ABC-123", "Rebase the stacked PR", "Child of rebase"}},
-		{name: "text percent is literal", filter: IssueFilter{Text: "50%", Statuses: allStatuses}, want: []string{"Ship 50% rollout"}},
-		{name: "text underscore is literal", filter: IssueFilter{Text: "_", Statuses: allStatuses}, want: nil},
-		{name: "due on or before", filter: IssueFilter{DueOnOrBefore: "2026-10-20"}, want: []string{"Confirm CI run"}},
-		{name: "error on invalid due filter", filter: IssueFilter{DueOnOrBefore: "soon"}, wantErr: errs.Invalid},
-		{name: "sub-issues of one issue", filter: IssueFilter{ParentID: m["Rebase the stacked PR"].ID}, want: []string{"Child of rebase"}},
-		{name: "top level only", filter: IssueFilter{TopLevel: true, Text: "rebase"}, want: []string{"Reply on ABC-123", "Rebase the stacked PR"}},
-		{name: "project", filter: IssueFilter{ProjectID: m["Ship 50% rollout"].ProjectID}, want: []string{"Ship 50% rollout"}},
-		{name: "one label", filter: IssueFilter{Labels: []string{"REVIEW"}}, want: []string{"Reply on ABC-123", "Rebase the stacked PR"}},
-		{name: "all labels", filter: IssueFilter{Labels: []string{"review", "git"}}, want: []string{"Rebase the stacked PR"}},
-		{name: "person matches waiting on", filter: IssueFilter{Person: "qa"}, want: []string{"Confirm CI run"}},
-		{name: "person matches owed to", filter: IssueFilter{Person: "SAM"}, want: []string{"Reply on ABC-123"}},
-		{name: "priorities", filter: IssueFilter{Priorities: []Priority{PriorityUrgent, PriorityHigh}}, want: []string{"Urgent", "Reply on ABC-123"}},
-		{name: "error on unknown priority filter", filter: IssueFilter{Priorities: []Priority{"critical"}}, wantErr: errs.Invalid},
-		{name: "already tracked by ref", filter: IssueFilter{LinkRef: "acme/repo#12"}, want: []string{"Reply on ABC-123"}},
-		{name: "already tracked by url", filter: IssueFilter{LinkRef: "https://github.com/Acme/Repo/pull/12/files"}, want: []string{"Reply on ABC-123"}},
-		{name: "done today", filter: IssueFilter{Statuses: []Status{StatusDone}, ClosedSince: startOfToday}, want: []string{"Ship 50 percent"}},
-		{name: "all done", filter: IssueFilter{Statuses: []Status{StatusDone}}, want: []string{"Ship 50 percent", "Old done"}},
-		{name: "snoozed included", filter: IssueFilter{IncludeSnoozed: true, Text: "snooze"}, want: []string{"Snoozed"}},
-		{name: "combination", filter: IssueFilter{Text: "re", Labels: []string{"review"}, Priorities: []Priority{PriorityHigh}}, want: []string{"Reply on ABC-123"}},
+		{name: "text matches title or notes ignoring case", view: query.View{Search: "rebase"}, want: []string{"Reply on ABC-123", "Rebase the stacked PR", "Child of rebase"}},
+		{name: "text percent is literal", view: query.View{Search: "50%", Filters: []query.Filter{all}}, want: []string{"Ship 50% rollout"}},
+		{name: "text underscore is literal", view: query.View{Search: "_", Filters: []query.Filter{all}}, want: nil},
+		{name: "due on or before", view: view(query.Where("due_on", query.OpBeforeInc, "2026-10-20")), want: []string{"Confirm CI run"}},
+		{name: "error on invalid due filter", view: view(query.Where("due_on", query.OpBeforeInc, "soon")), wantErr: errs.Invalid},
+		{name: "sub-issues of one issue", view: view(query.Is("parent_id", m["Rebase the stacked PR"].ID)), want: []string{"Child of rebase"}},
+		{name: "top level only", view: query.View{Search: "rebase", Filters: []query.Filter{query.Is("parent_id", nil)}}, want: []string{"Reply on ABC-123", "Rebase the stacked PR"}},
+		{name: "project", view: view(query.Is("project_id", m["Ship 50% rollout"].ProjectID)), want: []string{"Ship 50% rollout"}},
+		{name: "one label", view: view(query.IsAny("labels", []string{"REVIEW"})), want: []string{"Reply on ABC-123", "Rebase the stacked PR"}},
+		{name: "all labels", view: view(query.IsAll("labels", []string{"review", "git"})), want: []string{"Rebase the stacked PR"}},
+		{name: "person matches waiting on", view: view(query.Is("person", "qa")), want: []string{"Confirm CI run"}},
+		{name: "person matches owed to", view: view(query.Is("person", "SAM")), want: []string{"Reply on ABC-123"}},
+		{name: "priorities", view: view(query.IsAny("priority", []string{"urgent", "high"})), want: []string{"Urgent", "Reply on ABC-123"}},
+		{name: "error on unknown priority filter", view: view(query.IsAny("priority", []string{"critical"})), wantErr: errs.Invalid},
+		{name: "already tracked by ref", view: view(query.Is("link", "acme/repo#12")), want: []string{"Reply on ABC-123"}},
+		{name: "already tracked by url", view: view(query.Is("link", "https://github.com/Acme/Repo/pull/12/files")), want: []string{"Reply on ABC-123"}},
+		{name: "done today", view: view(query.Is("status", "done"), query.Where("closed_at", query.OpAfterInc, startOfToday.Format(time.RFC3339))), want: []string{"Ship 50 percent"}},
+		{name: "all done", view: view(query.Is("status", "done")), want: []string{"Ship 50 percent", "Old done"}},
+		{name: "snoozed included", view: query.View{Search: "snooze", Filters: []query.Filter{query.IsAny("snoozed", []bool{true, false})}}, want: []string{"Snoozed"}},
+		{name: "combination", view: query.View{Search: "re", Filters: []query.Filter{query.IsAny("labels", []string{"review"}), query.Is("priority", "high")}}, want: []string{"Reply on ABC-123"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := s.ListIssues(ctx, tt.filter)
+			got, err := s.ListIssues(ctx, tt.view)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("ListIssues() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			var names []string
-			for _, is := range got {
+			for _, is := range got.Items {
 				names = append(names, is.Title)
 			}
 			if !reflect.DeepEqual(names, tt.want) {
@@ -179,7 +182,7 @@ func TestSnoozeUsesLocalDate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c.t = tt.now
-			got, err := s.ListIssues(ctx, IssueFilter{})
+			got, err := list(ctx, s)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -203,7 +206,7 @@ func TestListRowExtrasAndOrder(t *testing.T) {
 			}
 			mustAdd(t, s, in)
 		}
-		got, err := s.ListIssues(ctx, IssueFilter{TopLevel: true})
+		got, err := list(ctx, s, query.Is("parent_id", nil))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -227,7 +230,7 @@ func TestListRowExtrasAndOrder(t *testing.T) {
 		add("no priority, due", NewIssue{DueOn: "2026-10-30"})
 		add("no priority, undated, newest", NewIssue{})
 
-		got, err := s.ListIssues(ctx, IssueFilter{})
+		got, err := list(ctx, s)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,7 +263,7 @@ func TestListRowExtrasAndOrder(t *testing.T) {
 		if err := s.AddLabel(ctx, child.ID, "a"); err != nil {
 			t.Fatal(err)
 		}
-		got, err := s.ListIssues(ctx, IssueFilter{ParentID: parent.ID})
+		got, err := list(ctx, s, query.Is("parent_id", parent.ID))
 		if err != nil {
 			t.Fatal(err)
 		}

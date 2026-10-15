@@ -6,11 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
 	"todos/internal/errs"
-	"todos/internal/links"
+	"todos/internal/query"
 )
 
 // IssueDetail is one issue with everything attached to it.
@@ -22,43 +23,24 @@ type IssueDetail struct {
 	Comments  []Comment
 }
 
-// IssueFilter narrows ListIssues. Zero values do not filter, except Statuses,
-// which defaults to open and waiting, IncludeSnoozed, which defaults to hiding
-// issues snoozed past today, and Deleted, which defaults to live issues only.
-type IssueFilter struct {
-	Statuses       []Status
-	Text           string
-	DueOnOrBefore  string
-	ParentID       int64 // direct sub-issues of this issue
-	TopLevel       bool  // only issues without a parent
-	ProjectID      int64
-	Labels         []string // issues carrying all of them
-	Person         string   // waiting on or owed to, ignoring case
-	Priorities     []Priority
-	LinkRef        string // a ref or anything links.Parse recognises
-	ClosedSince    time.Time
-	IncludeSnoozed bool
-	// Only deleted issues, of every status unless Statuses is set, since they
-	// are listed to be restored or purged.
-	Deleted bool
-}
-
-const issueSelect = `SELECT i.id, i.parent_id, i.project_id, COALESCE(p.name, ''), i.title, i.notes, i.status,
+const (
+	issueColumns = `i.id, i.parent_id, i.project_id, COALESCE(p.name, ''), i.title, i.notes, i.status,
 	i.priority, i.waiting_on, i.owed_to, i.due_on, i.snoozed_until, i.source, i.created_at, i.updated_at, i.closed_at, i.deleted_at,
 	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL),
-	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND c.status IN ('done','dropped'))
-	FROM issues i LEFT JOIN projects p ON p.id = i.project_id`
+	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND c.status IN ('done','dropped'))`
+	issueFrom   = ` FROM issues i LEFT JOIN projects p ON p.id = i.project_id`
+	issueSelect = `SELECT ` + issueColumns + issueFrom
+)
 
-const issueOrder = ` ORDER BY i.priority = 0, i.priority, i.due_on IS NULL, i.due_on, i.created_at, i.id`
-
-func scanIssue(sc interface{ Scan(...any) error }) (Issue, error) {
+// scanIssue reads the columns of issueSelect, then any extra into extra.
+func scanIssue(sc interface{ Scan(...any) error }, extra ...any) (Issue, error) {
 	var is Issue
 	var parent, project sql.NullInt64
 	var status, created, updated string
 	var priority int
 	var waiting, owed, due, snooze, closed, deleted sql.NullString
-	err := sc.Scan(&is.ID, &parent, &project, &is.ProjectName, &is.Title, &is.Notes, &status, &priority,
-		&waiting, &owed, &due, &snooze, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssues, &is.SubIssuesClosed)
+	err := sc.Scan(append([]any{&is.ID, &parent, &project, &is.ProjectName, &is.Title, &is.Notes, &status, &priority,
+		&waiting, &owed, &due, &snooze, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssues, &is.SubIssuesClosed}, extra...)...)
 	if err != nil {
 		return is, err
 	}
@@ -110,10 +92,17 @@ func (s *Store) GetIssue(ctx context.Context, id int64) (_ IssueDetail, err erro
 		d.Parent = &parent
 	}
 	// A deleted issue's sub-issues were all deleted with it or before it.
-	sub := IssueFilter{ParentID: id, Statuses: allStatuses, IncludeSnoozed: true, Deleted: !is.DeletedAt.IsZero()}
-	if d.SubIssues, err = s.listIssues(ctx, sub); err != nil {
+	sub := query.View{Filters: []query.Filter{
+		query.Is("parent_id", id),
+		query.IsAny("status", Statuses()),
+		query.IsAny("snoozed", []bool{true, false}),
+		query.Is("deleted", !is.DeletedAt.IsZero()),
+	}}
+	page, err := s.listIssues(ctx, sub)
+	if err != nil {
 		return fail(err)
 	}
+	d.SubIssues = page.Items
 	if d.Links, err = s.issueLinks(ctx, id); err != nil {
 		return fail(err)
 	}
@@ -123,119 +112,79 @@ func (s *Store) GetIssue(ctx context.Context, id int64) (_ IssueDetail, err erro
 	return d, nil
 }
 
-var allStatuses = []Status{StatusOpen, StatusWaiting, StatusDone, StatusDropped}
-
-func (s *Store) ListIssues(ctx context.Context, f IssueFilter) (_ []Issue, err error) {
+// ListIssues returns the page of issues the view asks for; see issueView for
+// its fields.
+func (s *Store) ListIssues(ctx context.Context, v query.View) (_ query.Page[Issue], err error) {
 	defer s.logRead(ctx, "list_issues", time.Now(), &err)
-	return s.listIssues(ctx, f)
+	return s.listIssues(ctx, v)
 }
 
-func (s *Store) listIssues(ctx context.Context, f IssueFilter) ([]Issue, error) {
-	var where []string
-	var args []any
-	add := func(clause string, a ...any) {
-		where = append(where, clause)
-		args = append(args, a...)
-	}
-
-	statuses := f.Statuses
-	if len(statuses) == 0 {
-		statuses = []Status{StatusOpen, StatusWaiting}
-		if f.Deleted {
-			statuses = allStatuses
-		}
-	}
-	if f.Deleted {
-		add(`i.deleted_at IS NOT NULL`)
-	} else {
-		add(`i.deleted_at IS NULL`)
-	}
-	sargs := make([]any, len(statuses))
-	for i, st := range statuses {
-		sargs[i] = string(st)
-	}
-	add(`i.status IN (`+placeholders(len(sargs))+`)`, sargs...)
-
-	if f.Text != "" {
-		like := "%" + escapeLike(f.Text) + "%"
-		add(`(i.title LIKE ? ESCAPE '\' OR i.notes LIKE ? ESCAPE '\')`, like, like)
-	}
-	if f.DueOnOrBefore != "" {
-		if err := validDate("due_on", "Due date", f.DueOnOrBefore); err != nil {
-			return nil, err
-		}
-		add(`i.due_on <= ?`, f.DueOnOrBefore)
-	}
-	if f.ParentID != 0 {
-		add(`i.parent_id = ?`, f.ParentID)
-	}
-	if f.TopLevel {
-		add(`i.parent_id IS NULL`)
-	}
-	if f.ProjectID != 0 {
-		add(`i.project_id = ?`, f.ProjectID)
-	}
-	for _, l := range f.Labels {
-		add(`EXISTS (SELECT 1 FROM issue_labels il JOIN labels l ON l.id = il.label_id WHERE il.issue_id = i.id AND l.name = ?)`, strings.TrimSpace(l))
-	}
-	if f.Person != "" {
-		p := strings.TrimSpace(f.Person)
-		add(`(i.waiting_on = ? COLLATE NOCASE OR i.owed_to = ? COLLATE NOCASE)`, p, p)
-	}
-	if len(f.Priorities) > 0 {
-		pargs := make([]any, len(f.Priorities))
-		for i, p := range f.Priorities {
-			n, err := priorityNumber(p)
-			if err != nil {
-				return nil, err
-			}
-			pargs[i] = n
-		}
-		add(`i.priority IN (`+placeholders(len(pargs))+`)`, pargs...)
-	}
-	if f.LinkRef != "" {
-		ref := strings.TrimSpace(f.LinkRef)
-		if parsed, err := links.Parse(ref); err == nil {
-			ref = parsed.Ref
-		}
-		add(`EXISTS (SELECT 1 FROM links k WHERE k.issue_id = i.id AND k.ref = ?)`, ref)
-	}
-	if !f.ClosedSince.IsZero() {
-		add(`i.closed_at >= ?`, formatTime(f.ClosedSince))
-	}
-	if !f.IncludeSnoozed {
-		add(`(i.snoozed_until IS NULL OR i.snoozed_until <= ?)`, s.today())
-	}
-
-	query := issueSelect + ` WHERE ` + strings.Join(where, " AND ") + issueOrder
-	rows, err := s.db.QueryContext(ctx, query, args...)
+func (s *Store) listIssues(ctx context.Context, v query.View) (query.Page[Issue], error) {
+	attrs := []slog.Attr{slog.String("op", "list_issues")}
+	c, err := query.Compile(v, s.issueView())
 	if err != nil {
-		return nil, errs.Unexpected(fmt.Errorf("could not list issues, %w", err), slog.String("op", "list_issues"))
+		return query.Page[Issue]{}, err
+	}
+	where := ""
+	if c.Where != "" {
+		where = " WHERE " + c.Where
+	}
+	if c.Skip() {
+		total, err := s.countIssues(ctx, where, c.Args)
+		return query.NewPage([]Issue{}, total, c.View), err
+	}
+
+	// The window count is taken before LIMIT, so the total and the page come
+	// from one statement and always agree.
+	q := `SELECT ` + issueColumns + `, COUNT(*) OVER ()` + issueFrom + where + " ORDER BY " + c.OrderBy
+	args := c.Args
+	if c.Limit > 0 {
+		q += " LIMIT ? OFFSET ?"
+		args = append(slices.Clone(args), c.Limit, c.Offset)
+	}
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return query.Page[Issue]{}, errs.Unexpected(fmt.Errorf("could not list issues, %w", err), attrs...)
 	}
 	defer rows.Close()
 
-	var out []Issue
+	out := []Issue{}
 	var ids []int64
+	total := 0
 	for rows.Next() {
-		is, err := scanIssue(rows)
+		is, err := scanIssue(rows, &total)
 		if err != nil {
-			return nil, errs.Unexpected(fmt.Errorf("could not read issue, %w", err), slog.String("op", "list_issues"))
+			return query.Page[Issue]{}, errs.Unexpected(fmt.Errorf("could not read issue, %w", err), attrs...)
 		}
 		out = append(out, is)
 		ids = append(ids, is.ID)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, errs.Unexpected(fmt.Errorf("could not list issues, %w", err), slog.String("op", "list_issues"))
+		return query.Page[Issue]{}, errs.Unexpected(fmt.Errorf("could not list issues, %w", err), attrs...)
+	}
+	// A page past the end has no rows to carry the count.
+	if len(out) == 0 && c.Offset > 0 {
+		if total, err = s.countIssues(ctx, where, c.Args); err != nil {
+			return query.Page[Issue]{}, err
+		}
 	}
 
 	labels, err := s.labelsFor(ctx, ids)
 	if err != nil {
-		return nil, errs.Unexpected(err, slog.String("op", "list_issues"))
+		return query.Page[Issue]{}, errs.Unexpected(err, attrs...)
 	}
 	for i := range out {
 		out[i].Labels = labels[out[i].ID]
 	}
-	return out, nil
+	return query.NewPage(out, total, c.View), nil
+}
+
+func (s *Store) countIssues(ctx context.Context, where string, args []any) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM issues i`+where, args...).Scan(&n); err != nil {
+		return 0, errs.Unexpected(fmt.Errorf("could not count issues, %w", err), slog.String("op", "list_issues"))
+	}
+	return n, nil
 }
 
 func (s *Store) labelsFor(ctx context.Context, ids []int64) (map[int64][]string, error) {

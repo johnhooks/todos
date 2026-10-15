@@ -1,8 +1,15 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
 	"github.com/spf13/cobra"
 
+	"todos/internal/errs"
+	"todos/internal/query"
 	"todos/internal/store"
 )
 
@@ -60,64 +67,175 @@ func (a *app) addCmd() *cobra.Command {
 	return cmd
 }
 
-var allStatuses = []store.Status{store.StatusOpen, store.StatusWaiting, store.StatusDone, store.StatusDropped}
+// filterFlags are the list flags that add filters; --view stands in for all
+// of them, and for the sort and page flags.
+var filterFlags = []string{"status", "all", "text", "due", "parent", "top", "project", "label", "person",
+	"priority", "link", "closed-since", "snoozed", "deleted", "sort", "desc", "page", "per-page"}
 
 func (a *app) listCmd() *cobra.Command {
-	var f store.IssueFilter
-	var statuses, priorities []string
-	var all bool
-	var due, closedSince, project string
+	var statuses, priorities, labels []string
+	var all, top, snoozed, deleted, desc bool
+	var text, due, project, person, link, closedSince, sortField, viewJSON string
+	var parent int64
+	var page, perPage int
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List issues; open and waiting by default",
 		Args:  args(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
+			changed := cmd.Flags().Changed
+			if changed("view") {
+				if anyChanged(cmd, filterFlags...) {
+					return usagef("--view holds the whole view; it cannot be combined with filter, sort or page flags")
+				}
+				v, err := a.parseView(viewJSON)
+				if err != nil {
+					return err
+				}
+				return a.listView(ctx, v, nil)
+			}
+
 			s, err := a.open(ctx)
 			if err != nil {
 				return err
 			}
-			for _, st := range statuses {
-				f.Statuses = append(f.Statuses, store.Status(st))
+			// flags[i] is the flag that made filter i, so an error can name it.
+			var v query.View
+			var flags []string
+			add := func(flag string, f query.Filter) {
+				v.Filters = append(v.Filters, f)
+				flags = append(flags, flag)
 			}
 			if all {
-				f.Statuses = allStatuses
+				add("all", query.IsAny("status", store.Statuses()))
+				add("all", query.IsAny("snoozed", []bool{true, false}))
+			} else if len(statuses) > 0 {
+				add("status", query.IsAny("status", statuses))
 			}
-			for _, p := range priorities {
-				f.Priorities = append(f.Priorities, store.Priority(p))
+			v.Search = text
+			if due != "" {
+				d, err := a.parseDate("due", due)
+				if err != nil {
+					return err
+				}
+				add("due", query.Where("due_on", query.OpBeforeInc, d))
 			}
-			if f.DueOnOrBefore, err = a.parseDate("due", due); err != nil {
-				return err
+			if changed("parent") {
+				add("parent", query.Is("parent_id", parent))
 			}
-			if f.ClosedSince, err = a.startOfDay("closed-since", closedSince); err != nil {
-				return err
+			if top {
+				add("top", query.Is("parent_id", nil))
 			}
-			if f.ProjectID, err = projectID(ctx, s, project, false); err != nil {
-				return err
+			if changed("project") {
+				id, err := projectID(ctx, s, project, false)
+				if err != nil {
+					return err
+				}
+				add("project", query.Is("project_id", id))
 			}
-			issues, err := s.ListIssues(ctx, f)
-			if err != nil {
-				return err
+			if len(labels) > 0 {
+				add("label", query.IsAll("labels", labels))
 			}
-			return a.printIssues(issues)
+			if changed("person") {
+				add("person", query.Is("person", person))
+			}
+			if len(priorities) > 0 {
+				add("priority", query.IsAny("priority", priorities))
+			}
+			if changed("link") {
+				add("link", query.Is("link", link))
+			}
+			if closedSince != "" {
+				d, err := a.parseDate("closed-since", closedSince)
+				if err != nil {
+					return err
+				}
+				add("closed-since", query.Where("closed_at", query.OpAfterInc, d))
+			}
+			if snoozed && !all {
+				add("snoozed", query.IsAny("snoozed", []bool{true, false}))
+			}
+			if deleted {
+				add("deleted", query.Is("deleted", true))
+			}
+			if sortField != "" || desc {
+				v.Sort = &query.Sort{Field: sortField, Direction: query.Asc}
+				if sortField == "" {
+					v.Sort.Field = "priority"
+				}
+				if desc {
+					v.Sort.Direction = query.Desc
+				}
+			}
+			v.Page, v.PerPage = page, perPage
+			return a.listView(ctx, v, flags)
 		},
 	}
 	fl := cmd.Flags()
 	fl.StringSliceVar(&statuses, "status", nil, "only these statuses (repeatable)")
-	fl.BoolVar(&all, "all", false, "every status")
-	fl.StringVar(&f.Text, "text", "", "text in the title or notes")
+	fl.BoolVar(&all, "all", false, "every status, snoozed or not")
+	fl.StringVar(&text, "text", "", "text in the title or notes")
 	fl.StringVar(&due, "due", "", "due on or before this date")
-	fl.Int64Var(&f.ParentID, "parent", 0, "only direct sub-issues of this issue")
-	fl.BoolVar(&f.TopLevel, "top", false, "only issues without a parent")
+	fl.Int64Var(&parent, "parent", 0, "only direct sub-issues of this issue")
+	fl.BoolVar(&top, "top", false, "only issues without a parent")
 	fl.StringVar(&project, "project", "", "project id or name")
-	fl.StringArrayVar(&f.Labels, "label", nil, "issues carrying this label (repeatable; all must match)")
-	fl.StringVar(&f.Person, "person", "", "waiting on or owed to this person")
+	fl.StringArrayVar(&labels, "label", nil, "issues carrying this label (repeatable; all must match)")
+	fl.StringVar(&person, "person", "", "waiting on or owed to this person")
 	fl.StringSliceVar(&priorities, "priority", nil, "only these priorities (repeatable)")
-	fl.StringVar(&f.LinkRef, "link", "", "issues linking to this URL or ref")
+	fl.StringVar(&link, "link", "", "issues linking to this URL or ref")
 	fl.StringVar(&closedSince, "closed-since", "", "closed on or after this date")
-	fl.BoolVar(&f.IncludeSnoozed, "snoozed", false, "include snoozed issues")
-	fl.BoolVar(&f.Deleted, "deleted", false, "only deleted issues")
+	fl.BoolVar(&snoozed, "snoozed", false, "include snoozed issues")
+	fl.BoolVar(&deleted, "deleted", false, "only deleted issues")
+	fl.StringVar(&sortField, "sort", "", "sort by priority, due_on, created_at, updated_at, closed_at, title or id")
+	fl.BoolVar(&desc, "desc", false, "sort in descending order")
+	fl.IntVar(&page, "page", 0, "page number, from 1")
+	fl.IntVar(&perPage, "per-page", 0, "issues per page; 0 lists every match")
+	fl.StringVar(&viewJSON, "view", "", "the whole view as JSON; - reads it from standard input")
 	return cmd
+}
+
+// listView lists a view and prints the page. When the view was built from
+// flags, flags[i] names the flag behind filter i, and an error about that
+// filter names the flag instead.
+func (a *app) listView(ctx context.Context, v query.View, flags []string) error {
+	s, err := a.open(ctx)
+	if err != nil {
+		return err
+	}
+	page, err := s.ListIssues(ctx, v)
+	if err != nil {
+		return flagError(err, flags)
+	}
+	return a.printPage(page)
+}
+
+func flagError(err error, flags []string) error {
+	var fe *query.FilterError
+	if !errors.As(err, &fe) || fe.Index >= len(flags) {
+		return err
+	}
+	return errs.Field(flags[fe.Index], "--"+flags[fe.Index]+": "+fe.Detail)
+}
+
+// parseView reads a view given inline or, for "-", from standard input.
+// Unknown keys are refused, so a typo is not silently a wider list.
+func (a *app) parseView(v string) (query.View, error) {
+	raw, err := a.text(v)
+	if err != nil {
+		return query.View{}, err
+	}
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	dec.UseNumber()
+	var view query.View
+	if err := dec.Decode(&view); err != nil {
+		return query.View{}, usagef("--view is not a valid view: %v", err)
+	}
+	if dec.More() {
+		return query.View{}, usagef("--view holds more than one JSON value")
+	}
+	return view, nil
 }
 
 func (a *app) showCmd() *cobra.Command {
