@@ -23,5 +23,5 @@ Every test below with more than one case is a table (`name`, inputs, `wantErr er
 
 ## 4. Wrap up
 
-- [ ] 4.1 Add the `add-issue-relations` row to phase 2 of `docs/roadmap.md` after `add-list-query` and remove the relations item from Later
+- [ ] 4.1 Mark the `add-issue-relations` row in `docs/roadmap.md` done
 - [ ] 4.2 Run `go vet ./...` and `go test -race ./...`; verify both pass

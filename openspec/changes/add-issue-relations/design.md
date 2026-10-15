@@ -48,7 +48,7 @@ CREATE INDEX issue_relations_related ON issue_relations(related_id);
 
 **CLI.** `relate` takes the issue as its argument and exactly one of `--blocks`, `--blocked-by`, `--related`, `--duplicate-of`; none or several is a usage error. It prints both issues as rows (an array in JSON). `unrelate` takes two ids. `list --blocked` adds the filter `blocked is true`; the list's details gain `blocked by 4, 9`. `show` gains a Relations section of `KIND  ID  STATUS  TITLE` rows. JSON adds `blocked_by` to `issueOut` (omitted when empty) and `relations` to `issueDetailOut`.
 
-**Roadmap.** A row `add-issue-relations` in phase 2 after `add-list-query`; the Later item for relations is removed.
+**Roadmap.** The `add-issue-relations` row in phase 2, after `add-list-query`, is marked done when the change is archived.
 
 ## Risks / Trade-offs
 

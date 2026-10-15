@@ -11,7 +11,6 @@ The only relation between issues today is parent and child. Real follow-ups also
 - An issue's detail shows its relations from its own side, with the other issue's title and status. Relations to deleted issues are hidden until those issues are restored.
 - History records `relation_added` and `relation_removed` on both issues. Purging an issue removes its relations and every change that names it, on either end.
 - The command line gains `todos relate <id> --blocks|--blocked-by|--related|--duplicate-of <id>`, `todos unrelate <id> <id>`, `todos list --blocked`, and relations in `todos show` and in the list's details and JSON.
-- The roadmap's Later item for relations becomes this change, placed after `add-list-query`.
 
 Not in this change: relations between projects; relations to links or other outside things (links already cover those); reopening an issue when its duplicate mark is removed.
 
@@ -28,5 +27,5 @@ Not in this change: relations between projects; relations to links or other outs
 - Migration `0005_relations.sql`: `issue_relations` table, and a `related_id` column on `changes`.
 - `internal/store`: relation writes, reads, a `blocked` field in the issue view, purge and history.
 - `internal/cli`: `relate`, `unrelate`, `list --blocked`, relations in `show` and in list output.
-- `docs/roadmap.md`: new phase 2 row; the Later item removed.
+- `docs/roadmap.md`: the phase 2 row marked done.
 - Depends on `add-cli-issues`, `add-list-query` and `fix-link-label-ids` being applied first. No new dependencies.

@@ -47,7 +47,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `add-delete` | Soft delete, restore and purge for issues (with their sub-issues), projects and comments; deleted records hidden from reads and counts | done |
 | `add-history` | Every write recorded as a changeset of old and new values, entry point and optional reason; history read per issue, per project or since a time; purge erases it | done |
 | `add-log` | Structured JSON log file beside the database: every operation with its outcome and duration, internal errors with their detail, no record content; `TODOS_LOG_LEVEL` | done |
-| `fix-link-label-ids` | Stable link and label IDs with a data-preserving migration | done |
+| `fix-link-label-ids` | Link and label ids never reused, with a migration that keeps existing ids and data | done |
 
 ### 2. CLI
 
@@ -55,6 +55,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 |---|---|---|
 | `add-cli-issues` | cobra CLI: `todos add`, `list`, `show`, `edit`, `done`, `drop`, `reopen`, `wait`; comments and labels; `rm`, `restore`, `purge`; `todos project` commands; text or `--json` output | done |
 | `add-list-query` | One view for every list, in the DataViews shape: fixed filter fields and operators, sorting, paging with totals; `list --sort`, `--page`, `--per-page` and `--view`; history read the same way | done |
+| `add-issue-relations` | Blocks, related and duplicate-of between issues; derived blocked state and `list --blocked`; relations in `show`, list output and history; `todos relate` and `unrelate` | next |
 | `add-cli-links` | `todos link add` and `rm`; URLs given to `todos add` become links | planned |
 | `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | planned |
 
@@ -62,7 +63,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-mcp-server` | `todos mcp` over stdio; `list_todos`, `get_todo`; registration and the global capture rule documented | planned |
+| `add-mcp-server` | `todos mcp` over stdio; `list_todos` taking a view, `get_todo`; registration and the global capture rule documented | planned |
 | `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link` | planned |
 | `add-link-refresh` | `stale_links`, `record_link_state`, the `/todos-refresh` skill | planned |
 
@@ -70,16 +71,17 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-web-list` | htmx page: Open, Waiting by person, Done today; text filter | planned |
+| `add-web-list` | htmx page: Open, Waiting by person, Done today; search through the view | planned |
 | `add-web-actions` | Quick add with pasted URLs; done, wait, drop inline; notes with tickable checkboxes | planned |
 
 ## Later
 
-- Relations between issues other than parent and child (blocks, related).
 - Full-text search with word matching and ranking, behind the view's `search`.
 - Feed the day's history into an end-of-day summary.
 - Run `/todos-refresh` on a schedule.
 - Theming and a considered visual design.
+- Create the database file readable only by its owner, as the log already is.
+- Keep long titles from pushing the list's details off-screen.
 
 ## Out of scope
 
