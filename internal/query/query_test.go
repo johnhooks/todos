@@ -236,6 +236,51 @@ func TestAtTheLimits(t *testing.T) {
 	}
 }
 
+func TestDefaultsOutsideTheLimits(t *testing.T) {
+	d := testDefinition()
+	// On another field, so the status default is added.
+	full := repeat(Is("priority", "urgent"), MaxFilters)
+	c, err := Compile(View{Filters: full}, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The applied view adds the status default; passed back as JSON it must
+	// run, its default counted once and not at all.
+	b, err := json.Marshal(c.View)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := ParseView(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(back.Filters) != MaxFilters+1 {
+		t.Fatalf("applied view holds %d filters, want %d", len(back.Filters), MaxFilters+1)
+	}
+	if _, err := Compile(back, d); err != nil {
+		t.Errorf("applied view passed back: %v", err)
+	}
+
+	def := IsAny("status", []string{"open", "waiting"})
+	tests := []struct {
+		name      string
+		filters   []Filter
+		wantField string
+	}{
+		{name: "one copy of a default is free", filters: append(slices.Clone(full), def)},
+		{name: "a second copy counts", filters: append(slices.Clone(full), def, def), wantField: "filters"},
+		{name: "a default with other values counts", filters: append(slices.Clone(full), IsAny("status", []string{"done"})), wantField: "filters"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Compile(View{Filters: tt.filters}, d)
+			if got := errs.FieldOf(err); got != tt.wantField || (tt.wantField != "" && !errors.Is(err, errs.Invalid)) {
+				t.Errorf("err = %v (field %q), want field %q", err, got, tt.wantField)
+			}
+		})
+	}
+}
+
 func TestCompile(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -482,6 +527,8 @@ func TestParseView(t *testing.T) {
 		{name: "error on a string where a list goes", in: `{"filters":"x"}`, wantField: "filters", wantMsg: "must be a list"},
 		{name: "error on empty input", in: ` `, wantField: "view", wantMsg: "The view is empty."},
 		{name: "error on not an object", in: `[]`, wantField: "view"},
+		{name: "error on an empty key", in: `{"":1}`, wantField: "view", wantMsg: `"" is not a view key`},
+		{name: "error on a repeated empty key", in: `{"":1,"":2}`, wantField: "view", wantMsg: `"" is not a view key`},
 		{name: "error on two values", in: `{} {}`, wantField: "view", wantMsg: "not valid JSON"},
 		{name: "error on bad JSON", in: `{"page":`, wantField: "view", wantMsg: "not valid JSON"},
 	}

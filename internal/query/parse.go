@@ -43,13 +43,11 @@ func ParseView(data []byte) (View, error) {
 	var syn *jsontext.SyntacticError
 	switch {
 	case errors.As(err, &syn) && errors.Is(err, jsontext.ErrDuplicateName):
-		key := keyPath(syn.JSONPointer)
-		return View{}, errs.Field(key, fmt.Sprintf("The view gives %q more than once.", key))
+		return View{}, errs.Field(keyPath(syn.JSONPointer), fmt.Sprintf("The view gives %q more than once.", pointerPath(syn.JSONPointer)))
 	case errors.As(err, &syn):
 		return View{}, errs.Field("view", fmt.Sprintf("The view is not valid JSON at byte %d.", syn.ByteOffset+1))
 	case errors.As(err, &sem) && errors.Is(err, jsonv2.ErrUnknownName):
-		key := keyPath(sem.JSONPointer)
-		return View{}, errs.Field(key, fmt.Sprintf("%q is not a view key; keys are matched with their case.", key))
+		return View{}, errs.Field(keyPath(sem.JSONPointer), fmt.Sprintf("%q is not a view key; keys are matched with their case.", pointerPath(sem.JSONPointer)))
 	case errors.As(err, &sem):
 		key := keyPath(sem.JSONPointer)
 		if key == "" {
@@ -61,7 +59,15 @@ func ParseView(data []byte) (View, error) {
 }
 
 // keyPath writes a JSON pointer as /filters/0/field becomes filters[0].field.
+// An empty key at the top has no path, so the view itself is named.
 func keyPath(p jsontext.Pointer) string {
+	if path := pointerPath(p); path != "" {
+		return path
+	}
+	return "view"
+}
+
+func pointerPath(p jsontext.Pointer) string {
 	var b strings.Builder
 	for tok := range p.Tokens() {
 		if _, err := strconv.Atoi(tok); err == nil && b.Len() > 0 {

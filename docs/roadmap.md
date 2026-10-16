@@ -62,6 +62,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `fix-text-input` | Invalid UTF-8, control characters and invisible-only text rejected on input; text output escapes anything that could drive the terminal | done |
 | `fix-names` | Unicode case folding for project and label names, search and person; numeric project names; lookup by name and by id agree | done |
 | `polish-cli-errors` | `--json` errors wherever the flag appears; help without side effects; one JSON error for several ids; plain messages; `relate` help; `project show` lists snoozed issues | done |
+| `fix-view-limit-defaults` | A list's default filters do not count toward the view limits, so a view returned as applied can always be passed back | done |
 | `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | next |
 
 The CLI testing on 2026-10-15 found issues the four changes after `add-cli-links` fix.

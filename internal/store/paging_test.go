@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -171,6 +172,60 @@ func TestPageTooFarToCount(t *testing.T) {
 			}
 			if len(p.Items) != tt.wantItems || p.Total != 3 || p.TotalPages != tt.wantPgs {
 				t.Errorf("items %d total %d pages %d, want %d, 3 and %d", len(p.Items), p.Total, p.TotalPages, tt.wantItems, tt.wantPgs)
+			}
+		})
+	}
+}
+
+func TestAppliedViewAtTheLimitsPassedBack(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newTestStore(t)
+	mustAdd(t, s, NewIssue{Title: "open"})
+	mustProject(t, s, "Billing")
+	repeat := func(f query.Filter) []query.Filter {
+		out := make([]query.Filter, query.MaxFilters)
+		for i := range out {
+			out[i] = f
+		}
+		return out
+	}
+	for _, tt := range []struct {
+		name string
+		list func(query.View) (int, query.View, error)
+		f    query.Filter
+	}{
+		{name: "issues", f: query.Is("status", "open"), list: func(v query.View) (int, query.View, error) {
+			p, err := s.ListIssues(ctx, v)
+			return len(p.Items), p.View, err
+		}},
+		{name: "projects", f: query.Is("status", "active"), list: func(v query.View) (int, query.View, error) {
+			p, err := s.ListProjects(ctx, v)
+			return len(p.Items), p.View, err
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			n, applied, err := tt.list(query.View{Filters: repeat(tt.f)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := json.Marshal(applied)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back, err := query.ParseView(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(back.Filters) <= query.MaxFilters {
+				t.Fatalf("applied view holds %d filters, want the defaults added", len(back.Filters))
+			}
+			again, _, err := tt.list(back)
+			if err != nil || again != n {
+				t.Errorf("passed back: %d items, %v; want %d", again, err, n)
+			}
+			_, _, err = tt.list(query.View{Filters: append(back.Filters, back.Filters[len(back.Filters)-1])})
+			if !errors.Is(err, errs.Invalid) || errs.FieldOf(err) != "filters" {
+				t.Errorf("a second copy of a default: %v, want invalid naming filters", err)
 			}
 		})
 	}

@@ -1,6 +1,7 @@
 package query
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -83,7 +84,7 @@ func Compile(v View, d Definition) (Compiled, error) {
 	if d.Location == nil {
 		d.Location = time.Local
 	}
-	if err := checkLimits(v); err != nil {
+	if err := checkLimits(v, d); err != nil {
 		return c, err
 	}
 
@@ -160,19 +161,21 @@ func Compile(v View, d Definition) (Compiled, error) {
 	return c, nil
 }
 
-// checkLimits judges only what the caller sent; a definition's defaults are a
-// handful of filters and are not counted.
-func checkLimits(v View) error {
+// checkLimits judges only what the caller added. A list returns its view
+// with the defaults written out, to be passed back, so one copy of each
+// filter the definition would add for v is not counted; a second copy is.
+func checkLimits(v View, d Definition) error {
 	if n := utf8.RuneCountInString(v.Search); n > MaxSearch {
 		return errs.Field("search", fmt.Sprintf("The search must be at most %d characters; it is %d.", MaxSearch, n))
 	}
 	if strings.ContainsRune(v.Search, 0) {
 		return errs.Field("search", "The search must not hold a NUL character.")
 	}
-	if len(v.Filters) > MaxFilters {
-		return errs.Field("filters", fmt.Sprintf("A view holds at most %d filters; this one has %d.", MaxFilters, len(v.Filters)))
+	var defaults []Filter
+	if d.Defaults != nil {
+		defaults = d.Defaults(v)
 	}
-	total := 0
+	filters, total := 0, 0
 	for i, f := range v.Filters {
 		n := 1
 		if list, ok := toList(f.Value); ok {
@@ -181,12 +184,30 @@ func checkLimits(v View) error {
 		if n > MaxFilterValues {
 			return errs.Field(fmt.Sprintf("filters[%d]", i), fmt.Sprintf("Filter %d: %s holds %d values; the most is %d.", i+1, f.Field, n, MaxFilterValues))
 		}
-		total += n
+		if j := slices.IndexFunc(defaults, func(def Filter) bool { return sameFilter(f, def) }); j >= 0 {
+			defaults = slices.Delete(defaults, j, j+1)
+			continue
+		}
+		filters, total = filters+1, total+n
+	}
+	if filters > MaxFilters {
+		return errs.Field("filters", fmt.Sprintf("A view holds at most %d filters; this one has %d.", MaxFilters, filters))
 	}
 	if total > MaxValues {
 		return errs.Field("filters", fmt.Sprintf("A view holds at most %d filter values in all; this one has %d.", MaxValues, total))
 	}
 	return nil
+}
+
+// sameFilter compares filters as JSON, since a view passed back holds the
+// defaults' values as decoded JSON rather than their Go types.
+func sameFilter(a, b Filter) bool {
+	if a.Field != b.Field || a.Operator != b.Operator {
+		return false
+	}
+	av, aerr := json.Marshal(a.Value)
+	bv, berr := json.Marshal(b.Value)
+	return aerr == nil && berr == nil && string(av) == string(bv)
 }
 
 // FilterError is the cause of an invalid filter. A caller that built the
