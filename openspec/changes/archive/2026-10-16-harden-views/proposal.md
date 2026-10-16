@@ -27,5 +27,4 @@ None.
 - `internal/query`: limits checked in `Compile`, overflow-safe offset and page count, stricter value decoding, and a view parser that checks keys exactly.
 - `internal/store`: `labelsFor`, `blockersFor` and the history change loader read in batches. The NUL check sits with the search.
 - `internal/cli`: `parseView` uses the query package's parser.
-- `internal/store/query_fuzz_test.go`: the skip for paging overflow goes.
 - No migration and no new dependencies.

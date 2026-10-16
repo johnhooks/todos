@@ -38,8 +38,11 @@ type Moment struct {
 // was wrong, for the caller to place.
 func (f Field) decode(v any, loc *time.Location) (any, string) {
 	// A Go caller may pass a named string type, such as a status constant.
-	if rv := reflect.ValueOf(v); rv.Kind() == reflect.String {
-		v = rv.String()
+	// json.Number is one too, and stays a number so it cannot pass as text.
+	if _, isNumber := v.(json.Number); !isNumber {
+		if rv := reflect.ValueOf(v); rv.Kind() == reflect.String {
+			v = rv.String()
+		}
 	}
 	switch f.Kind {
 	case ID:
@@ -100,18 +103,12 @@ func toID(v any) (int64, bool) {
 	case int64:
 		n = x
 	case float64:
-		if x != math.Trunc(x) || x > math.MaxInt64 {
+		if x != math.Trunc(x) || x >= math.MaxInt64 {
 			return 0, false
 		}
 		n = int64(x)
 	case json.Number:
 		i, err := x.Int64()
-		if err != nil {
-			return 0, false
-		}
-		n = i
-	case string:
-		i, err := strconv.ParseInt(x, 10, 64)
 		if err != nil {
 			return 0, false
 		}

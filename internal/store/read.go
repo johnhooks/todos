@@ -200,30 +200,44 @@ func (s *Store) countIssues(ctx context.Context, where string, args []any) (int,
 	return n, nil
 }
 
+// batchSize is how many ids a per-page loader binds at once, well under
+// SQLite's limit on bound variables however large the page.
+const batchSize = 500
+
+func anys[T any](xs []T) []any {
+	out := make([]any, len(xs))
+	for i, x := range xs {
+		out[i] = x
+	}
+	return out
+}
+
 func (s *Store) labelsFor(ctx context.Context, ids []int64) (map[int64][]string, error) {
 	out := map[int64][]string{}
-	if len(ids) == 0 {
-		return out, nil
+	for batch := range slices.Chunk(ids, batchSize) {
+		if err := s.labelsBatch(ctx, batch, out); err != nil {
+			return nil, err
+		}
 	}
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
+	return out, nil
+}
+
+func (s *Store) labelsBatch(ctx context.Context, ids []int64, out map[int64][]string) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT il.issue_id, l.name FROM issue_labels il JOIN labels l ON l.id = il.label_id
-		WHERE il.issue_id IN (`+placeholders(len(args))+`) ORDER BY l.name`, args...)
+		WHERE il.issue_id IN (`+placeholders(len(ids))+`) ORDER BY l.name`, anys(ids)...)
 	if err != nil {
-		return nil, fmt.Errorf("could not load labels, %w", err)
+		return fmt.Errorf("could not load labels, %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
 		var name string
 		if err := rows.Scan(&id, &name); err != nil {
-			return nil, fmt.Errorf("could not read label, %w", err)
+			return fmt.Errorf("could not read label, %w", err)
 		}
 		out[id] = append(out[id], name)
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 func (s *Store) comments(ctx context.Context, issueID int64) ([]Comment, error) {

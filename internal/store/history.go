@@ -291,21 +291,31 @@ func (s *Store) History(ctx context.Context, v query.View) (_ query.Page[Changes
 		return query.NewPage([]Changeset{}, total, c.View), nil
 	}
 
-	in := `s.id IN (` + placeholders(len(ids)) + `)`
 	if where == "" {
-		where = ` WHERE ` + in
+		where = ` WHERE `
 	} else {
-		where += ` AND ` + in
+		where += ` AND `
 	}
-	changes := `SELECT s.id, s.at, s.op, s.via, s.reason, c.id, c.kind, c.issue_id, c.project_id, c.comment_id, c.related_id, c.fields` +
-		from + where + ` ORDER BY ` + c.OrderBy + `, c.id`
-	rows, err = s.db.QueryContext(ctx, changes, append(slices.Clone(c.Args), ids...)...)
+	// Batches are runs of the page in order, so their rows concatenate in
+	// order. Each repeats the view's arguments, since it carries the view's where.
+	out := []Changeset{}
+	for batch := range slices.Chunk(ids, batchSize) {
+		changes := `SELECT s.id, s.at, s.op, s.via, s.reason, c.id, c.kind, c.issue_id, c.project_id, c.comment_id, c.related_id, c.fields` +
+			from + where + `s.id IN (` + placeholders(len(batch)) + `) ORDER BY ` + c.OrderBy + `, c.id`
+		if out, err = s.changesBatch(ctx, changes, append(slices.Clone(c.Args), batch...), out); err != nil {
+			return query.Page[Changeset]{}, errs.Unexpected(err, attrs...)
+		}
+	}
+	return query.NewPage(out, total, c.View), nil
+}
+
+// changesBatch reads one batch of a page's changes onto out, grouped by changeset.
+func (s *Store) changesBatch(ctx context.Context, q string, args []any, out []Changeset) ([]Changeset, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return fail(err)
+		return nil, fmt.Errorf("could not read history, %w", err)
 	}
 	defer rows.Close()
-
-	out := []Changeset{}
 	for rows.Next() {
 		var cs Changeset
 		var ch Change
@@ -313,12 +323,12 @@ func (s *Store) History(ctx context.Context, v query.View) (_ query.Page[Changes
 		var via, reason sql.NullString
 		var issue, project, comment, related sql.NullInt64
 		if err := rows.Scan(&cs.ID, &at, &cs.Op, &via, &reason, &ch.ID, &kind, &issue, &project, &comment, &related, &fields); err != nil {
-			return query.Page[Changeset]{}, errs.Unexpected(fmt.Errorf("could not read change, %w", err), attrs...)
+			return nil, fmt.Errorf("could not read change, %w", err)
 		}
 		ch.Kind = ChangeKind(kind)
 		ch.IssueID, ch.ProjectID, ch.CommentID, ch.RelatedID = issue.Int64, project.Int64, comment.Int64, related.Int64
 		if ch.Fields, err = decodeFields(fields); err != nil {
-			return query.Page[Changeset]{}, errs.Unexpected(fmt.Errorf("could not decode change %d, %w", ch.ID, err), attrs...)
+			return nil, fmt.Errorf("could not decode change %d, %w", ch.ID, err)
 		}
 		// Rows are ordered by changeset, so a changeset's changes are adjacent.
 		if n := len(out); n > 0 && out[n-1].ID == cs.ID {
@@ -329,9 +339,9 @@ func (s *Store) History(ctx context.Context, v query.View) (_ query.Page[Changes
 		out = append(out, cs)
 	}
 	if err := rows.Err(); err != nil {
-		return fail(err)
+		return nil, fmt.Errorf("could not read history, %w", err)
 	}
-	return query.NewPage(out, total, c.View), nil
+	return out, nil
 }
 
 // decodeFields keeps whole numbers as int64 so ids compare with the store's

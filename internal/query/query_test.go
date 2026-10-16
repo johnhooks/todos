@@ -3,6 +3,8 @@ package query
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -83,7 +85,13 @@ func TestDecode(t *testing.T) {
 		wantBad bool
 	}{
 		{name: "id from a whole float", field: Field{Kind: ID}, in: 4.0, want: int64(4)},
-		{name: "id from a digit string", field: Field{Kind: ID}, in: "4", want: int64(4)},
+		{name: "error on id from a digit string", field: Field{Kind: ID}, in: "4", wantBad: true},
+		{name: "id from a JSON number", field: Field{Kind: ID}, in: json.Number("4"), want: int64(4)},
+		{name: "error on id from a JSON fraction", field: Field{Kind: ID}, in: json.Number("4.5"), wantBad: true},
+		{name: "error on id from a float past int64", field: Field{Kind: ID}, in: 9223372036854775807.0, wantBad: true},
+		{name: "error on text from a JSON number", field: Field{Kind: Text}, in: json.Number("5"), wantBad: true},
+		{name: "error on enum from a JSON number", field: Field{Kind: Enum, Values: []string{"5"}}, in: json.Number("5"), wantBad: true},
+		{name: "error on date from a JSON number", field: Field{Kind: Date}, in: json.Number("20261020"), wantBad: true},
 		{name: "id from int64", field: Field{Kind: ID}, in: int64(4), want: int64(4)},
 		{name: "id fraction", field: Field{Kind: ID}, in: 4.5, wantBad: true},
 		{name: "id zero", field: Field{Kind: ID}, in: 0, wantBad: true},
@@ -164,6 +172,18 @@ func TestCompileErrors(t *testing.T) {
 		{name: "negative perPage", view: View{PerPage: -1}, wantField: "perPage"},
 		{name: "negative page", view: View{Page: -1}, wantField: "page"},
 		{name: "search where not allowed", view: View{Search: "x"}, noSearch: true, wantField: "search"},
+		{name: "too many filters", view: View{Filters: repeat(Is("status", "open"), MaxFilters+1)},
+			wantField: "filters", wantMsg: "at most 100 filters"},
+		{name: "too many values", view: View{Filters: []Filter{IsAny("project_id", ids(MaxFilterValues+1))}},
+			wantField: "filters[0]", wantMsg: "project_id holds 501 values"},
+		{name: "too many values in all", view: View{Filters: repeat(IsAny("project_id", ids(MaxFilterValues)), MaxValues/MaxFilterValues+1)},
+			wantField: "filters", wantMsg: "at most 5000 filter values"},
+		{name: "search too long", view: View{Search: strings.Repeat("é", MaxSearch+1)}, wantField: "search", wantMsg: "at most 500 characters"},
+		{name: "NUL in a search", view: View{Search: "a\x00b"}, wantField: "search", wantMsg: "NUL"},
+		{name: "number for a text field", view: View{Filters: []Filter{IsAny("labels", []any{json.Number("5")})}},
+			wantField: "filters[0]", wantMsg: "labels value must be a non-empty string"},
+		{name: "string for an id field", view: View{Filters: []Filter{Is("project_id", "1")}},
+			wantField: "filters[0]", wantMsg: "project_id must be a positive whole number"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -182,6 +202,37 @@ func TestCompileErrors(t *testing.T) {
 				t.Errorf("message = %q, want it to contain %q", msg, tt.wantMsg)
 			}
 		})
+	}
+}
+
+func repeat(f Filter, n int) []Filter {
+	out := make([]Filter, n)
+	for i := range out {
+		out[i] = f
+	}
+	return out
+}
+
+func ids(n int) []int64 {
+	out := make([]int64, n)
+	for i := range out {
+		out[i] = int64(i + 1)
+	}
+	return out
+}
+
+func TestAtTheLimits(t *testing.T) {
+	labels := make([]string, MaxFilterValues)
+	for i := range labels {
+		labels[i] = fmt.Sprintf("l%d", i)
+	}
+	filters := append(repeat(Is("status", "open"), MaxFilters-1), IsAll("labels", labels))
+	c, err := Compile(View{Search: strings.Repeat("é", MaxSearch), Filters: filters}, testDefinition())
+	if err != nil {
+		t.Fatalf("Compile at the limits: %v", err)
+	}
+	if len(c.Args) != 1+MaxFilters-1+MaxFilterValues {
+		t.Errorf("args = %d", len(c.Args))
 	}
 }
 
@@ -328,7 +379,7 @@ func TestNoValueInSQL(t *testing.T) {
 		Search: evil,
 		Filters: []Filter{
 			IsAny("labels", []string{evil}),
-			Is("project_id", "7"),
+			Is("project_id", int64(7)),
 			Where("due_on", OpBefore, "2026-10-20"),
 		},
 	}
@@ -370,6 +421,8 @@ func TestNewPage(t *testing.T) {
 		{name: "everything on one page", total: 45, perPage: 0, wantPages: 1},
 		{name: "exact", total: 40, perPage: 20, wantPages: 2},
 		{name: "partial last", total: 45, perPage: 20, wantPages: 3},
+		{name: "huge perPage", total: 3, perPage: math.MaxInt, wantPages: 1},
+		{name: "huge total and perPage", total: math.MaxInt, perPage: math.MaxInt - 1, wantPages: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -382,12 +435,77 @@ func TestNewPage(t *testing.T) {
 }
 
 func TestSkip(t *testing.T) {
-	c, err := Compile(View{Page: 2}, testDefinition())
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name       string
+		view       View
+		wantSkip   bool
+		wantOffset int
+	}{
+		{name: "page 2 with no limit", view: View{Page: 2}, wantSkip: true},
+		{name: "second page", view: View{Page: 2, PerPage: 20}, wantOffset: 20},
+		{name: "page too far to count", view: View{Page: math.MaxInt, PerPage: 2}, wantSkip: true},
+		{name: "last page that can be counted", view: View{Page: math.MaxInt, PerPage: 1}, wantOffset: math.MaxInt - 1},
+		{name: "second page of a huge perPage", view: View{Page: 2, PerPage: math.MaxInt}, wantOffset: math.MaxInt},
+		{name: "third page of a huge perPage", view: View{Page: 3, PerPage: math.MaxInt}, wantSkip: true},
 	}
-	if !c.Skip() {
-		t.Error("page 2 with no limit should skip the query")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := Compile(tt.view, testDefinition())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Skip() != tt.wantSkip || (!tt.wantSkip && c.Offset != tt.wantOffset) {
+				t.Errorf("skip %v offset %d, want %v and %d", c.Skip(), c.Offset, tt.wantSkip, tt.wantOffset)
+			}
+		})
+	}
+}
+
+func TestParseView(t *testing.T) {
+	tests := []struct {
+		name      string
+		in        string
+		want      View
+		wantField string
+		wantMsg   string
+	}{
+		{name: "empty view", in: `{}`},
+		{name: "every part", in: `{"search":"rebase","filters":[{"field":"project_id","operator":"isAny","value":[1,2]},{"field":"status","operator":"is","value":"open"}],"sort":{"field":"due_on","direction":"desc"},"page":2,"perPage":20}`,
+			want: View{Search: "rebase", Filters: []Filter{IsAny("project_id", []any{json.Number("1"), json.Number("2")}), Is("status", "open")},
+				Sort: &Sort{"due_on", Desc}, Page: 2, PerPage: 20}},
+		{name: "error on key in another case", in: `{"PERPAGE":1}`, wantField: "PERPAGE", wantMsg: `"PERPAGE" is not a view key`},
+		{name: "error on repeated key", in: `{"perPage":2,"perPage":3}`, wantField: "perPage", wantMsg: `gives "perPage" more than once`},
+		{name: "error on unknown key in a filter", in: `{"filters":[{"field":"status","Field":"x"}]}`, wantField: "filters[0].Field"},
+		{name: "error on repeated key in a filter", in: `{"filters":[{},{"value":1,"value":2}]}`, wantField: "filters[1].value"},
+		{name: "error on unknown key in the sort", in: `{"sort":{"field":"id","dir":"asc"}}`, wantField: "sort.dir"},
+		{name: "error on wrong type", in: `{"page":"2"}`, wantField: "page", wantMsg: "wrong type"},
+		{name: "error on not an object", in: `[]`, wantField: "view"},
+		{name: "error on two values", in: `{} {}`, wantField: "view", wantMsg: "not valid JSON"},
+		{name: "error on bad JSON", in: `{"page":`, wantField: "view", wantMsg: "not valid JSON"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseView([]byte(tt.in))
+			if tt.wantField == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, tt.want) {
+					t.Errorf("ParseView = %#v\nwant %#v", got, tt.want)
+				}
+				b, _ := json.Marshal(got)
+				if again, err := ParseView(b); err != nil || !reflect.DeepEqual(again, got) {
+					t.Errorf("round trip = %#v, %v", again, err)
+				}
+				return
+			}
+			if !errors.Is(err, errs.Invalid) || errs.FieldOf(err) != tt.wantField {
+				t.Fatalf("err = %v field %q, want invalid naming %q", err, errs.FieldOf(err), tt.wantField)
+			}
+			if _, msg := errs.Public(err); !strings.Contains(msg, tt.wantMsg) {
+				t.Errorf("message = %q, want it to contain %q", msg, tt.wantMsg)
+			}
+		})
 	}
 }
 

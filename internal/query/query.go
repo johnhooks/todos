@@ -67,7 +67,11 @@ func NewPage[T any](items []T, total int, v View) Page[T] {
 	case v.PerPage == 0:
 		p.TotalPages = 1
 	default:
-		p.TotalPages = (total + v.PerPage - 1) / v.PerPage
+		// Not (total+perPage-1)/perPage, which overflows for a huge perPage.
+		p.TotalPages = total / v.PerPage
+		if total%v.PerPage != 0 {
+			p.TotalPages++
+		}
 	}
 	return p
 }

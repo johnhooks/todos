@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -94,22 +93,18 @@ func flagError(err error, flags []string) error {
 	return errs.Field(flags[fe.Index], "--"+flags[fe.Index]+": "+fe.Detail)
 }
 
-// parseView reads a view given inline or, for "-", from standard input.
-// Unknown keys are refused, so a typo is not silently a wider list.
+// parseView reads a view given inline or, for "-", from standard input. A
+// view that is not one is a usage error, as a bad flag is.
 func (a *app) parseView(v string) (query.View, error) {
 	raw, err := a.text(v)
 	if err != nil {
 		return query.View{}, err
 	}
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	dec.UseNumber()
-	var view query.View
-	if err := dec.Decode(&view); err != nil {
-		return query.View{}, usagef("--view is not a valid view: %v", err)
-	}
-	if dec.More() {
-		return query.View{}, usagef("--view holds more than one JSON value")
+	view, err := query.ParseView([]byte(raw))
+	if err != nil {
+		_, msg := errs.Public(err)
+		// The usage error adds its own "; see todos --help".
+		return query.View{}, usagef("--view is not a valid view: %s", strings.TrimSuffix(msg, "."))
 	}
 	return view, nil
 }

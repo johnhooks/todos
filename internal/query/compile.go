@@ -2,9 +2,11 @@ package query
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"todos/internal/errs"
 )
@@ -49,6 +51,16 @@ type Definition struct {
 	FormatTime func(time.Time) string // how DateTime columns are stored
 }
 
+// The limits keep a view inside what SQLite runs: its expression depth,
+// bound variables and LIKE pattern length. A view past one would otherwise
+// fail inside the query as an internal error that cannot name the key.
+const (
+	MaxFilters      = 100
+	MaxFilterValues = 500
+	MaxValues       = 5000
+	MaxSearch       = 500
+)
+
 // Compiled is a view turned into SQL for one Definition.
 type Compiled struct {
 	Where   string // conditions joined with AND; empty when none
@@ -57,17 +69,22 @@ type Compiled struct {
 	Limit   int // 0 for no limit
 	Offset  int
 	View    View // as applied
+
+	beyond bool // the offset is too large to count, so past every match
 }
 
 // Skip reports that the page asked for lies past every match: with no limit
 // all matches are on page 1.
-func (c Compiled) Skip() bool { return c.Limit == 0 && c.View.Page > 1 }
+func (c Compiled) Skip() bool { return c.beyond || (c.Limit == 0 && c.View.Page > 1) }
 
 func Compile(v View, d Definition) (Compiled, error) {
 	var c Compiled
 	var where []string
 	if d.Location == nil {
 		d.Location = time.Local
+	}
+	if err := checkLimits(v); err != nil {
+		return c, err
 	}
 
 	if s := strings.TrimSpace(v.Search); s != "" {
@@ -132,10 +149,44 @@ func Compile(v View, d Definition) (Compiled, error) {
 		return c, errs.Field("page", "page must be 1 or more.")
 	}
 	page := max(v.Page, 1)
-	c.Limit, c.Offset = v.PerPage, (page-1)*v.PerPage
+	c.Limit = v.PerPage
+	if v.PerPage > 0 && page-1 > math.MaxInt/v.PerPage {
+		c.beyond = true
+	} else {
+		c.Offset = (page - 1) * v.PerPage
+	}
 
 	c.View = View{Search: v.Search, Filters: applied, Sort: &sort, Page: page, PerPage: v.PerPage}
 	return c, nil
+}
+
+// checkLimits judges only what the caller sent; a definition's defaults are a
+// handful of filters and are not counted.
+func checkLimits(v View) error {
+	if n := utf8.RuneCountInString(v.Search); n > MaxSearch {
+		return errs.Field("search", fmt.Sprintf("The search must be at most %d characters; it is %d.", MaxSearch, n))
+	}
+	if strings.ContainsRune(v.Search, 0) {
+		return errs.Field("search", "The search must not hold a NUL character.")
+	}
+	if len(v.Filters) > MaxFilters {
+		return errs.Field("filters", fmt.Sprintf("A view holds at most %d filters; this one has %d.", MaxFilters, len(v.Filters)))
+	}
+	total := 0
+	for i, f := range v.Filters {
+		n := 1
+		if list, ok := toList(f.Value); ok {
+			n = len(list)
+		}
+		if n > MaxFilterValues {
+			return errs.Field(fmt.Sprintf("filters[%d]", i), fmt.Sprintf("Filter %d: %s holds %d values; the most is %d.", i+1, f.Field, n, MaxFilterValues))
+		}
+		total += n
+	}
+	if total > MaxValues {
+		return errs.Field("filters", fmt.Sprintf("A view holds at most %d filter values in all; this one has %d.", MaxValues, total))
+	}
+	return nil
 }
 
 // FilterError is the cause of an invalid filter. A caller that built the

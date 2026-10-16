@@ -150,6 +150,9 @@ func TestListView(t *testing.T) {
 		{name: "bad view", argv: []string{"--view", `{"filters":[{"field":"assignee","operator":"is","value":"Sam"}]}`}, wantCode: 1, wantStderr: `"assignee"`},
 		{name: "malformed JSON", argv: []string{"--view", `{"filters":`}, wantCode: 2, wantStderr: "not a valid view"},
 		{name: "unknown key", argv: []string{"--view", `{"filter":[]}`}, wantCode: 2, wantStderr: `"filter"`},
+		{name: "key in another case", argv: []string{"--view", `{"PERPAGE":1}`}, wantCode: 2, wantStderr: `"PERPAGE"`},
+		{name: "repeated key", argv: []string{"--view", `{"perPage":2,"perPage":3}`}, wantCode: 2, wantStderr: `"perPage" more than once`},
+		{name: "string for an id", argv: []string{"--view", `{"filters":[{"field":"project_id","operator":"is","value":"1"}]}`}, wantCode: 1, wantStderr: "project_id must be a positive whole number"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

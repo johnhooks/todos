@@ -309,26 +309,28 @@ const blocking = `r.kind = 'blocks' AND b.deleted_at IS NULL AND b.status IN ('o
 // blockersFor returns the ids of the issues currently blocking each of ids.
 func (s *Store) blockersFor(ctx context.Context, ids []int64) (map[int64][]int64, error) {
 	out := map[int64][]int64{}
-	if len(ids) == 0 {
-		return out, nil
+	for batch := range slices.Chunk(ids, batchSize) {
+		if err := s.blockersBatch(ctx, batch, out); err != nil {
+			return nil, err
+		}
 	}
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
+	return out, nil
+}
+
+func (s *Store) blockersBatch(ctx context.Context, ids []int64, out map[int64][]int64) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.related_id, r.issue_id FROM issue_relations r
 		JOIN issues b ON b.id = r.issue_id
-		WHERE `+blocking+` AND r.related_id IN (`+placeholders(len(args))+`) ORDER BY r.issue_id`, args...)
+		WHERE `+blocking+` AND r.related_id IN (`+placeholders(len(ids))+`) ORDER BY r.issue_id`, anys(ids)...)
 	if err != nil {
-		return nil, fmt.Errorf("could not load blockers, %w", err)
+		return fmt.Errorf("could not load blockers, %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, blocker int64
 		if err := rows.Scan(&id, &blocker); err != nil {
-			return nil, fmt.Errorf("could not read blocker, %w", err)
+			return fmt.Errorf("could not read blocker, %w", err)
 		}
 		out[id] = append(out[id], blocker)
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
