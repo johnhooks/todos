@@ -72,12 +72,27 @@ func projectID(ctx context.Context, s *store.Store, ref string, deleted bool) (i
 	if err != nil {
 		return 0, err
 	}
+	// Names that differ only in non-ASCII case can coexist, so the exact name
+	// wins and a fold that matches several is refused rather than guessed,
+	// since rm and purge act on whichever project this returns.
+	var matches []string
+	var id int64
 	for _, p := range projects.Items {
-		if strings.EqualFold(p.Name, ref) {
+		if p.Name == ref {
 			return p.ID, nil
 		}
+		if strings.EqualFold(p.Name, ref) {
+			matches = append(matches, strconv.FormatInt(p.ID, 10))
+			id = p.ID
+		}
 	}
-	return 0, errs.New(errs.CodeNotFound, fmt.Sprintf("Project %q does not exist.", ref))
+	switch len(matches) {
+	case 0:
+		return 0, errs.New(errs.CodeNotFound, fmt.Sprintf("Project %q does not exist.", ref))
+	case 1:
+		return id, nil
+	}
+	return 0, errs.New(errs.CodeInvalid, fmt.Sprintf("Project name %q matches more than one project (%s); give the id.", ref, strings.Join(matches, ", ")))
 }
 
 // text returns v, or standard input when v is "-", for long notes and comments.

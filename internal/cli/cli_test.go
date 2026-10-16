@@ -237,20 +237,30 @@ func TestProjectByIDOrName(t *testing.T) {
 	newDB(t)
 	var billing store.Project
 	withStore(t, func(ctx context.Context, s *store.Store) {
-		var err error
-		if billing, err = s.CreateProject(ctx, store.NewProject{Name: "Billing"}); err != nil {
-			t.Fatal(err)
+		// The store folds only ASCII case, so both spellings can exist.
+		for _, name := range []string{"Billing", "Équipe", "équipe"} {
+			p, err := s.CreateProject(ctx, store.NewProject{Name: name})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "Billing" {
+				billing = p
+			}
 		}
 	})
 
 	tests := []struct {
 		name     string
 		ref      string
+		want     string
 		wantCode int
 		wantErr  string
 	}{
-		{name: "by id", ref: itoa(billing.ID)},
-		{name: "by name in another case", ref: "billing"},
+		{name: "by id", ref: itoa(billing.ID), want: "Billing"},
+		{name: "by name in another case", ref: "billing", want: "Billing"},
+		{name: "exact name wins", ref: "équipe", want: "équipe"},
+		{name: "exact name wins in the other case", ref: "Équipe", want: "Équipe"},
+		{name: "ambiguous name", ref: "ÉQUIPE", wantCode: 1, wantErr: `"code":"invalid","message":"Project name \"ÉQUIPE\" matches more than one project`},
 		{name: "unknown name", ref: "Nope", wantCode: 1, wantErr: `"code":"not_found","message":"Project \"Nope\" does not exist."`},
 		{name: "unknown id", ref: "99", wantCode: 1, wantErr: "99"},
 	}
@@ -262,8 +272,8 @@ func TestProjectByIDOrName(t *testing.T) {
 				t.Fatalf("exit %d, stderr %q; want %d and %q", r.code, r.stderr, tt.wantCode, tt.wantErr)
 			}
 			if tt.wantCode == 0 {
-				if got := decode[issueOut](t, r.stdout); got.ProjectID != billing.ID || got.Project != "Billing" {
-					t.Errorf("project = %d %q, want %d Billing", got.ProjectID, got.Project, billing.ID)
+				if got := decode[issueOut](t, r.stdout); got.Project != tt.want {
+					t.Errorf("project = %d %q, want %q", got.ProjectID, got.Project, tt.want)
 				}
 			}
 		})
