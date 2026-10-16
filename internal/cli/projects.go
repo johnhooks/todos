@@ -124,7 +124,7 @@ func (a *app) projectListCmd() *cobra.Command {
 				return err
 			}
 			if given {
-				return listPage(cmd.Context(), a, projectLister, v, nil)
+				return listPage[store.Project, projectOut](cmd.Context(), a, projectLister, v, nil)
 			}
 			var b viewBuilder
 			if all {
@@ -136,8 +136,10 @@ func (a *app) projectListCmd() *cobra.Command {
 				b.add("deleted", query.Is("deleted", true))
 			}
 			b.view.Search = text
-			vf.apply(&b.view, "target_on")
-			return listPage(cmd.Context(), a, projectLister, b.view, b.flags)
+			if err := vf.apply(cmd, &b.view, "target_on"); err != nil {
+				return err
+			}
+			return listPage(cmd.Context(), a, projectLister, b.view, &b)
 		},
 	}
 	f := cmd.Flags()
@@ -168,7 +170,11 @@ func (a *app) projectShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			page, err := s.ListIssues(ctx, query.View{Filters: []query.Filter{query.Is("project_id", id)}})
+			// Snoozed issues count among the project's open ones, so they are
+			// listed too.
+			page, err := s.ListIssues(ctx, query.View{Filters: []query.Filter{
+				query.Is("project_id", id), query.IsAny("snoozed", []bool{true, false}),
+			}})
 			if err != nil {
 				return err
 			}

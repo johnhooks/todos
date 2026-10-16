@@ -61,8 +61,8 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `harden-views` | Views the store can't run are rejected as invalid, not internal errors: limits on filters, values and search, paging that can't overflow, exact JSON keys and typed values; large pages load in chunks | done |
 | `fix-text-input` | Invalid UTF-8, control characters and invisible-only text rejected on input; text output escapes anything that could drive the terminal | done |
 | `fix-names` | Unicode case folding for project and label names, search and person; numeric project names; lookup by name and by id agree | done |
-| `polish-cli-errors` | `--json` errors wherever the flag appears; help without side effects; one JSON error for several ids; plain messages; `relate` help; `project show` lists snoozed issues | next |
-| `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | planned |
+| `polish-cli-errors` | `--json` errors wherever the flag appears; help without side effects; one JSON error for several ids; plain messages; `relate` help; `project show` lists snoozed issues | done |
+| `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | next |
 
 The CLI testing on 2026-10-15 found issues the four changes after `add-cli-links` fix.
 They come before `import-todo-md`, one at a time in the order listed:

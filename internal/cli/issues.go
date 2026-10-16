@@ -2,7 +2,9 @@ package cli
 
 import (
 	"github.com/spf13/cobra"
+	"strings"
 
+	"todos/internal/errs"
 	"todos/internal/query"
 	"todos/internal/store"
 )
@@ -85,7 +87,7 @@ func (a *app) listCmd() *cobra.Command {
 				return err
 			}
 			if given {
-				return listPage(ctx, a, issueLister, v, nil)
+				return listPage[store.Issue, issueOut](ctx, a, issueLister, v, nil)
 			}
 
 			s, err := a.open(ctx)
@@ -114,6 +116,9 @@ func (a *app) listCmd() *cobra.Command {
 				add("top", query.Is("parent_id", nil))
 			}
 			if changed("project") {
+				if strings.TrimSpace(project) == "" {
+					return errs.Field("project", "--project takes a project id or name.")
+				}
 				id, err := projectID(ctx, s, project)
 				if err != nil {
 					return err
@@ -155,8 +160,10 @@ func (a *app) listCmd() *cobra.Command {
 				add("blocked", query.Is("blocked", true))
 			}
 			b.view.Search = text
-			vf.apply(&b.view, "priority")
-			return listPage(ctx, a, issueLister, b.view, b.flags)
+			if err := vf.apply(cmd, &b.view, "priority"); err != nil {
+				return err
+			}
+			return listPage(ctx, a, issueLister, b.view, &b)
 		},
 	}
 	fl := cmd.Flags()

@@ -8,29 +8,42 @@ import (
 	"todos/internal/store"
 )
 
-// relationFlags are relate's kind flags, each naming the other issue.
+// relationFlags are relate's kind flags, each naming the other issue. The
+// relation runs from the issue given first.
 var relationFlags = []struct {
 	flag  string
 	kind  store.RelationKind
 	usage string
 }{
-	{"blocks", store.RelationBlocks, "the issue blocks this one"},
-	{"blocked-by", store.RelationBlockedBy, "the issue is blocked by this one"},
-	{"related", store.RelationRelated, "the issue is related to this one"},
-	{"duplicate-of", store.RelationDuplicateOf, "the issue duplicates this one, and is dropped if open"},
+	{"blocks", store.RelationBlocks, "this issue blocks `<id>`"},
+	{"blocked-by", store.RelationBlockedBy, "this issue is blocked by `<id>`"},
+	{"related", store.RelationRelated, "this issue is related to `<id>`"},
+	{"duplicate-of", store.RelationDuplicateOf, "this issue duplicates `<id>`, and is dropped unless it is closed"},
 }
 
+// kindFlag is a kind flag's value, kept as given so it is checked as every
+// id is, and counted so a second use is refused rather than replacing the first.
+type kindFlag struct {
+	value string
+	set   int
+}
+
+func (f *kindFlag) String() string     { return f.value }
+func (f *kindFlag) Type() string       { return "id" }
+func (f *kindFlag) Set(v string) error { f.value, f.set = v, f.set+1; return nil }
+
 func (a *app) relateCmd() *cobra.Command {
-	others := make([]int64, len(relationFlags))
+	kinds := make([]kindFlag, len(relationFlags))
 	cmd := &cobra.Command{
 		Use:   "relate <id> --blocks|--blocked-by|--related|--duplicate-of <id>",
 		Short: "Relate two issues",
 		Args: func(cmd *cobra.Command, argv []string) error {
 			n := 0
-			for _, f := range relationFlags {
-				if cmd.Flags().Changed(f.flag) {
-					n++
+			for i, f := range relationFlags {
+				if kinds[i].set > 1 {
+					return usagef("--%s is given more than once", f.flag)
 				}
+				n += kinds[i].set
 			}
 			if n != 1 {
 				return usagef("relate needs exactly one of --blocks, --blocked-by, --related or --duplicate-of")
@@ -43,17 +56,22 @@ func (a *app) relateCmd() *cobra.Command {
 				return err
 			}
 			for i, f := range relationFlags {
-				if cmd.Flags().Changed(f.flag) {
-					return a.changeRelation(cmd.Context(), id, others[i], func(s *store.Store) error {
-						return s.AddRelation(cmd.Context(), id, f.kind, others[i])
-					})
+				if kinds[i].set == 0 {
+					continue
 				}
+				other, err := parseID("an issue", kinds[i].value)
+				if err != nil {
+					return err
+				}
+				return a.changeRelation(cmd.Context(), id, other, func(s *store.Store) error {
+					return s.AddRelation(cmd.Context(), id, f.kind, other)
+				})
 			}
 			return nil
 		},
 	}
 	for i, f := range relationFlags {
-		cmd.Flags().Int64Var(&others[i], f.flag, 0, f.usage)
+		cmd.Flags().Var(&kinds[i], f.flag, f.usage)
 	}
 	return cmd
 }

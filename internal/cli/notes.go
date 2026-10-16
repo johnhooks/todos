@@ -71,7 +71,7 @@ func (a *app) labelCmd(name, short string, change func(s *store.Store, ctx conte
 			failed := false
 			for _, l := range argv[1:] {
 				if err := change(s, ctx, id, l); err != nil {
-					a.printStoreError(err)
+					a.fail(l, err)
 					failed = true
 				}
 			}
@@ -154,7 +154,7 @@ func (a *app) linkCmd(use, short string, change func(s *store.Store, ctx context
 			failed := false
 			for _, in := range argv[1:] {
 				if _, err := change(s, ctx, id, in); err != nil {
-					a.printStoreError(err)
+					a.fail(in, err)
 					failed = true
 				}
 			}

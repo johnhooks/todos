@@ -37,5 +37,4 @@ None.
 - `internal/cli`: argument pre-scan for `--json`, error reporting and the multi-failure shape, flag error rewriting, `relate` flags and help, `project show` filters, and help handling.
 - `internal/logging`: the file opened on the first write instead of at start.
 - `cmd/todos/main.go`: no change to the order of work, since the logger no longer touches the disk until it writes.
-- The CLI fuzz test's skip for flag errors before `--json` is removed.
 - No store, schema or dependency changes.

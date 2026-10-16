@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,8 +27,9 @@ type app struct {
 	json   bool
 	reason string
 
-	dbPath string
-	store  *store.Store
+	dbPath   string
+	store    *store.Store
+	failures []failure
 }
 
 // Execute runs the command line with args and returns the exit code.
@@ -39,12 +41,19 @@ func Execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 func (a *app) run(ctx context.Context, args []string, version string) int {
 	start := time.Now()
 	root := a.newRoot(version)
+	// After newRoot, since defining the flag resets a.json to its default.
+	a.json = wantsJSON(args)
 	root.SetArgs(args)
 	root.SetIn(a.stdin)
 	root.SetOut(a.stdout)
 	root.SetErr(a.stderr)
 
-	cmd, err := root.ExecuteContextC(store.WithVia(ctx, "cli"))
+	var cmd *cobra.Command
+	err := unknownHelp(root, args)
+	helpErr := err != nil
+	if !helpErr {
+		cmd, err = root.ExecuteContextC(store.WithVia(ctx, "cli"))
+	}
 	if a.store != nil {
 		// The command's result stands; a failed close is only worth a log line.
 		if err := a.store.Close(); err != nil {
@@ -53,6 +62,10 @@ func (a *app) run(ctx context.Context, args []string, version string) int {
 	}
 	code := a.report(err)
 
+	// Help and the version only print, so they leave no trace on disk.
+	if helpErr || showsHelp(root, cmd, args) {
+		return code
+	}
 	// Arguments and flag values are left out; they carry titles and names.
 	name := root.Name()
 	if cmd != nil && cmd != root {
@@ -62,6 +75,97 @@ func (a *app) run(ctx context.Context, args []string, version string) int {
 		slog.String("command", name), slog.Int("exit_code", code),
 		slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000))
 	return code
+}
+
+// wantsJSON reports --json among args before a lone "--". pflag stops at
+// the first bad flag, so without this a flag error before --json would print
+// as text. A value that is literally --json is a flag to pflag too, so the
+// two agree.
+func wantsJSON(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			return false
+		}
+		if arg == "--json" {
+			return true
+		}
+		if v, ok := strings.CutPrefix(arg, "--json="); ok {
+			b, err := strconv.ParseBool(v)
+			return err == nil && b
+		}
+	}
+	return false
+}
+
+// unknownHelp makes `todos <unknown> --help` a usage error. cobra shows the
+// help flag before RunE runs, so the unknown name would get the root's help
+// and exit 0.
+func unknownHelp(root *cobra.Command, args []string) error {
+	asked := false
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if arg == "--help" || arg == "-h" {
+			asked = true
+		}
+	}
+	if !asked {
+		return nil
+	}
+	target, rest, err := root.Find(args)
+	if name := firstArg(rest); err == nil && target.HasSubCommands() && name != "" {
+		return unknownCommand(target, name)
+	}
+	return nil
+}
+
+// firstArg is the first argument that is not a flag. Find leaves flags in
+// what it returns, and a flag's value may follow it, but help is only asked
+// with flags that take none.
+func firstArg(args []string) string {
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") {
+			return arg
+		}
+	}
+	return ""
+}
+
+func showsHelp(root, cmd *cobra.Command, args []string) bool {
+	switch {
+	case cmd == nil:
+		return false
+	case cmd.Name() == "help" && cmd.Parent() == root:
+		return true
+	case cmd == root && len(args) == 0:
+		return true
+	}
+	for _, name := range []string{"help", "version"} {
+		if f := cmd.Flags().Lookup(name); f != nil && f.Changed {
+			return true
+		}
+	}
+	return false
+}
+
+// helpCmd replaces cobra's, which prints the root's help for an unknown
+// topic and exits 0.
+func helpCmd(root *cobra.Command) *cobra.Command {
+	return &cobra.Command{
+		Use:   "help [command]",
+		Short: "Help about any command",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			target, rest, err := root.Find(args)
+			if name := firstArg(rest); err != nil || name != "" {
+				if name == "" {
+					name = strings.Join(args, " ")
+				}
+				return unknownCommand(target, name)
+			}
+			return target.Help()
+		},
+	}
 }
 
 func (a *app) newRoot(version string) *cobra.Command {
@@ -82,14 +186,20 @@ func (a *app) newRoot(version string) *cobra.Command {
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if a.reason != "" {
+				// Checked once here, so a bad reason over several ids is one
+				// error rather than one per id.
+				if err := store.CheckReason(a.reason); err != nil {
+					return err
+				}
 				cmd.SetContext(store.WithReason(cmd.Context(), a.reason))
 			}
 			return nil
 		},
 	}
 	root.SetVersionTemplate("{{.Version}}\n")
+	root.SetHelpCommand(helpCmd(root))
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
+	root.SetFlagErrorFunc(flagValueError)
 	root.PersistentFlags().BoolVar(&a.json, "json", false, "print JSON instead of text")
 	root.PersistentFlags().StringVar(&a.reason, "reason", "", "a one-line reason recorded with the change")
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -22,9 +24,18 @@ func usagef(format string, args ...any) error {
 	return usageError{fmt.Errorf(format, args...)}
 }
 
-// errReported means the errors were already printed, as by a command over
-// several ids that reports each failure as it goes.
+// errReported means the command recorded its failures with fail, as one
+// over several ids does, and report prints them.
 var errReported = errors.New("errors reported")
+
+// failure is one failed target of a command over several ids, labels or
+// links, the target as the user gave it.
+type failure struct {
+	target string
+	err    error
+}
+
+func (a *app) fail(target string, err error) { a.failures = append(a.failures, failure{target, err}) }
 
 func unknownCommand(cmd *cobra.Command, name string) error {
 	if s := cmd.SuggestionsFor(name); len(s) > 0 {
@@ -40,6 +51,7 @@ func (a *app) report(err error) int {
 	case err == nil:
 		return 0
 	case errors.Is(err, errReported):
+		a.printFailures()
 		return 1
 	}
 	var u usageError
@@ -51,9 +63,16 @@ func (a *app) report(err error) int {
 	return 1
 }
 
-// printStoreError prints only what errs.Public allows. The detail of an
-// internal error is already in the log, so the user is pointed there.
-func (a *app) printStoreError(err error) {
+type errorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Field   string `json:"field,omitempty"`
+	Target  string `json:"target,omitempty"`
+}
+
+// storeError holds only what errs.Public allows. The detail of an internal
+// error is already in the log, so the user is pointed there.
+func (a *app) storeError(err error) errorBody {
 	code, msg := errs.Public(err)
 	field := ""
 	if code != errs.CodeInternal {
@@ -61,7 +80,12 @@ func (a *app) printStoreError(err error) {
 	} else {
 		msg += " Details are in " + a.logPath() + "."
 	}
-	a.printError(code, msg, field)
+	return errorBody{Code: code, Message: msg, Field: field}
+}
+
+func (a *app) printStoreError(err error) {
+	b := a.storeError(err)
+	a.printError(b.Code, b.Message, b.Field)
 }
 
 func (a *app) printError(code, msg, field string) {
@@ -69,14 +93,39 @@ func (a *app) printError(code, msg, field string) {
 		fmt.Fprintln(a.stderr, "todos: "+clean(msg))
 		return
 	}
-	type body struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-		Field   string `json:"field,omitempty"`
+	a.printErrorJSON(errorBody{Code: code, Message: msg, Field: field}, nil)
+}
+
+// printFailures prints a line per failure as text. As JSON it prints one
+// object, so a caller parses one value whatever failed: error is the first
+// failure, and errors lists them all when there is more than one.
+func (a *app) printFailures() {
+	if !a.json {
+		for _, f := range a.failures {
+			a.printStoreError(f.err)
+		}
+		return
 	}
+	if len(a.failures) == 0 {
+		return
+	}
+	first := a.storeError(a.failures[0].err)
+	var all []errorBody
+	if len(a.failures) > 1 {
+		for _, f := range a.failures {
+			b := a.storeError(f.err)
+			b.Target = f.target
+			all = append(all, b)
+		}
+	}
+	a.printErrorJSON(first, all)
+}
+
+func (a *app) printErrorJSON(first errorBody, all []errorBody) {
 	out, _ := json.Marshal(struct {
-		Error body `json:"error"`
-	}{body{code, msg, field}})
+		Error  errorBody   `json:"error"`
+		Errors []errorBody `json:"errors,omitempty"`
+	}{first, all})
 	fmt.Fprintln(a.stderr, string(out))
 }
 
@@ -91,12 +140,39 @@ func (a *app) logPath() string {
 	return filepath.Join(filepath.Dir(path), "todos.log")
 }
 
-// args wraps a cobra argument check so a failure is a usage error.
+// args wraps a cobra argument check so a failure is a usage error, worded
+// from the command's usage line rather than cobra's message.
 func args(check cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, a []string) error {
 		if err := check(cmd, a); err != nil {
-			return usageError{err}
+			name := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
+			if !strings.Contains(cmd.Use, " ") {
+				return usagef("%s takes no arguments", name)
+			}
+			return usagef("%s takes %s", name, strings.SplitN(cmd.Use, " ", 2)[1])
 		}
 		return nil
 	}
+}
+
+// pflag words a bad value as `invalid argument "x" for "-p, --per-page" flag:
+// strconv.ParseInt: ...`; only the flag and its type matter to the user.
+var invalidFlag = regexp.MustCompile(`^invalid argument ".*" for "(?:-\w, )?--([\w-]+)" flag: `)
+
+func flagValueError(cmd *cobra.Command, err error) error {
+	m := invalidFlag.FindStringSubmatch(err.Error())
+	if m == nil {
+		return usageError{err}
+	}
+	f := cmd.Flags().Lookup(m[1])
+	if f == nil {
+		return usageError{err}
+	}
+	switch f.Value.Type() {
+	case "int", "int64", "uint", "uint64":
+		return usagef("--%s must be a whole number", m[1])
+	case "bool":
+		return usagef("--%s must be true or false", m[1])
+	}
+	return usagef("--%s has a value it cannot take", m[1])
 }

@@ -76,6 +76,13 @@ func WithVia(ctx context.Context, via string) context.Context {
 }
 
 // WithReason attaches a one-line reason to a write's changeset.
+// CheckReason applies the rule every write applies to its reason, for a
+// caller that takes one reason for several writes and wants to reject it once.
+func CheckReason(reason string) error {
+	_, err := singleLine("reason", "Reason", reason, false)
+	return err
+}
+
 func WithReason(ctx context.Context, reason string) context.Context {
 	return context.WithValue(ctx, ctxReason{}, reason)
 }

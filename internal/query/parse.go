@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,9 @@ var keepNumbers = jsonv2.UnmarshalFromFunc(func(dec *jsontext.Decoder, v *any) e
 // in their object, so a typo or a second value is refused rather than
 // silently widening the list. A rejection is invalid and names the key.
 func ParseView(data []byte) (View, error) {
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return View{}, errs.Field("view", "The view is empty.")
+	}
 	var v View
 	err := jsonv2.Unmarshal(data, &v, jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(keepNumbers))
 	if err == nil {
@@ -42,7 +46,7 @@ func ParseView(data []byte) (View, error) {
 		key := keyPath(syn.JSONPointer)
 		return View{}, errs.Field(key, fmt.Sprintf("The view gives %q more than once.", key))
 	case errors.As(err, &syn):
-		return View{}, errs.Field("view", "The view is not valid JSON: "+strings.TrimPrefix(syn.Error(), "jsontext: "))
+		return View{}, errs.Field("view", fmt.Sprintf("The view is not valid JSON at byte %d.", syn.ByteOffset+1))
 	case errors.As(err, &sem) && errors.Is(err, jsonv2.ErrUnknownName):
 		key := keyPath(sem.JSONPointer)
 		return View{}, errs.Field(key, fmt.Sprintf("%q is not a view key; keys are matched with their case.", key))
@@ -51,7 +55,7 @@ func ParseView(data []byte) (View, error) {
 		if key == "" {
 			return View{}, errs.Field("view", "The view must be a JSON object.")
 		}
-		return View{}, errs.Field(key, fmt.Sprintf("The view's %q has the wrong type.", key))
+		return View{}, errs.Field(key, fmt.Sprintf("%q in the view must be %s.", key, kindName(sem.GoType)))
 	}
 	return View{}, errs.Field("view", "The view is not valid JSON.")
 }
@@ -70,4 +74,22 @@ func keyPath(p jsontext.Pointer) string {
 		b.WriteString(tok)
 	}
 	return b.String()
+}
+
+// kindName says in plain words what a view key holds, without the Go type.
+func kindName(t reflect.Type) string {
+	if t == nil {
+		return "another type"
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return "a string"
+	case reflect.Int, reflect.Int64:
+		return "a whole number"
+	case reflect.Slice:
+		return "a list"
+	case reflect.Struct, reflect.Pointer:
+		return "an object"
+	}
+	return "another type"
 }

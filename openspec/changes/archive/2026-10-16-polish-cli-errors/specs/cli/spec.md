@@ -47,7 +47,7 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 - **THEN** both issues are listed, the second marked as snoozed
 
 ### Requirement: JSON output
-Every command given `--json` SHALL print one JSON value on standard output instead of text: an issue or project list as an object holding `items`, `total`, `page`, `per_page`, `total_pages` and `view`, a label list as an array, a single issue or project as an object, and for a command over several ids an array of the changed issues. Field names SHALL be snake_case, unset optional fields SHALL be omitted, dates SHALL be `YYYY-MM-DD` and times RFC 3339 in UTC. `--json` SHALL take effect wherever it appears among the arguments before a `--`, including after a flag that is in error. With `--json`, a failed command SHALL print exactly one object to standard error: `error`, holding `code`, `message` and, for invalid input, `field`. A command over several ids, labels or links that fails on more than one SHALL describe the first failure in `error` and add `errors`, an array holding every failure in order, each with `code`, `message`, `field` when set, and `target`, the id, label or link it concerns as given.
+Every command given `--json` SHALL print one JSON value on standard output instead of text: an issue or project list as an object holding `items`, `total`, `page`, `per_page`, `total_pages` and `view`, a label list as an array, the links printed by `link` and `unlink` as an array, a single issue or project as an object, and for a command over several ids an array of the changed issues. A link SHALL carry `id`, `kind`, `ref` and `url`, and its cached title, state and checked time when set. Field names SHALL be snake_case, unset optional fields SHALL be omitted, dates SHALL be `YYYY-MM-DD` and times RFC 3339 in UTC. `--json` SHALL take effect wherever it appears among the arguments before a `--`, including after a flag that is in error. With `--json`, a failed command SHALL print exactly one object to standard error: `error`, holding `code`, `message` and, for invalid input, `field`. A command over several ids, labels or links that fails on more than one SHALL describe the first failure in `error` and add `errors`, an array holding every failure in order, each with `code`, `message`, `field` when set, and `target`, the id, label or link it concerns as given.
 
 #### Scenario: List as JSON
 - **WHEN** `todos list --json` is run
@@ -56,6 +56,10 @@ Every command given `--json` SHALL print one JSON value on standard output inste
 #### Scenario: Project list as JSON
 - **WHEN** `todos project list --json` is run
 - **THEN** standard output parses as a JSON object whose `items` are projects, each with `id`, `name` and `status`, and whose `view` holds the default filters and sort
+
+#### Scenario: Links as JSON
+- **WHEN** `todos link 4 https://github.com/acme/repo/pull/12 --json` is run
+- **THEN** standard output parses as a JSON array of issue 4's links, one with `kind` `github_pr`, `ref` `acme/repo#12` and that URL
 
 #### Scenario: Error as JSON
 - **WHEN** `todos show 99 --json` is run and there is no issue 99

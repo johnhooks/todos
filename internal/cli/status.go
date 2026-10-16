@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -61,7 +62,7 @@ func (a *app) waitCmd() *cobra.Command {
 }
 
 // eachIssue runs change for each id and prints every changed issue, as an
-// array with --json. Failures are printed as they happen and make it exit 1.
+// array with --json. Failures are reported after, and make it exit 1.
 func (a *app) eachIssue(ctx context.Context, ids []int64, change func(s *store.Store, id int64) (store.Issue, error)) error {
 	s, err := a.open(ctx)
 	if err != nil {
@@ -72,7 +73,7 @@ func (a *app) eachIssue(ctx context.Context, ids []int64, change func(s *store.S
 	for _, id := range ids {
 		is, err := change(s, id)
 		if err != nil {
-			a.printStoreError(err)
+			a.fail(strconv.FormatInt(id, 10), err)
 			failed = true
 			continue
 		}

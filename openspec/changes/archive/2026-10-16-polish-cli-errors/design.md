@@ -20,7 +20,7 @@
 
 **Pre-scan `argv` for `--json`.** Before cobra runs, `run` sets `a.json` if any argument before a lone `--` is `--json` or `--json=true`. pflag cannot report a flag it never reached, and changing the parse order would mean taking over cobra's parsing. A value that happens to be the literal `--json`, as in `todos add --notes --json`, is already a flag to pflag, so the scan agrees with it.
 
-**Collect failures instead of printing them as they come.** `eachIssue`, `labelCmd` and, once it exists, the link builder add each failure, with its target, to a list on `app`. `report` prints them: as text, one line each in order, as now; as JSON, one object with `error` set to the first and `errors` holding all of them. The `errors` key appears only when more than one failure happened. That keeps the single-failure object exactly as it is today, so existing callers and tests keep working. `target` is the argument as given, a string, because labels and links are not ids.
+**Collect failures instead of printing them as they come.** `eachIssue`, `labelCmd` and `linkCmd` add each failure, with its target, to a list on `app`. `report` prints them: as text, one line each in order, as now; as JSON, one object with `error` set to the first and `errors` holding all of them. The `errors` key appears only when more than one failure happened. That keeps the single-failure object exactly as it is today, so existing callers and tests keep working. `target` is the argument as given, a string, because labels and links are not ids.
 
 **Check `--reason` once in `PersistentPreRunE`.** It uses the same single-line rule the store applies, through an exported check in `store`, so the rule stays in one place. The store still checks it on every write for callers other than the CLI.
 
@@ -40,7 +40,7 @@
 
 **`project show` asks for snoozed issues too.** It adds `snoozed` `isAny` `[true, false]` to the view. Issue rows already show `snoozed until` in their details, so no new marker is needed in text. In JSON, each issue's `snoozed_until` already says so.
 
-**Overlap with `add-cli-links`.** Both changes modify the cli spec's JSON output requirement: `add-cli-links` adds the link array shape. Whichever is archived second must merge the other's text into its delta first. The `errors` array also covers `link` and `unlink`, which report several failures the same way.
+**Overlap with `add-cli-links`.** Both changes modify the cli spec's JSON output requirement. `add-cli-links` was archived first, so this change's delta carries its link array shape. The `errors` array also covers `link` and `unlink`, which report several failures the same way.
 
 ## Risks / Trade-offs
 

@@ -13,8 +13,9 @@ import (
 var version = "dev"
 
 func main() {
-	// The log opens before anything else so all that follows can be traced.
-	// Without a database path it still gets a logger, on stderr.
+	// The logger comes first so all that follows can be traced. It touches
+	// the disk only on its first entry, and without a database path it logs
+	// to stderr.
 	dbPath, pathErr := store.Path()
 	logger, closer := logging.Open(dbPath)
 	if pathErr != nil {

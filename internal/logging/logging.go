@@ -10,35 +10,73 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 type ctxLogger struct{}
 
-// maxSize is the size above which the log is rotated at open.
+// maxSize is the size above which the log is rotated when it is opened.
 const maxSize = 10 << 20
 
 // Open returns a JSON logger appending to todos.log in dbPath's directory, at
-// the level named by TODOS_LOG_LEVEL, and the closer for its file. It never
-// fails: when the file cannot be opened it logs to stderr, saying why.
+// the level named by TODOS_LOG_LEVEL, and the closer for its file. The file
+// and its directory are made on the first entry, so a run that logs nothing,
+// such as help, creates nothing. It never fails: when the file cannot be
+// opened it logs to stderr, saying why.
 func Open(dbPath string) (*slog.Logger, io.Closer) {
 	return open(dbPath, os.Stderr)
 }
 
 func open(dbPath string, stderr io.Writer) (*slog.Logger, io.Closer) {
 	level, unknown := levelFromEnv()
-	f, rotateErr, err := openFile(dbPath)
-	if err != nil {
-		l := New(stderr, level)
-		l.Warn("could not open log file, logging to stderr", "err", err.Error())
-		warnLevel(l, unknown)
-		return l, nopCloser{}
-	}
-	l := New(f, level)
-	if rotateErr != nil {
-		l.Warn("could not rotate log file", "err", rotateErr.Error())
-	}
+	w := &lazyFile{dbPath: dbPath, stderr: stderr, level: level}
+	l := New(w, level)
 	warnLevel(l, unknown)
-	return l, f
+	return l, w
+}
+
+// lazyFile opens the log on its first write.
+type lazyFile struct {
+	dbPath string
+	stderr io.Writer
+	level  slog.Level
+
+	mu sync.Mutex
+	w  io.Writer // nil until the first write
+	f  *os.File
+}
+
+func (l *lazyFile) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.w == nil {
+		l.open()
+	}
+	return l.w.Write(p)
+}
+
+// open picks where entries go. Its warnings are written straight to that
+// writer, ahead of the entry that caused the open.
+func (l *lazyFile) open() {
+	f, rotateErr, err := openFile(l.dbPath)
+	if err != nil {
+		l.w = l.stderr
+		New(l.stderr, l.level).Warn("could not open log file, logging to stderr", "err", err.Error())
+		return
+	}
+	l.f, l.w = f, f
+	if rotateErr != nil {
+		New(f, l.level).Warn("could not rotate log file", "err", rotateErr.Error())
+	}
+}
+
+func (l *lazyFile) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil {
+		return nil
+	}
+	return l.f.Close()
 }
 
 // openFile opens the log for appending, first rotating it when it is over
@@ -100,10 +138,6 @@ func New(w io.Writer, level slog.Leveler) *slog.Logger {
 		},
 	}))
 }
-
-type nopCloser struct{}
-
-func (nopCloser) Close() error { return nil }
 
 // ContextWithLogger returns a copy of ctx carrying l.
 func ContextWithLogger(ctx context.Context, l *slog.Logger) context.Context {

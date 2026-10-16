@@ -46,7 +46,10 @@ func (vf *viewFlags) parse(a *app, cmd *cobra.Command, filters []string) (query.
 }
 
 // apply sets v's sort and page. --desc alone reverses the default sort field.
-func (vf *viewFlags) apply(v *query.View, defaultSort string) {
+func (vf *viewFlags) apply(cmd *cobra.Command, v *query.View, defaultSort string) error {
+	if cmd.Flags().Changed("sort") && strings.TrimSpace(vf.sort) == "" {
+		return usagef("--sort needs a field")
+	}
 	if vf.sort != "" || vf.desc {
 		v.Sort = &query.Sort{Field: vf.sort, Direction: query.Asc}
 		if vf.sort == "" {
@@ -57,6 +60,7 @@ func (vf *viewFlags) apply(v *query.View, defaultSort string) {
 		}
 	}
 	v.Page, v.PerPage = vf.page, vf.perPage
+	return nil
 }
 
 // viewBuilder builds a view from flags. flags[i] is the flag that made filter
@@ -71,26 +75,38 @@ func (b *viewBuilder) add(flag string, f query.Filter) {
 	b.flags = append(b.flags, flag)
 }
 
-// listPage lists v and prints the page, naming the flag behind a rejected
-// filter.
-func listPage[T, O any](ctx context.Context, a *app, l lister[T, O], v query.View, flags []string) error {
+// listPage lists v and prints the page. b is the builder that made v from
+// flags, nil for --view, so a rejected part of the view can name its flag.
+func listPage[T, O any](ctx context.Context, a *app, l lister[T, O], v query.View, b *viewBuilder) error {
 	s, err := a.open(ctx)
 	if err != nil {
 		return err
 	}
 	page, err := l.list(s, ctx, v)
 	if err != nil {
-		return flagError(err, flags)
+		return flagError(err, b)
 	}
 	return printPage(a, l, page)
 }
 
-func flagError(err error, flags []string) error {
-	var fe *query.FilterError
-	if !errors.As(err, &fe) || fe.Index >= len(flags) {
+// flagError renames the store's view keys to the flags that set them; with
+// --view the keys are what the user typed and stay.
+func flagError(err error, b *viewBuilder) error {
+	if b == nil {
 		return err
 	}
-	return errs.Field(flags[fe.Index], "--"+flags[fe.Index]+": "+fe.Detail)
+	_, msg := errs.Public(err)
+	switch errs.FieldOf(err) {
+	case "page":
+		return errs.Field("page", "--"+msg)
+	case "perPage":
+		return errs.Field("per-page", "--per-page"+strings.TrimPrefix(msg, "perPage"))
+	}
+	var fe *query.FilterError
+	if !errors.As(err, &fe) || fe.Index >= len(b.flags) {
+		return err
+	}
+	return errs.Field(b.flags[fe.Index], "--"+b.flags[fe.Index]+": "+fe.Detail)
 }
 
 // parseView reads a view given inline or, for "-", from standard input. A
@@ -104,7 +120,11 @@ func (a *app) parseView(v string) (query.View, error) {
 	if err != nil {
 		_, msg := errs.Public(err)
 		// The usage error adds its own "; see todos --help".
-		return query.View{}, usagef("--view is not a valid view: %s", strings.TrimSuffix(msg, "."))
+		msg = strings.TrimSuffix(msg, ".")
+		if rest, ok := strings.CutPrefix(msg, "The view "); ok {
+			return query.View{}, usagef("--view %s", rest)
+		}
+		return query.View{}, usagef("--view: %s", strings.Replace(msg, " in the view", "", 1))
 	}
 	return view, nil
 }

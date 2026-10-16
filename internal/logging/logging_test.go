@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -151,15 +153,16 @@ func TestRotation(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			_, c := open(filepath.Join(dir, "todos.db"), &bytes.Buffer{})
+			l, c := open(filepath.Join(dir, "todos.db"), &bytes.Buffer{})
+			l.Info("first entry")
 			c.Close()
 
 			cur, old := fileSize(t, path), fileSize(t, path+".1")
-			if tt.wantRotated && (cur != 0 || old != int64(tt.size)) {
-				t.Errorf("todos.log = %d bytes, todos.log.1 = %d, want 0 and %d", cur, old, tt.size)
+			if tt.wantRotated && (len(readLines(t, path)) != 1 || old != int64(tt.size)) {
+				t.Errorf("todos.log = %d bytes, todos.log.1 = %d, want one entry and %d", cur, old, tt.size)
 			}
-			if !tt.wantRotated && (cur != int64(tt.size) || old != int64(len("older"))) {
-				t.Errorf("todos.log = %d bytes, todos.log.1 = %d, want both unchanged", cur, old)
+			if !tt.wantRotated && (cur <= int64(tt.size) || old != int64(len("older"))) {
+				t.Errorf("todos.log = %d bytes, todos.log.1 = %d, want the entry appended and the old log unchanged", cur, old)
 			}
 		})
 	}
@@ -196,6 +199,23 @@ func TestUnwritableDirectory(t *testing.T) {
 	}
 }
 
+func TestNothingLogged(t *testing.T) {
+	t.Setenv("TODOS_LOG_LEVEL", "")
+	dir := filepath.Join(t.TempDir(), "absent")
+	var stderr bytes.Buffer
+	l, c := open(filepath.Join(dir, "todos.db"), &stderr)
+	l.Debug("below the level")
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("directory exists after a run that logged nothing: %v", err)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+}
+
 func TestLoggerFromContext(t *testing.T) {
 	custom := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
 
@@ -217,9 +237,13 @@ func TestLoggerFromContext(t *testing.T) {
 	}
 }
 
+// readLines returns the entries in path, none when it does not exist.
 func readLines(t *testing.T, path string) []map[string]any {
 	t.Helper()
 	body, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
