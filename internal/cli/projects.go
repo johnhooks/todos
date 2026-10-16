@@ -295,7 +295,7 @@ func (a *app) projectPurgeCmd() *cobra.Command {
 			if a.json {
 				return a.printJSON(toProject(p))
 			}
-			fmt.Fprintf(a.stdout, "Purged project %d, %s.\n", p.ID, p.Name)
+			fmt.Fprintf(a.stdout, "Purged project %d, %s.\n", p.ID, clean(p.Name))
 			return nil
 		},
 	}
@@ -325,13 +325,13 @@ func projectRows(w io.Writer, projects []store.Project, header bool) {
 		if !p.DeletedAt.IsZero() {
 			status += " (deleted)"
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%d open, %d closed\n", p.ID, status, p.Name, target, p.OpenIssues, p.ClosedIssues)
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%d open, %d closed\n", p.ID, status, clean(p.Name), target, p.OpenIssues, p.ClosedIssues)
 	}
 	tw.Flush()
 }
 
 func printProjectDetail(w io.Writer, p store.Project, issues []store.Issue) {
-	fmt.Fprintf(w, "Project %d: %s\n", p.ID, p.Name)
+	fmt.Fprintf(w, "Project %d: %s\n", p.ID, clean(p.Name))
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	field := func(label, v string) {
 		if v != "" {
@@ -352,7 +352,7 @@ func printProjectDetail(w io.Writer, p store.Project, issues []store.Issue) {
 	}
 	tw.Flush()
 	if p.Description != "" {
-		fmt.Fprintf(w, "\nDescription:\n%s\n", indent(p.Description))
+		fmt.Fprintf(w, "\nDescription:\n%s\n", indent(cleanText(p.Description)))
 	}
 	if len(issues) > 0 {
 		fmt.Fprintln(w, "\nOpen and waiting issues:")

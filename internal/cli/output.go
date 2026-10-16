@@ -9,6 +9,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"todos/internal/query"
 	"todos/internal/store"
@@ -159,7 +161,7 @@ func issueRows(w io.Writer, issues []store.Issue, header bool) {
 		if is.Priority != store.PriorityNone {
 			pri = string(is.Priority)
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", is.ID, pri, is.Status, is.Title, strings.Join(issueDetails(is), ", "))
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", is.ID, pri, is.Status, clean(is.Title), strings.Join(issueDetails(is), ", "))
 	}
 	tw.Flush()
 }
@@ -173,11 +175,11 @@ func issueDetails(is store.Issue) []string {
 	}
 	add(!is.DeletedAt.IsZero(), "deleted")
 	add(is.DueOn != "", "due %s", is.DueOn)
-	add(is.WaitingOn != "", "waiting on %s", is.WaitingOn)
-	add(is.OwedTo != "", "owed to %s", is.OwedTo)
+	add(is.WaitingOn != "", "waiting on %s", clean(is.WaitingOn))
+	add(is.OwedTo != "", "owed to %s", clean(is.OwedTo))
 	add(is.SnoozedUntil != "", "snoozed until %s", is.SnoozedUntil)
-	add(is.ProjectName != "", "project %s", is.ProjectName)
-	add(len(is.Labels) > 0, "labels %s", strings.Join(is.Labels, " "))
+	add(is.ProjectName != "", "project %s", clean(is.ProjectName))
+	add(len(is.Labels) > 0, "labels %s", strings.Join(cleanAll(is.Labels), " "))
 	add(len(is.BlockedBy) > 0, "blocked by %s", joinIDs(is.BlockedBy))
 	add(is.SubIssueCount > 0, "%d/%d sub-issues closed", is.SubIssueClosedCount, is.SubIssueCount)
 	add(is.ParentID != 0, "sub-issue of %d", is.ParentID)
@@ -248,7 +250,7 @@ func (a *app) printDetail(d store.IssueDetail) error {
 	}
 	w := a.stdout
 	is := d.Issue
-	fmt.Fprintf(w, "Issue %d: %s\n", is.ID, is.Title)
+	fmt.Fprintf(w, "Issue %d: %s\n", is.ID, clean(is.Title))
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	field := func(label, v string) {
 		if v != "" {
@@ -257,7 +259,7 @@ func (a *app) printDetail(d store.IssueDetail) error {
 	}
 	status := string(is.Status)
 	if is.WaitingOn != "" {
-		status += " on " + is.WaitingOn
+		status += " on " + clean(is.WaitingOn)
 	}
 	if !is.DeletedAt.IsZero() {
 		status += " (deleted " + localTime(is.DeletedAt) + ")"
@@ -267,16 +269,16 @@ func (a *app) printDetail(d store.IssueDetail) error {
 		field("Priority", string(is.Priority))
 	}
 	field("Due", is.DueOn)
-	field("Owed to", is.OwedTo)
+	field("Owed to", clean(is.OwedTo))
 	field("Snoozed until", is.SnoozedUntil)
 	if is.ProjectID != 0 {
-		field("Project", fmt.Sprintf("%s (%d)", is.ProjectName, is.ProjectID))
+		field("Project", fmt.Sprintf("%s (%d)", clean(is.ProjectName), is.ProjectID))
 	}
 	if d.Parent != nil {
-		field("Parent", fmt.Sprintf("%d %s", d.Parent.ID, d.Parent.Title))
+		field("Parent", fmt.Sprintf("%d %s", d.Parent.ID, clean(d.Parent.Title)))
 	}
-	field("Labels", strings.Join(is.Labels, " "))
-	field("Source", is.Source)
+	field("Labels", strings.Join(cleanAll(is.Labels), " "))
+	field("Source", clean(is.Source))
 	field("Created", localTime(is.CreatedAt))
 	field("Updated", localTime(is.UpdatedAt))
 	if !is.ClosedAt.IsZero() {
@@ -285,7 +287,7 @@ func (a *app) printDetail(d store.IssueDetail) error {
 	tw.Flush()
 
 	if is.Notes != "" {
-		fmt.Fprintf(w, "\nNotes:\n%s\n", indent(is.Notes))
+		fmt.Fprintf(w, "\nNotes:\n%s\n", indent(cleanText(is.Notes)))
 	}
 	if len(d.SubIssues) > 0 {
 		fmt.Fprintf(w, "\nSub-issues (%d/%d closed):\n", is.SubIssueClosedCount, is.SubIssueCount)
@@ -295,7 +297,7 @@ func (a *app) printDetail(d store.IssueDetail) error {
 		fmt.Fprintln(w, "\nRelations:")
 		tw := tabwriter.NewWriter(&indentWriter{w: w}, 0, 0, 2, ' ', 0)
 		for _, r := range d.Relations {
-			fmt.Fprintf(tw, "%s\t%d\t%s\t%s\n", strings.ReplaceAll(string(r.Kind), "_", " "), r.IssueID, r.Status, r.Title)
+			fmt.Fprintf(tw, "%s\t%d\t%s\t%s\n", strings.ReplaceAll(string(r.Kind), "_", " "), r.IssueID, r.Status, clean(r.Title))
 		}
 		tw.Flush()
 	}
@@ -306,7 +308,7 @@ func (a *app) printDetail(d store.IssueDetail) error {
 	if len(d.Comments) > 0 {
 		fmt.Fprintln(w, "\nComments:")
 		for _, c := range d.Comments {
-			fmt.Fprintf(w, "  %s (comment %d)\n%s\n", localTime(c.CreatedAt), c.ID, indent(indent(c.Body)))
+			fmt.Fprintf(w, "  %s (comment %d)\n%s\n", localTime(c.CreatedAt), c.ID, indent(indent(cleanText(c.Body))))
 		}
 	}
 	return nil
@@ -315,7 +317,7 @@ func (a *app) printDetail(d store.IssueDetail) error {
 func linkRows(w io.Writer, ls []store.Link) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, l := range ls {
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", l.ID, l.Kind, l.Ref, l.State, l.URL)
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", l.ID, l.Kind, clean(l.Ref), clean(l.State), clean(l.URL))
 	}
 	tw.Flush()
 }
@@ -331,6 +333,47 @@ func (a *app) printLinks(ls []store.Link) error {
 	}
 	linkRows(a.stdout, ls)
 	return nil
+}
+
+// clean makes a stored value safe to print as text: a control character,
+// line or paragraph separator, bidirectional control or invalid byte is
+// written as a visible escape, so a value stored before the store's text
+// rules cannot move the cursor, retitle the terminal, reorder the line or
+// start a column. The printers' own tabs and line breaks are never passed
+// through it.
+func clean(s string) string { return escape(s, false) }
+
+// cleanText is clean for notes and comments, which keep their line breaks
+// and tabs.
+func cleanText(s string) string { return escape(s, true) }
+
+func escape(s string, multi bool) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, `\x%02x`, s[i])
+		case multi && (r == '\n' || r == '\t'):
+			b.WriteRune(r)
+		case unicode.Is(unicode.Cc, r) && r < 0x100:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		case r == '\u2028' || r == '\u2029' || (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069'):
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			b.WriteString(s[i : i+size])
+		}
+		i += size
+	}
+	return b.String()
+}
+
+func cleanAll(ss []string) []string {
+	out := make([]string, len(ss))
+	for i, s := range ss {
+		out[i] = clean(s)
+	}
+	return out
 }
 
 // joinIDs separates ids with spaces, as labels are, since details are

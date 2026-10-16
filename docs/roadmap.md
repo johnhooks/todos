@@ -59,8 +59,8 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `add-project-views` | Projects listed through a view: fixed fields, sorting, paging and search; deleted projects as a filter; `project list` takes the same view flags as `list` | done |
 | `add-cli-links` | `todos link` and `unlink`; `todos add --link`; stricter link recognition and one rule for matching a URL or ref | done |
 | `harden-views` | Views the store can't run are rejected as invalid, not internal errors: limits on filters, values and search, paging that can't overflow, exact JSON keys and typed values; large pages load in chunks | done |
-| `fix-text-input` | Invalid UTF-8, control characters and invisible-only text rejected on input; text output escapes anything that could drive the terminal | next |
-| `fix-names` | Unicode case folding for project and label names, search and person; numeric project names; lookup by name and by id agree | proposed |
+| `fix-text-input` | Invalid UTF-8, control characters and invisible-only text rejected on input; text output escapes anything that could drive the terminal | done |
+| `fix-names` | Unicode case folding for project and label names, search and person; numeric project names; lookup by name and by id agree | next |
 | `polish-cli-errors` | `--json` errors wherever the flag appears; help without side effects; one JSON error for several ids; plain messages; `relate` help; `project show` lists snoozed issues | proposed |
 | `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | planned |
 

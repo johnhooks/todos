@@ -28,5 +28,4 @@ None.
 
 - `internal/store`: one text-checking helper for single-line values replacing `singleLine`'s line-break check, a multi-line helper for notes, descriptions and comments, the source check in `applyIssueRules`, and skipping the check for values carried over unchanged.
 - `internal/cli`: an escaping step for stored values in text output.
-- `internal/cli/fuzz_test.go`, if still present: its invalid-UTF-8 skip goes and its expectations follow the new rules.
 - No migration and no new dependencies.

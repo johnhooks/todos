@@ -66,7 +66,7 @@ func (a *app) printStoreError(err error) {
 
 func (a *app) printError(code, msg, field string) {
 	if !a.json {
-		fmt.Fprintln(a.stderr, "todos: "+msg)
+		fmt.Fprintln(a.stderr, "todos: "+clean(msg))
 		return
 	}
 	type body struct {

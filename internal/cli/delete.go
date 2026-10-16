@@ -61,7 +61,7 @@ func (a *app) purgeCmd() *cobra.Command {
 			if a.json {
 				return a.printJSON(toIssue(d.Issue))
 			}
-			fmt.Fprintf(a.stdout, "Purged issue %d, %s.\n", id, d.Title)
+			fmt.Fprintf(a.stdout, "Purged issue %d, %s.\n", id, clean(d.Title))
 			return nil
 		},
 	}

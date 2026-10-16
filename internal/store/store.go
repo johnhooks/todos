@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 
@@ -363,16 +365,82 @@ func nullInt(v int64) any {
 	return v
 }
 
-// singleLine trims v and rejects line breaks; required rejects an empty result.
+// singleLine trims v and rejects line breaks, control characters and text
+// direction controls, since stored text is printed to terminals and copied
+// from untrusted sources. required rejects a value with nothing visible.
+// Messages never echo the value, so the error cannot carry the bad bytes.
 func singleLine(field, label, v string, required bool) (string, error) {
 	v = strings.TrimSpace(v)
-	if required && v == "" {
-		return "", errs.Field(field, label+" is required.")
-	}
-	if strings.ContainsAny(v, "\r\n") {
-		return "", errs.Field(field, label+" must be one line.")
+	if err := checkText(field, label, v, false, required); err != nil {
+		return "", err
 	}
 	return v, nil
+}
+
+// multiLine is singleLine for notes, descriptions and comments: line breaks
+// and tabs are kept, \r\n is stored as \n, and v is not trimmed.
+func multiLine(field, label, v string, required bool) (string, error) {
+	v = strings.ReplaceAll(v, "\r\n", "\n")
+	if err := checkText(field, label, v, true, required); err != nil {
+		return "", err
+	}
+	return v, nil
+}
+
+// setLine and setText check a value a write sets. A stored value carried
+// over unchanged is not checked again, so a row stored before a rule existed
+// can still be edited instead of being stuck.
+func setLine(isNew bool, old, field, label, v string, required bool) (string, error) {
+	if !isNew && v == old {
+		return v, nil
+	}
+	return singleLine(field, label, v, required)
+}
+
+func setText(isNew bool, old, field, label, v string) (string, error) {
+	if !isNew && v == old {
+		return v, nil
+	}
+	return multiLine(field, label, v, false)
+}
+
+func checkText(field, label, v string, multi, required bool) error {
+	if !utf8.ValidString(v) {
+		return errs.Field(field, label+" must be valid UTF-8.")
+	}
+	if required && invisible(v) {
+		return errs.Field(field, label+" is required.")
+	}
+	for _, r := range v {
+		switch {
+		case multi && (r == '\n' || r == '\t'):
+		case !multi && (r == '\r' || r == '\n' || r == '\u2028' || r == '\u2029'):
+			return errs.Field(field, label+" must be one line.")
+		case badRune(r):
+			return errs.Field(field, label+" cannot hold control or text direction characters.")
+		}
+	}
+	return nil
+}
+
+// badRune is a character no stored text may hold: a control character,
+// which can drive a terminal or split a column, a line or paragraph
+// separator, or a bidirectional embedding, override or isolate, which can
+// make a line read differently from what it holds.
+func badRune(r rune) bool {
+	return unicode.Is(unicode.Cc, r) || r == '\u2028' || r == '\u2029' ||
+		(r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
+}
+
+// invisible reports that v shows nothing: only whitespace and formatting
+// characters such as a zero-width space or a byte order mark.
+func invisible(v string) bool {
+	for _, r := range v {
+		if !unicode.IsSpace(r) && !unicode.Is(unicode.Cf, r) {
+			return false
+		}
+	}
+	return true
 }
 
 func validDate(field, label, v string) error {

@@ -135,7 +135,10 @@ func (s *Store) UpdateProject(ctx context.Context, id int64, p ProjectPatch) (Pr
 
 func applyProjectRules(ctx context.Context, tx *sql.Tx, id int64, old, row *projectRow, isNew bool, now string) error {
 	var err error
-	if row.Name, err = singleLine("name", "Name", row.Name, true); err != nil {
+	if row.Name, err = setLine(isNew, old.Name, "name", "Name", row.Name, true); err != nil {
+		return err
+	}
+	if row.Description, err = setText(isNew, old.Description, "description", "Description", row.Description); err != nil {
 		return err
 	}
 	if !row.Status.valid() {

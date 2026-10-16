@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"time"
 
 	"todos/internal/errs"
@@ -149,7 +148,7 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 			OwedTo:       in.OwedTo,
 			DueOn:        in.DueOn,
 			SnoozedUntil: in.SnoozedUntil,
-			Source:       strings.TrimSpace(in.Source),
+			Source:       in.Source,
 		}
 		if row.Status == "" {
 			row.Status = StatusOpen
@@ -307,16 +306,22 @@ func saveIssue(ctx context.Context, tx *sql.Tx, id int64, old, row issueRow, now
 // previous state in old. It mutates row into what will be stored.
 func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now string) error {
 	var err error
-	if row.Title, err = singleLine("title", "Title", row.Title, true); err != nil {
+	if row.Title, err = setLine(isNew, old.Title, "title", "Title", row.Title, true); err != nil {
 		return err
 	}
 	if !row.Status.valid() {
 		return errs.Field("status", "Status must be open, waiting, done or dropped.")
 	}
-	if row.WaitingOn, err = singleLine("waiting_on", "Waiting on", row.WaitingOn, false); err != nil {
+	if row.WaitingOn, err = setLine(isNew, old.WaitingOn, "waiting_on", "Waiting on", row.WaitingOn, false); err != nil {
 		return err
 	}
-	if row.OwedTo, err = singleLine("owed_to", "Owed to", row.OwedTo, false); err != nil {
+	if row.OwedTo, err = setLine(isNew, old.OwedTo, "owed_to", "Owed to", row.OwedTo, false); err != nil {
+		return err
+	}
+	if row.Source, err = setLine(isNew, old.Source, "source", "Source", row.Source, false); err != nil {
+		return err
+	}
+	if row.Notes, err = setText(isNew, old.Notes, "notes", "Notes", row.Notes); err != nil {
 		return err
 	}
 	if err := validDate("due_on", "Due date", row.DueOn); err != nil {
@@ -432,7 +437,11 @@ type Comment struct {
 func (s *Store) AddComment(ctx context.Context, issueID int64, body string) (Comment, error) {
 	var c Comment
 	err := s.write(ctx, "add_comment", func(tx *sql.Tx, now string) (bool, error) {
-		if strings.TrimSpace(body) == "" {
+		var err error
+		if body, err = multiLine("body", "Comment", body, false); err != nil {
+			return false, err
+		}
+		if invisible(body) {
 			return false, errs.Field("body", "A comment cannot be empty.")
 		}
 		if _, err := liveIssue(ctx, tx, issueID); err != nil {

@@ -118,7 +118,7 @@ func (a *app) labelsCmd() *cobra.Command {
 			tw := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
 			fmt.Fprintln(tw, "LABEL\tOPEN")
 			for _, l := range labels {
-				fmt.Fprintf(tw, "%s\t%d\n", l.Name, l.Open)
+				fmt.Fprintf(tw, "%s\t%d\n", clean(l.Name), l.Open)
 			}
 			return tw.Flush()
 		},
