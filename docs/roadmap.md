@@ -57,7 +57,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `add-list-query` | One view for every list, in the DataViews shape: fixed filter fields and operators, sorting, paging with totals; `list --sort`, `--page`, `--per-page` and `--view`; history read the same way | done |
 | `add-issue-relations` | Blocks, related and duplicate-of between issues; derived blocked state and `list --blocked`; relations in `show`, list output and history; `todos relate` and `unrelate` | done |
 | `add-project-views` | Projects listed through a view: fixed fields, sorting, paging and search; deleted projects as a filter; `project list` takes the same view flags as `list` | done |
-| `add-cli-links` | `todos link add` and `rm`; URLs given to `todos add` become links | planned |
+| `add-cli-links` | `todos link` and `unlink`; `todos add --link`; stricter link recognition and one rule for matching a URL or ref | proposed |
 | `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | planned |
 
 ### 3. MCP
