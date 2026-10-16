@@ -52,12 +52,16 @@ func (s *Store) AddLabel(ctx context.Context, issueID int64, name string) error 
 // RemoveLabel takes a label off an issue; the label itself stays.
 func (s *Store) RemoveLabel(ctx context.Context, issueID int64, name string) error {
 	return s.write(ctx, "remove_label", func(tx *sql.Tx, now string) (bool, error) {
+		name, err := singleLine("name", "Label", name, true)
+		if err != nil {
+			return false, err
+		}
 		if _, err := liveIssue(ctx, tx, issueID); err != nil {
 			return false, err
 		}
 		var labelID int64
 		var stored string
-		err := tx.QueryRowContext(ctx, `SELECT id, name FROM labels WHERE name = ?`, name).Scan(&labelID, &stored)
+		err = tx.QueryRowContext(ctx, `SELECT id, name FROM labels WHERE name = ?`, name).Scan(&labelID, &stored)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, errs.New(errs.CodeNotFound, fmt.Sprintf("Label %q does not exist.", name))
 		}
