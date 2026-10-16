@@ -58,6 +58,7 @@ func (a *app) addCmd() *cobra.Command {
 	f.Int64Var(&in.ParentID, "parent", 0, "parent issue id; the project is taken from it")
 	f.StringVar(&project, "project", "", "project id or name")
 	f.StringVar(&in.Source, "source", "", "where it was captured")
+	f.StringArrayVar(&in.Links, "link", nil, "a URL or path to link; repeatable")
 	return cmd
 }
 

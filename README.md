@@ -29,6 +29,9 @@ todos wait 4 --on QA
 todos done 4 7 --reason "merged in acme/repo#12"
 todos comment 4 -                   # the comment from standard input
 todos label 4 review
+todos link 4 https://github.com/acme/repo/pull/12 https://linear.app/acme/issue/ABC-123
+todos unlink 4 acme/repo#12         # by URL, path or ref
+todos add "Review acme/repo#12" --link https://github.com/acme/repo/pull/12
 todos relate 7 --blocked-by 4       # or --blocks, --related, --duplicate-of
 todos list --blocked                # waiting on an open or waiting blocker
 todos rm 4                          # restore brings it back; purge --yes ends it

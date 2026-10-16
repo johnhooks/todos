@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"todos/internal/errs"
@@ -30,62 +31,85 @@ type Link struct {
 func (s *Store) AddLink(ctx context.Context, issueID int64, input string) (Link, error) {
 	var l Link
 	err := s.write(ctx, "add_link", func(tx *sql.Tx, now string) (bool, error) {
-		parsed, err := links.Parse(input)
-		if err != nil {
-			return false, errs.Field("url", "Link must be a URL or an absolute path.")
-		}
 		if _, err := liveIssue(ctx, tx, issueID); err != nil {
 			return false, err
 		}
-		var dup int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM links WHERE issue_id = ? AND ref = ?`, issueID, parsed.Ref).Scan(&dup); err != nil {
-			return false, fmt.Errorf("could not check link, %w", err)
-		}
-		if dup > 0 {
-			return false, &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "url", Msg: fmt.Sprintf("Issue %d already links to %s.", issueID, parsed.Ref)}
-		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO links (issue_id, kind, ref, url, created_at) VALUES (?, ?, ?, ?, ?)`,
-			issueID, string(parsed.Kind), parsed.Ref, parsed.URL, now)
-		if err != nil {
-			return false, fmt.Errorf("could not insert link, %w", err)
-		}
-		id, err := res.LastInsertId()
+		parsed, err := parseLink(input)
 		if err != nil {
 			return false, err
 		}
-		l = Link{ID: id, IssueID: issueID, Kind: parsed.Kind, Ref: parsed.Ref, URL: parsed.URL, CreatedAt: parseTime(now)}
-		if err := touchIssue(ctx, tx, issueID, now); err != nil {
+		if l, err = insertLink(ctx, tx, issueID, parsed, now); err != nil {
 			return false, err
 		}
-		return true, record(ctx, tx, changeRow{kind: LinkAdded, issueID: issueID,
-			fields: map[string][2]any{"ref": {nil, parsed.Ref}, "url": {nil, parsed.URL}}})
+		return true, touchIssue(ctx, tx, issueID, now)
 	}, slog.Int64("issue", issueID), newID("link", &l.ID))
 	return l, err
 }
 
-func (s *Store) RemoveLink(ctx context.Context, linkID int64) error {
-	return s.write(ctx, "remove_link", func(tx *sql.Tx, now string) (bool, error) {
-		var issueID int64
-		var ref, url string
-		err := tx.QueryRowContext(ctx, `SELECT issue_id, ref, url FROM links WHERE id = ?`, linkID).Scan(&issueID, &ref, &url)
+// parseLink names the input in its rejection so a command given several
+// links says which one failed. %q keeps a control character from reaching
+// the terminal raw.
+func parseLink(input string) (links.Link, error) {
+	parsed, err := links.Parse(input)
+	if err != nil {
+		return links.Link{}, errs.Field("url", fmt.Sprintf("Link %q is not a URL or an absolute path.", strings.TrimSpace(input)))
+	}
+	return parsed, nil
+}
+
+// insertLink holds the rows every added link writes, so a link added on its
+// own and one added with a new issue leave the same history.
+func insertLink(ctx context.Context, tx *sql.Tx, issueID int64, parsed links.Link, now string) (Link, error) {
+	var dup int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM links WHERE issue_id = ? AND ref = ?`, issueID, parsed.Ref).Scan(&dup); err != nil {
+		return Link{}, fmt.Errorf("could not check link, %w", err)
+	}
+	if dup > 0 {
+		return Link{}, &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "url", Msg: fmt.Sprintf("Issue %d already links to %s.", issueID, parsed.Ref)}
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO links (issue_id, kind, ref, url, created_at) VALUES (?, ?, ?, ?, ?)`,
+		issueID, string(parsed.Kind), parsed.Ref, parsed.URL, now)
+	if err != nil {
+		return Link{}, fmt.Errorf("could not insert link, %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Link{}, err
+	}
+	l := Link{ID: id, IssueID: issueID, Kind: parsed.Kind, Ref: parsed.Ref, URL: parsed.URL, CreatedAt: parseTime(now)}
+	return l, record(ctx, tx, changeRow{kind: LinkAdded, issueID: issueID,
+		fields: map[string][2]any{"ref": {nil, parsed.Ref}, "url": {nil, parsed.URL}}})
+}
+
+// RemoveLink takes the link named by a URL, path or ref off one issue,
+// matched as links.Ref matches, and returns it.
+func (s *Store) RemoveLink(ctx context.Context, issueID int64, input string) (Link, error) {
+	var l Link
+	err := s.write(ctx, "remove_link", func(tx *sql.Tx, now string) (bool, error) {
+		if _, err := liveIssue(ctx, tx, issueID); err != nil {
+			return false, err
+		}
+		ref := links.Ref(input)
+		var kind, created string
+		err := tx.QueryRowContext(ctx, `SELECT id, kind, ref, url, created_at FROM links WHERE issue_id = ? AND ref = ?`, issueID, ref).
+			Scan(&l.ID, &kind, &l.Ref, &l.URL, &created)
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, errs.New(errs.CodeNotFound, fmt.Sprintf("Link %d does not exist.", linkID))
+			return false, errs.New(errs.CodeNotFound, fmt.Sprintf("Issue %d has no link to %s.", issueID, ref))
 		}
 		if err != nil {
 			return false, fmt.Errorf("could not find link, %w", err)
 		}
-		if _, err := liveIssue(ctx, tx, issueID); err != nil {
-			return false, err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM links WHERE id = ?`, linkID); err != nil {
+		l.IssueID, l.Kind, l.CreatedAt = issueID, links.Kind(kind), parseTime(created)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM links WHERE id = ?`, l.ID); err != nil {
 			return false, fmt.Errorf("could not delete link, %w", err)
 		}
 		if err := touchIssue(ctx, tx, issueID, now); err != nil {
 			return false, err
 		}
 		return true, record(ctx, tx, changeRow{kind: LinkRemoved, issueID: issueID,
-			fields: map[string][2]any{"ref": {ref, nil}, "url": {url, nil}}})
-	}, slog.Int64("link", linkID))
+			fields: map[string][2]any{"ref": {l.Ref, nil}, "url": {l.URL, nil}}})
+	}, slog.Int64("issue", issueID))
+	return l, err
 }
 
 func (s *Store) issueLinks(ctx context.Context, issueID int64) ([]Link, error) {

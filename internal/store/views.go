@@ -37,11 +37,7 @@ func (s *Store) issueView() query.Definition {
 				}},
 			"link": {Kind: query.Text, Ops: []query.Operator{query.OpIs},
 				Where: func(_ query.Operator, vals []any) (string, []any) {
-					ref := vals[0].(string)
-					if parsed, err := links.Parse(ref); err == nil {
-						ref = parsed.Ref
-					}
-					return "EXISTS (SELECT 1 FROM links k WHERE k.issue_id = i.id AND k.ref = ?)", []any{ref}
+					return "EXISTS (SELECT 1 FROM links k WHERE k.issue_id = i.id AND k.ref = ?)", []any{links.Ref(vals[0].(string))}
 				}},
 			"due_on":     {Kind: query.Date, Ops: dateOps, Nullable: true, Column: "i.due_on"},
 			"created_at": {Kind: query.DateTime, Ops: dateOps, Nullable: true, Column: "i.created_at"},

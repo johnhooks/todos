@@ -125,7 +125,6 @@ func pickWhere(t *testing.T, s *Store, r *rand.Rand, fallback int64, cond string
 func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 	ctx := context.Background()
 	issue, project, comment := pick(t, s, r, "issues"), pick(t, s, r, "projects"), pick(t, s, r, "comments")
-	link := pick(t, s, r, "links")
 	labels := []string{"review", "ops"}
 
 	switch r.IntN(20) {
@@ -179,10 +178,12 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 		return fmt.Sprintf("RemoveLabel(%d, %s)", issue, l), s.RemoveLabel(ctx, issue, l)
 	case 13:
 		if r.IntN(2) == 0 {
-			_, err := s.AddLink(ctx, issue, fmt.Sprintf("https://github.com/acme/repo/pull/%d", r.IntN(3)))
+			_, err := s.AddLink(ctx, issue, fmt.Sprintf("https://github.com/acme/repo/pull/%d", r.IntN(3)+1))
 			return fmt.Sprintf("AddLink(%d)", issue), err
 		}
-		return fmt.Sprintf("RemoveLink(%d)", link), s.RemoveLink(ctx, link)
+		ref := fmt.Sprintf("acme/repo#%d", r.IntN(3)+1)
+		_, err := s.RemoveLink(ctx, issue, ref)
+		return fmt.Sprintf("RemoveLink(%d, %s)", issue, ref), err
 	case 14:
 		_, err := s.CreateProject(ctx, NewProject{Name: fmt.Sprintf("p%d", r.IntN(4))})
 		return "CreateProject", err

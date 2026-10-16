@@ -140,6 +140,8 @@ func TestListIssueFilters(t *testing.T) {
 		{name: "error on unknown priority filter", view: view(query.IsAny("priority", []string{"critical"})), wantErr: errs.Invalid},
 		{name: "already tracked by ref", view: view(query.Is("link", "acme/repo#12")), want: []string{"Reply on ABC-123"}},
 		{name: "already tracked by url", view: view(query.Is("link", "https://github.com/Acme/Repo/pull/12/files")), want: []string{"Reply on ABC-123"}},
+		{name: "typed github ref in another case", view: view(query.Is("link", "ACME/Repo#12")), want: []string{"Reply on ABC-123"}},
+		{name: "typed github ref with leading zeros", view: view(query.Is("link", "acme/repo#012")), want: []string{"Reply on ABC-123"}},
 		{name: "done today", view: view(query.Is("status", "done"), query.Where("closed_at", query.OpAfterInc, startOfToday.Format(time.RFC3339))), want: []string{"Ship 50 percent"}},
 		{name: "all done", view: view(query.Is("status", "done")), want: []string{"Ship 50 percent", "Old done"}},
 		{name: "snoozed included", view: query.View{Search: "snooze", Filters: []query.Filter{query.IsAny("snoozed", []bool{true, false})}}, want: []string{"Snoozed"}},

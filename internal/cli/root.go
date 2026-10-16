@@ -105,6 +105,8 @@ func (a *app) newRoot(version string) *cobra.Command {
 		a.labelsCmd(),
 		a.relateCmd(),
 		a.unrelateCmd(),
+		a.linkCmd("link <id> <url>...", "Link an issue to URLs or paths", (*store.Store).AddLink),
+		a.linkCmd("unlink <id> <url-or-ref>...", "Remove links from an issue by URL, path or ref", (*store.Store).RemoveLink),
 		a.deleteCmd("rm", "Delete issues with their sub-issues", (*store.Store).DeleteIssue),
 		a.deleteCmd("restore", "Restore deleted issues", (*store.Store).RestoreIssue),
 		a.purgeCmd(),

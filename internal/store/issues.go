@@ -94,6 +94,7 @@ type NewIssue struct {
 	ParentID     int64
 	// nil takes the parent's project; a pointer to 0 means no project.
 	ProjectID *int64
+	Links     []string // URLs or paths, added in the same write
 }
 
 // IssuePatch changes only the fields that are set. A pointer to the zero value
@@ -191,7 +192,25 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 		if id, err = res.LastInsertId(); err != nil {
 			return false, err
 		}
-		return true, record(ctx, tx, changeRow{kind: IssueCreated, issueID: id, fields: diffFields(issueRow{}.fields(), row.fields())})
+		if err := record(ctx, tx, changeRow{kind: IssueCreated, issueID: id, fields: diffFields(issueRow{}.fields(), row.fields())}); err != nil {
+			return false, err
+		}
+		seen := map[string]bool{}
+		for _, input := range in.Links {
+			parsed, err := parseLink(input)
+			if err != nil {
+				return false, err
+			}
+			// Caught here so the message does not name an issue that was never stored.
+			if seen[parsed.Ref] {
+				return false, &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "url", Msg: fmt.Sprintf("Two links name %s.", parsed.Ref)}
+			}
+			seen[parsed.Ref] = true
+			if _, err := insertLink(ctx, tx, id, parsed, now); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
 	}, newID("issue", &id))
 	if err != nil {
 		return Issue{}, err

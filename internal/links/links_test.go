@@ -32,6 +32,16 @@ func TestParse(t *testing.T) {
 		{name: "path is cleaned", input: "/home/test/notes/../plan.md", wantKind: File, wantRef: "/home/test/plan.md"},
 		{name: "other url drops fragment", input: "https://example.com/doc?x=1#section", wantKind: URL, wantRef: "https://example.com/doc?x=1"},
 		{name: "surrounding space ignored", input: "  https://example.com/a  ", wantKind: URL, wantRef: "https://example.com/a"},
+		{name: "leading zeros dropped", input: "https://github.com/acme/repo/pull/012", wantKind: GitHubPR, wantRef: "acme/repo#12"},
+		{name: "github url without a repo", input: "https://github.com/acme//pull/1", wantKind: URL, wantRef: "https://github.com/acme//pull/1"},
+		{name: "github number zero", input: "https://github.com/acme/repo/pull/00", wantKind: URL, wantRef: "https://github.com/acme/repo/pull/00"},
+		{name: "slack url without a channel", input: "https://acme.slack.com/archives//p1700000000123456", wantKind: URL, wantRef: "https://acme.slack.com/archives//p1700000000123456"},
+		{name: "thread timestamp that is not one", input: "https://acme.slack.com/archives/C0123/p1700000000123456?thread_ts=soon", wantKind: SlackThread, wantRef: "C0123/1700000000.123456"},
+		{name: "error on line break", input: "/home/test/a\nb.md", wantErr: ErrNotALink},
+		{name: "error on other control character", input: "https://example.com/a\x00b", wantErr: ErrNotALink},
+		{name: "error on escaped line break", input: "file:///home/test/a%0Ab.md", wantErr: ErrNotALink},
+		{name: "error on path ending in a space", input: "/ /", wantErr: ErrNotALink},
+		{name: "error on url ref ending in a space", input: "http://00? #", wantErr: ErrNotALink},
 		{name: "error on plain text", input: "see the thing", wantErr: ErrNotALink},
 		{name: "error on empty input", input: "   ", wantErr: ErrNotALink},
 		{name: "error on relative path", input: "notes/plan.md", wantErr: ErrNotALink},
@@ -53,6 +63,36 @@ func TestParse(t *testing.T) {
 			}
 			if got.URL != strings.TrimSpace(tt.input) {
 				t.Errorf("Parse() URL = %q, want the input", got.URL)
+			}
+		})
+	}
+}
+
+func TestRef(t *testing.T) {
+	t.Setenv("HOME", "/home/test")
+
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "pull request url", input: "https://github.com/Acme/Repo/pull/12/files", want: "acme/repo#12"},
+		{name: "linear url", input: "https://linear.app/acme/issue/abc-123/slug", want: "ABC-123"},
+		{name: "home path", input: "~/notes/plan.md", want: "/home/test/notes/plan.md"},
+		{name: "typed github ref", input: "acme/repo#12", want: "acme/repo#12"},
+		{name: "typed github ref in another case", input: "ACME/Repo#12", want: "acme/repo#12"},
+		{name: "typed github ref with leading zeros", input: "acme/repo#012", want: "acme/repo#12"},
+		{name: "typed github ref of zero stays as given", input: "acme/repo#0", want: "acme/repo#0"},
+		{name: "typed linear key", input: "ABC-123", want: "ABC-123"},
+		{name: "typed linear key in lower case", input: " abc-123 ", want: "ABC-123"},
+		{name: "slack ref", input: "C0123/1700000000.123456", want: "C0123/1700000000.123456"},
+		{name: "plain string", input: "  see the thing ", want: "see the thing"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Ref(tt.input); got != tt.want {
+				t.Errorf("Ref(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}

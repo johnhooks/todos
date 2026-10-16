@@ -354,11 +354,11 @@ func TestAttachmentChanges(t *testing.T) {
 		{
 			name: "link removed",
 			run: func(s *Store, is Issue) error {
-				l, err := s.AddLink(ctx, is.ID, prURL)
-				if err != nil {
+				if _, err := s.AddLink(ctx, is.ID, prURL); err != nil {
 					return err
 				}
-				return s.RemoveLink(ctx, l.ID)
+				_, err := s.RemoveLink(ctx, is.ID, "acme/repo#12")
+				return err
 			},
 			want: Change{Kind: LinkRemoved, Fields: map[string]FieldDiff{"ref": {"acme/repo#12", nil}, "url": {prURL, nil}}},
 		},

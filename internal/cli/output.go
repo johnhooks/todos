@@ -114,14 +114,22 @@ func toDetail(d store.IssueDetail) issueDetailOut {
 	for _, r := range d.Relations {
 		o.Relations = append(o.Relations, relationOut{Kind: string(r.Kind), IssueID: r.IssueID, Title: r.Title, Status: string(r.Status)})
 	}
-	for _, l := range d.Links {
-		o.Links = append(o.Links, linkOut{ID: l.ID, Kind: string(l.Kind), Ref: l.Ref, URL: l.URL,
-			Title: l.Title, State: l.State, CheckedAt: timePtr(l.CheckedAt)})
+	if len(d.Links) > 0 {
+		o.Links = toLinks(d.Links)
 	}
 	for _, c := range d.Comments {
 		o.Comments = append(o.Comments, toComment(c))
 	}
 	return o
+}
+
+func toLinks(ls []store.Link) []linkOut {
+	out := make([]linkOut, len(ls))
+	for i, l := range ls {
+		out[i] = linkOut{ID: l.ID, Kind: string(l.Kind), Ref: l.Ref, URL: l.URL,
+			Title: l.Title, State: l.State, CheckedAt: timePtr(l.CheckedAt)}
+	}
+	return out
 }
 
 func toComment(c store.Comment) commentOut {
@@ -293,11 +301,7 @@ func (a *app) printDetail(d store.IssueDetail) error {
 	}
 	if len(d.Links) > 0 {
 		fmt.Fprintln(w, "\nLinks:")
-		tw := tabwriter.NewWriter(&indentWriter{w: w}, 0, 0, 2, ' ', 0)
-		for _, l := range d.Links {
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", l.ID, l.Kind, l.Ref, l.State, l.URL)
-		}
-		tw.Flush()
+		linkRows(&indentWriter{w: w}, d.Links)
 	}
 	if len(d.Comments) > 0 {
 		fmt.Fprintln(w, "\nComments:")
@@ -305,6 +309,27 @@ func (a *app) printDetail(d store.IssueDetail) error {
 			fmt.Fprintf(w, "  %s (comment %d)\n%s\n", localTime(c.CreatedAt), c.ID, indent(indent(c.Body)))
 		}
 	}
+	return nil
+}
+
+func linkRows(w io.Writer, ls []store.Link) {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, l := range ls {
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", l.ID, l.Kind, l.Ref, l.State, l.URL)
+	}
+	tw.Flush()
+}
+
+// printLinks prints an issue's links as link and unlink leave them.
+func (a *app) printLinks(ls []store.Link) error {
+	if a.json {
+		return a.printJSON(toLinks(ls))
+	}
+	if len(ls) == 0 {
+		fmt.Fprintln(a.stdout, "No links.")
+		return nil
+	}
+	linkRows(a.stdout, ls)
 	return nil
 }
 

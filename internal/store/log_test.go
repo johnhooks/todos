@@ -364,7 +364,8 @@ func TestNoContentInLog(t *testing.T) {
 	_, err = s.ListIssues(ctx, query.View{Filters: []query.Filter{query.Is("priority", "priority-zebra")}})
 	reject(err)
 
-	must(s.RemoveLink(ctx, l.ID))
+	_, err = s.RemoveLink(ctx, is.ID, l.Ref)
+	must(err)
 	must(s.DeleteComment(ctx, c.ID))
 	must(s.RestoreComment(ctx, c.ID))
 	must(s.DeleteIssue(ctx, is.ID))

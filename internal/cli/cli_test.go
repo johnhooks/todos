@@ -103,7 +103,7 @@ func TestRoot(t *testing.T) {
 		wantStdout []string
 		wantStderr []string
 	}{
-		{name: "help", argv: []string{"--help"}, wantStdout: []string{"add", "list", "show", "edit", "done", "drop", "reopen", "wait", "comment", "label", "unlabel", "labels", "rm", "restore", "purge", "project"}},
+		{name: "help", argv: []string{"--help"}, wantStdout: []string{"add", "list", "show", "edit", "done", "drop", "reopen", "wait", "comment", "label", "unlabel", "labels", "relate", "unrelate", "link", "unlink", "rm", "restore", "purge", "project"}},
 		{name: "no command prints help", argv: nil, wantStdout: []string{"Available Commands"}},
 		{name: "unknown command", argv: []string{"finish", "4"}, wantCode: 2, wantStderr: []string{`"finish"`}},
 		{name: "unknown flag", argv: []string{"list", "--colour"}, wantCode: 2, wantStderr: []string{"--colour"}},

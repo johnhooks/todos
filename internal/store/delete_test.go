@@ -71,7 +71,8 @@ func TestDeletedIssueRefusesWrites(t *testing.T) {
 			return err
 		}},
 		{"remove link", func(s *Store, a Issue) error {
-			return s.RemoveLink(ctx, mustGet(t, s, a.ID).Links[0].ID)
+			_, err := s.RemoveLink(ctx, a.ID, "acme/repo#12")
+			return err
 		}},
 		{"add with deleted parent", func(s *Store, a Issue) error {
 			_, err := s.AddIssue(ctx, NewIssue{Title: "child", ParentID: a.ID})

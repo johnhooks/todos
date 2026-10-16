@@ -97,7 +97,7 @@ func TestLinkLabelIDs(t *testing.T) {
 					}
 				})
 			}
-			if err := s.RemoveLink(ctx, 13); err != nil {
+			if _, err := s.RemoveLink(ctx, 7, "acme/repo#12"); err != nil {
 				t.Fatal(err)
 			}
 			// Labels have no deletion API. Exercise the allocation guarantee directly.
