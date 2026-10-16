@@ -35,7 +35,7 @@ func (a *app) addCmd() *cobra.Command {
 				in.Status = store.StatusWaiting
 			}
 			if cmd.Flags().Changed("project") {
-				id, err := projectID(ctx, s, project, false)
+				id, err := projectID(ctx, s, project)
 				if err != nil {
 					return err
 				}
@@ -114,9 +114,15 @@ func (a *app) listCmd() *cobra.Command {
 				add("top", query.Is("parent_id", nil))
 			}
 			if changed("project") {
-				id, err := projectID(ctx, s, project, false)
+				id, err := projectID(ctx, s, project)
 				if err != nil {
 					return err
+				}
+				// A filter on a missing id would only list nothing.
+				if id > 0 {
+					if _, err := s.GetProject(ctx, id); err != nil {
+						return err
+					}
 				}
 				add("project", query.Is("project_id", id))
 			}
@@ -257,7 +263,7 @@ func (a *app) editCmd() *cobra.Command {
 				p.ParentID = &parent
 			}
 			if changed("project") {
-				pid, err := projectID(ctx, s, project, false)
+				pid, err := projectID(ctx, s, project)
 				if err != nil {
 					return err
 				}

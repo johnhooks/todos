@@ -33,7 +33,8 @@ func (s *Store) issueView() query.Definition {
 				Where: labelsWhere},
 			"person": {Kind: query.Text, Ops: []query.Operator{query.OpIs},
 				Where: func(_ query.Operator, vals []any) (string, []any) {
-					return "(i.waiting_on = ? COLLATE NOCASE OR i.owed_to = ? COLLATE NOCASE)", []any{vals[0], vals[0]}
+					key := fold(vals[0].(string))
+					return "(fold(i.waiting_on) = ? OR fold(i.owed_to) = ?)", []any{key, key}
 				}},
 			"link": {Kind: query.Text, Ops: []query.Operator{query.OpIs},
 				Where: func(_ query.Operator, vals []any) (string, []any) {
@@ -68,14 +69,14 @@ func (s *Store) issueView() query.Definition {
 			"created_at": {Expr: "i.created_at"},
 			"updated_at": {Expr: "i.updated_at"},
 			"closed_at":  {Expr: "i.closed_at", Empty: "i.closed_at IS NULL"},
-			"title":      {Expr: "i.title COLLATE NOCASE"},
+			"title":      {Expr: "fold(i.title)"},
 			"id":         {Expr: "i.id"},
 		},
 		DefaultSort: query.Sort{Field: "priority", Direction: query.Asc},
 		ID:          "i.id",
 		Search: func(text string) (string, []any) {
-			like := "%" + escapeLike(text) + "%"
-			return `(i.title LIKE ? ESCAPE '\' OR i.notes LIKE ? ESCAPE '\')`, []any{like, like}
+			like := "%" + escapeLike(fold(text)) + "%"
+			return `(fold(i.title) LIKE ? ESCAPE '\' OR fold(i.notes) LIKE ? ESCAPE '\')`, []any{like, like}
 		},
 		Defaults: func(v query.View) []query.Filter {
 			if listsDeleted(v) {
@@ -104,8 +105,8 @@ func (s *Store) projectView() query.Definition {
 			"deleted":    deletedField("p"),
 		},
 		Sorts: map[string]query.SortKey{
-			"target_on":  {Expr: "p.target_on", Empty: "p.target_on IS NULL", Then: []string{"p.name COLLATE NOCASE"}},
-			"name":       {Expr: "p.name COLLATE NOCASE"},
+			"target_on":  {Expr: "p.target_on", Empty: "p.target_on IS NULL", Then: []string{"p.name_key"}},
+			"name":       {Expr: "p.name_key"},
 			"created_at": {Expr: "p.created_at"},
 			"updated_at": {Expr: "p.updated_at"},
 			"closed_at":  {Expr: "p.closed_at", Empty: "p.closed_at IS NULL"},
@@ -114,8 +115,8 @@ func (s *Store) projectView() query.Definition {
 		DefaultSort: query.Sort{Field: "target_on", Direction: query.Asc},
 		ID:          "p.id",
 		Search: func(text string) (string, []any) {
-			like := "%" + escapeLike(text) + "%"
-			return `(p.name LIKE ? ESCAPE '\' OR p.description LIKE ? ESCAPE '\')`, []any{like, like}
+			like := "%" + escapeLike(fold(text)) + "%"
+			return `(p.name_key LIKE ? ESCAPE '\' OR fold(p.description) LIKE ? ESCAPE '\')`, []any{like, like}
 		},
 		Defaults: func(v query.View) []query.Filter {
 			if listsDeleted(v) {
@@ -162,7 +163,12 @@ func words[T ~string](xs []T) []string {
 }
 
 func labelsWhere(op query.Operator, vals []any) (string, []any) {
-	const has = "EXISTS (SELECT 1 FROM issue_labels il JOIN labels l ON l.id = il.label_id WHERE il.issue_id = i.id AND l.name "
+	const has = "EXISTS (SELECT 1 FROM issue_labels il JOIN labels l ON l.id = il.label_id WHERE il.issue_id = i.id AND l.name_key "
+	keys := make([]any, len(vals))
+	for i, v := range vals {
+		keys[i] = fold(v.(string))
+	}
+	vals = keys
 	switch op {
 	case query.OpIsAll:
 		clauses := make([]string, len(vals))

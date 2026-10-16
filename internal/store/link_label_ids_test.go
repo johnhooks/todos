@@ -45,7 +45,11 @@ func TestLinkLabelIDs(t *testing.T) {
 			}
 			exec(`INSERT INTO issues (id, title, created_at, updated_at)
 				VALUES (7, 'Review sample', '2026-10-15T09:00:00Z', '2026-10-15T09:00:00Z')`)
-			exec(`INSERT INTO labels (id, name) VALUES (11, 'Review')`)
+			if upgrade {
+				exec(`INSERT INTO labels (id, name) VALUES (11, 'Review')`)
+			} else {
+				exec(`INSERT INTO labels (id, name, name_key) VALUES (11, 'Review', fold('Review'))`)
+			}
 			exec(`INSERT INTO issue_labels (issue_id, label_id) VALUES (7, 11)`)
 			exec(`INSERT INTO links (id, issue_id, kind, ref, url, title, state, detail, checked_at, created_at)
 				VALUES (13, 7, 'github_pr', 'acme/repo#12', 'https://github.com/acme/repo/pull/12',
@@ -57,7 +61,7 @@ func TestLinkLabelIDs(t *testing.T) {
 			before := map[string]string{}
 			// Later migrations add columns to changes; compare the ones it had.
 			const changes = `(SELECT id, changeset_id, kind, issue_id, project_id, comment_id, fields FROM changes)`
-			for _, table := range []string{"issues", "projects", "labels", "issue_labels", "links", "comments", changes, "changesets"} {
+			for _, table := range []string{"issues", oldProjects, oldLabels, "issue_labels", "links", "comments", changes, "changesets"} {
 				before[table] = dump(t, s.db, table)
 			}
 			// Reopen twice: upgrading preserves data and a second open is a no-op.
@@ -85,7 +89,7 @@ func TestLinkLabelIDs(t *testing.T) {
 				t.Fatal("links_ref index lost")
 			}
 			for _, tt := range []struct{ name, sql string }{
-				{"label uniqueness", `INSERT INTO labels (name) VALUES ('review')`},
+				{"label uniqueness", `INSERT INTO labels (name, name_key) VALUES ('review', fold('review'))`},
 				{"link uniqueness", `INSERT INTO links (issue_id, kind, ref, url, created_at) SELECT issue_id, kind, ref, url, created_at FROM links`},
 				{"link kind", `UPDATE links SET kind = 'unknown' WHERE id = 13`},
 				{"link foreign key", `UPDATE links SET issue_id = 999 WHERE id = 13`},

@@ -18,7 +18,7 @@ Opening the store SHALL bring an older database up to the current schema without
 ### Requirement: Reading issues
 The store SHALL return a single issue by id with its parent, its project, its direct sub-issues, its labels, its links and its comments, or a not-found error.
 
-Listing SHALL take a view (see `list-query`) and return a page of issues. `search` SHALL match its text against title and notes, ignoring case. Ignoring case SHALL apply to letters of any script, here, in the `person` filter and in the `title` sort. The fields SHALL be:
+Listing SHALL take a view (see `list-query`) and return a page of issues. `search` SHALL match its text against title and notes, ignoring case. Ignoring case SHALL apply to letters of any script, here, in the `person` and `labels` filters and in the `title` sort. The fields SHALL be:
 
 | Field | Operators | Value |
 |---|---|---|
@@ -26,7 +26,7 @@ Listing SHALL take a view (see `list-query`) and return a page of issues. `searc
 | `priority` | `is`, `isNot`, `isAny`, `isNone` | `urgent`, `high`, `medium`, `low`, `none` |
 | `project_id` | `is`, `isNot`, `isAny`, `isNone` | a project id; null with `is` or `isNot` |
 | `parent_id` | `is`, `isNot`, `isAny`, `isNone` | an issue id, matching its direct sub-issues; null with `is` or `isNot` |
-| `labels` | `isAny`, `isAll`, `isNone` | label names, matched as stored |
+| `labels` | `isAny`, `isAll`, `isNone` | label names, matched ignoring case |
 | `person` | `is` | a name, matched ignoring case against who it waits on or who it is owed to |
 | `link` | `is` | a ref, or anything a ref is parsed from, matching issues with a link to it |
 | `due_on` | `is`, `isNot` with null; `before`, `after`, `beforeInc`, `afterInc`, `on` | a date |
@@ -81,6 +81,10 @@ Every returned issue SHALL carry its parent id, its project, its labels, and the
 #### Scenario: Labels
 - **WHEN** issue 4 has labels `review` and `billing`, issue 7 has `review`, and issues are listed with `labels` `isAll` `review` and `billing`
 - **THEN** issue 4 is returned and issue 7 is not; with `isAny` both are returned
+
+#### Scenario: Labels in another case
+- **WHEN** issue 4 has the label `Über` and issues are listed with `labels` `isAny` `über`
+- **THEN** issue 4 is returned
 
 #### Scenario: Snoozed included
 - **WHEN** issues are listed with `snoozed` `isAny` true and false

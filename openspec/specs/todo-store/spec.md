@@ -18,7 +18,7 @@ The store SHALL keep its data in one SQLite file. The file SHALL be `~/.local/sh
 - **THEN** it uses `/tmp/x/test.db` and does not touch the default location
 
 ### Requirement: Schema upgrades
-Opening the store SHALL bring an older database up to the current schema without losing data. Opening a database written by a newer version SHALL fail with an error that says so and SHALL leave the file unchanged.
+Opening the store SHALL bring an older database up to the current schema without losing data. Opening a database written by a newer version SHALL fail with an error that says so and SHALL leave the file unchanged. An upgrade that cannot be applied to the data, such as two project or label names that become duplicates under the current rules, SHALL fail and leave the file unchanged.
 
 #### Scenario: Older database
 - **WHEN** a database created by an earlier version is opened
@@ -27,6 +27,10 @@ Opening the store SHALL bring an older database up to the current schema without
 #### Scenario: Newer database
 - **WHEN** a database whose schema version is higher than the store knows is opened
 - **THEN** opening fails with an error naming both versions, and the file is not modified
+
+#### Scenario: Names that clash under the new rules
+- **WHEN** a database holding projects `Équipe` and `équipe` is upgraded to a version that folds case in any script
+- **THEN** opening fails and the file is not modified
 
 ### Requirement: Adding an issue
 An issue SHALL have a title that is a single non-empty line. Leading and trailing whitespace SHALL be trimmed. Every other field SHALL be optional. A new issue's status SHALL be `open` and its priority none unless given. Adding SHALL return the issue with its id and its created and updated timestamps.
@@ -192,7 +196,7 @@ A comment SHALL be non-empty markdown text added to an existing issue, stored wi
 ### Requirement: Reading issues
 The store SHALL return a single issue by id with its parent, its project, its direct sub-issues, its labels, its links and its comments, or a not-found error.
 
-Listing SHALL take a view (see `list-query`) and return a page of issues. `search` SHALL match its text case-insensitively against title and notes. The fields SHALL be:
+Listing SHALL take a view (see `list-query`) and return a page of issues. `search` SHALL match its text against title and notes, ignoring case. Ignoring case SHALL apply to letters of any script, here, in the `person` and `labels` filters and in the `title` sort. The fields SHALL be:
 
 | Field | Operators | Value |
 |---|---|---|
@@ -200,7 +204,7 @@ Listing SHALL take a view (see `list-query`) and return a page of issues. `searc
 | `priority` | `is`, `isNot`, `isAny`, `isNone` | `urgent`, `high`, `medium`, `low`, `none` |
 | `project_id` | `is`, `isNot`, `isAny`, `isNone` | a project id; null with `is` or `isNot` |
 | `parent_id` | `is`, `isNot`, `isAny`, `isNone` | an issue id, matching its direct sub-issues; null with `is` or `isNot` |
-| `labels` | `isAny`, `isAll`, `isNone` | label names, matched as stored |
+| `labels` | `isAny`, `isAll`, `isNone` | label names, matched ignoring case |
 | `person` | `is` | a name, matched ignoring case against who it waits on or who it is owed to |
 | `link` | `is` | a ref, or anything a ref is parsed from, matching issues with a link to it |
 | `due_on` | `is`, `isNot` with null; `before`, `after`, `beforeInc`, `afterInc`, `on` | a date |
@@ -208,7 +212,7 @@ Listing SHALL take a view (see `list-query`) and return a page of issues. `searc
 | `snoozed` | `is`, `isAny` | `true` for issues snoozed past today, `false` for the rest |
 | `deleted` | `is` | `true` for deleted issues only, `false` for live issues only |
 
-The defaults SHALL be `status` `isAny` `open` and `waiting`, `snoozed` `is` false and `deleted` `is` false, except that a view with `deleted` `is` true SHALL get no status or snoozed default. Issues SHALL be sortable by `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` and `id`. The default sort SHALL be `priority` `asc`: `urgent` first and no priority last, then by due date with undated issues after dated ones, then oldest first.
+The defaults SHALL be `status` `isAny` `open` and `waiting`, `snoozed` `is` false and `deleted` `is` false, except that a view with `deleted` `is` true SHALL get no status or snoozed default. Issues SHALL be sortable by `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` (ignoring case) and `id`. The default sort SHALL be `priority` `asc`: `urgent` first and no priority last, then by due date with undated issues after dated ones, then oldest first.
 
 Every returned issue SHALL carry its parent id, its project, its labels, and the number of its direct sub-issues, in total and closed.
 
@@ -227,6 +231,10 @@ Every returned issue SHALL carry its parent id, its project, its labels, and the
 #### Scenario: Person filter
 - **WHEN** issues are listed with `person` `is` `qa`
 - **THEN** issues waiting on `QA` and issues owed to `QA` are returned
+
+#### Scenario: Accented text
+- **WHEN** issue 4 is titled `Café meeting` and owed to `Zoë`, and issues are listed with the search `CAFÉ`, or with `person` `is` `ZOË`
+- **THEN** issue 4 is returned
 
 #### Scenario: Already tracked
 - **WHEN** open issue 4 links to the pull request `acme/repo#12` and issues are listed with `link` `is` `acme/repo#12`
@@ -251,6 +259,10 @@ Every returned issue SHALL carry its parent id, its project, its labels, and the
 #### Scenario: Labels
 - **WHEN** issue 4 has labels `review` and `billing`, issue 7 has `review`, and issues are listed with `labels` `isAll` `review` and `billing`
 - **THEN** issue 4 is returned and issue 7 is not; with `isAny` both are returned
+
+#### Scenario: Labels in another case
+- **WHEN** issue 4 has the label `Über` and issues are listed with `labels` `isAny` `über`
+- **THEN** issue 4 is returned
 
 #### Scenario: Snoozed included
 - **WHEN** issues are listed with `snoozed` `isAny` true and false

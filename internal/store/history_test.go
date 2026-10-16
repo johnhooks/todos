@@ -66,6 +66,13 @@ func sameFields(got map[string]FieldDiff, want map[string]FieldDiff) bool {
 }
 
 // dump renders every row of table in id order, for comparing before and after.
+// oldProjects and oldLabels are the columns those tables had before name
+// keys, for comparing them across an upgrade that adds name_key.
+const (
+	oldProjects = `(SELECT id, name, description, status, target_on, created_at, updated_at, closed_at, deleted_at FROM projects)`
+	oldLabels   = `(SELECT id, name FROM labels)`
+)
+
 func dump(t *testing.T, db *sql.DB, table string) string {
 	t.Helper()
 	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY 1, 2`)
@@ -123,7 +130,7 @@ func TestHistoryUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tables := []string{"projects", "issues", "labels", "issue_labels", "links", "comments"}
+	tables := []string{oldProjects, "issues", oldLabels, "issue_labels", "links", "comments"}
 	before := map[string]string{}
 	for _, table := range tables {
 		before[table] = dump(t, s.db, table)
@@ -222,7 +229,7 @@ func TestProvenance(t *testing.T) {
 
 func TestFieldListsMatchColumns(t *testing.T) {
 	s, _ := newTestStore(t)
-	skip := []string{"id", "created_at", "updated_at", "deleted_at", "deleted_with"}
+	skip := []string{"id", "created_at", "updated_at", "deleted_at", "deleted_with", "name_key"}
 
 	tests := []struct {
 		table  string

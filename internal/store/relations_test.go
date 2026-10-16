@@ -64,7 +64,7 @@ func TestRelationsUpgrade(t *testing.T) {
 	}
 	// changes gains a column, so it is compared on the columns it had.
 	const oldChanges = `(SELECT id, changeset_id, kind, issue_id, project_id, comment_id, fields FROM changes)`
-	tables := []string{"issues", "projects", "labels", "issue_labels", "links", "comments", "changesets", oldChanges}
+	tables := []string{"issues", oldProjects, oldLabels, "issue_labels", "links", "comments", "changesets", oldChanges}
 	before := map[string]string{}
 	for _, table := range tables {
 		before[table] = dump(t, s.db, table)
@@ -76,8 +76,8 @@ func TestRelationsUpgrade(t *testing.T) {
 		t.Fatalf("upgrade Open() error = %v", err)
 	}
 	defer s.Close()
-	if v := userVersion(t, s); v != 5 {
-		t.Errorf("user_version = %d, want 5", v)
+	if v := userVersion(t, s); v != latestVersion(t) {
+		t.Errorf("user_version = %d, want %d", v, latestVersion(t))
 	}
 	for _, table := range tables {
 		if after := dump(t, s.db, table); after != before[table] {

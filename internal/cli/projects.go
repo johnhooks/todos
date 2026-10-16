@@ -63,8 +63,8 @@ func (a *app) projectCmd() *cobra.Command {
 	}
 	cmd.AddCommand(
 		a.projectAddCmd(), a.projectListCmd(), a.projectShowCmd(), a.projectEditCmd(),
-		a.projectDeleteCmd("rm", "Delete a project; its issues keep it until a purge", false, (*store.Store).DeleteProject),
-		a.projectDeleteCmd("restore", "Restore a deleted project", true, (*store.Store).RestoreProject),
+		a.projectDeleteCmd("rm", "Delete a project; its issues keep it until a purge", (*store.Store).DeleteProject),
+		a.projectDeleteCmd("restore", "Restore a deleted project", (*store.Store).RestoreProject),
 		a.projectPurgeCmd(),
 	)
 	return cmd
@@ -160,7 +160,7 @@ func (a *app) projectShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id, err := projectID(ctx, s, argv[0], false)
+			id, err := projectID(ctx, s, argv[0])
 			if err != nil {
 				return err
 			}
@@ -197,7 +197,7 @@ func (a *app) projectEditCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id, err := projectID(ctx, s, argv[0], false)
+			id, err := projectID(ctx, s, argv[0])
 			if err != nil {
 				return err
 			}
@@ -237,9 +237,8 @@ func (a *app) projectEditCmd() *cobra.Command {
 	return cmd
 }
 
-// projectDeleteCmd builds project rm and restore. Restore looks names up among
-// deleted projects, since a live one cannot be restored.
-func (a *app) projectDeleteCmd(name, short string, deleted bool, change func(s *store.Store, ctx context.Context, id int64) error) *cobra.Command {
+// projectDeleteCmd builds project rm and restore.
+func (a *app) projectDeleteCmd(name, short string, change func(s *store.Store, ctx context.Context, id int64) error) *cobra.Command {
 	return &cobra.Command{
 		Use:   name + " <project>",
 		Short: short,
@@ -250,7 +249,7 @@ func (a *app) projectDeleteCmd(name, short string, deleted bool, change func(s *
 			if err != nil {
 				return err
 			}
-			id, err := projectID(ctx, s, argv[0], deleted)
+			id, err := projectID(ctx, s, argv[0])
 			if err != nil {
 				return err
 			}
@@ -281,7 +280,7 @@ func (a *app) projectPurgeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id, err := projectID(ctx, s, argv[0], true)
+			id, err := projectID(ctx, s, argv[0])
 			if err != nil {
 				return err
 			}

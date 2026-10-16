@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"todos/internal/errs"
-	"todos/internal/query"
 	"todos/internal/store"
 )
 
@@ -53,10 +52,11 @@ func (a *app) parseDate(flag, v string) (string, error) {
 	return v, nil
 }
 
-// projectID resolves a project given by id or by name ignoring case. An empty
-// ref is 0, no project. A name is looked up among live projects, or among
-// deleted ones when deleted is set; an id is passed on for the store to check.
-func projectID(ctx context.Context, s *store.Store, ref string, deleted bool) (int64, error) {
+// projectID resolves a project given by id or by name ignoring case. An
+// empty ref is 0, no project. A name is found among live and deleted
+// projects, so the command then answers for that project as it would for
+// its id; an id is passed on for the store to check.
+func projectID(ctx context.Context, s *store.Store, ref string) (int64, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return 0, nil
@@ -64,35 +64,11 @@ func projectID(ctx context.Context, s *store.Store, ref string, deleted bool) (i
 	if id, err := strconv.ParseInt(ref, 10, 64); err == nil && id > 0 {
 		return id, nil
 	}
-	which := query.IsAny("status", store.ProjectStatuses())
-	if deleted {
-		which = query.Is("deleted", true)
-	}
-	projects, err := s.ListProjects(ctx, query.View{Filters: []query.Filter{which}})
+	p, err := s.ProjectByName(ctx, ref)
 	if err != nil {
 		return 0, err
 	}
-	// Names that differ only in non-ASCII case can coexist, so the exact name
-	// wins and a fold that matches several is refused rather than guessed,
-	// since rm and purge act on whichever project this returns.
-	var matches []string
-	var id int64
-	for _, p := range projects.Items {
-		if p.Name == ref {
-			return p.ID, nil
-		}
-		if strings.EqualFold(p.Name, ref) {
-			matches = append(matches, strconv.FormatInt(p.ID, 10))
-			id = p.ID
-		}
-	}
-	switch len(matches) {
-	case 0:
-		return 0, errs.New(errs.CodeNotFound, fmt.Sprintf("Project %q does not exist.", ref))
-	case 1:
-		return id, nil
-	}
-	return 0, errs.New(errs.CodeInvalid, fmt.Sprintf("Project name %q matches more than one project (%s); give the id.", ref, strings.Join(matches, ", ")))
+	return p.ID, nil
 }
 
 // text returns v, or standard input when v is "-", for long notes and comments.

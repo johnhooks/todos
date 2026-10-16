@@ -9,8 +9,8 @@
 - Uniqueness enforced by the database, not only by a check before insert.
 
 **Non-Goals:**
+- Ordering accented letters beside their base letter. The sorts compare folded text by code point, so `éclair` sorts after `Zulu`; a collation from `golang.org/x/text/collate` would be needed.
 - Unicode normalisation (NFC vs NFD) and full case folding (`ß` vs `SS`, Turkish dotless i). Simple folding covers accented Latin, Greek and Cyrillic letters, which is what a personal list meets.
-- Changing the label filter, which matches names as stored.
 
 ## Decisions
 
@@ -25,7 +25,7 @@ These are full scans either way, which is fine at personal scale. Uniqueness ins
 
 **Migration 0006 fills the keys with `fold`.** The function is registered before `Open`, so the SQL file can rebuild `projects` and `labels` with `name_key` and fill it with `fold(name)`. If two names fold alike, the insert into the new table fails on the unique constraint; the migration runs in one transaction, so the upgrade fails, the database is unchanged, and the log carries the constraint and table. The person sees the generic internal error. A friendlier message would need a Go pre-check tied to one migration; existing databases are personal and small, so the log is enough, and the fix is to rename one of the pair with the previous build.
 
-**Clash checks use the key.** `applyProjectRules` checks `name_key = fold(?)` instead of `name = ?`, keeping its two messages (deleted holder, live holder). `AddLabel` inserts with `ON CONFLICT(name_key) DO NOTHING` and finds the label by key; `RemoveLabel` finds it by key. The first spelling stays the display name.
+**Clash checks use the key.** `applyProjectRules` checks `name_key = fold(?)` instead of `name = ?`, keeping its two messages (deleted holder, live holder). `AddLabel` inserts with `ON CONFLICT(name_key) DO NOTHING` and finds the label by key; `RemoveLabel` finds it by key. The first spelling stays the display name. The `labels` filter compares `l.name_key` with the folded values, so a filter for `über` finds issues labelled `Über`, as adding `über` gives them that label.
 
 **Names of digits are rejected on create and on rename only.** `applyProjectRules` rejects a name of only ASCII digits when the name is new or changed, with `Project name cannot be only digits; it would be read as an id.` Checking only when the name changes lets an existing project named `2026`, if one exists, still have its status or dates edited; it stays reachable by id and can be renamed. The migration leaves such names alone rather than rename data without asking.
 

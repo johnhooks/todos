@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"todos/internal/errs"
@@ -77,9 +78,9 @@ func (s *Store) CreateProject(ctx context.Context, in NewProject) (Project, erro
 		if err := applyProjectRules(ctx, tx, 0, &projectRow{}, &row, true, now); err != nil {
 			return false, err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO projects (name, description, status, target_on, created_at, updated_at, closed_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			row.Name, row.Description, string(row.Status), nullString(row.TargetOn), now, now, nullString(row.ClosedAt))
+		res, err := tx.ExecContext(ctx, `INSERT INTO projects (name, name_key, description, status, target_on, created_at, updated_at, closed_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			row.Name, fold(row.Name), row.Description, string(row.Status), nullString(row.TargetOn), now, now, nullString(row.ClosedAt))
 		if err != nil {
 			return false, fmt.Errorf("could not insert project, %w", err)
 		}
@@ -119,9 +120,9 @@ func (s *Store) UpdateProject(ctx context.Context, id int64, p ProjectPatch) (Pr
 		if row == old {
 			return false, nil
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE projects SET name = ?, description = ?, status = ?, target_on = ?, updated_at = ?, closed_at = ?
+		_, err = tx.ExecContext(ctx, `UPDATE projects SET name = ?, name_key = ?, description = ?, status = ?, target_on = ?, updated_at = ?, closed_at = ?
 			WHERE id = ?`,
-			row.Name, row.Description, string(row.Status), nullString(row.TargetOn), now, nullString(row.ClosedAt), id)
+			row.Name, fold(row.Name), row.Description, string(row.Status), nullString(row.TargetOn), now, nullString(row.ClosedAt), id)
 		if err != nil {
 			return false, fmt.Errorf("could not update project, %w", err)
 		}
@@ -137,6 +138,11 @@ func applyProjectRules(ctx context.Context, tx *sql.Tx, id int64, old, row *proj
 	var err error
 	if row.Name, err = setLine(isNew, old.Name, "name", "Name", row.Name, true); err != nil {
 		return err
+	}
+	// Checked only when the name is set, so a project named before the rule
+	// can still be edited and renamed.
+	if (isNew || row.Name != old.Name) && allDigits(row.Name) {
+		return errs.Field("name", "Project name cannot be only digits; it would be read as an id.")
 	}
 	if row.Description, err = setText(isNew, old.Description, "description", "Description", row.Description); err != nil {
 		return err
@@ -157,7 +163,7 @@ func applyProjectRules(ctx context.Context, tx *sql.Tx, id int64, old, row *proj
 
 	// A deleted project keeps its name until it is purged, so a restore cannot collide.
 	var clashDeleted sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT deleted_at FROM projects WHERE name = ? AND id != ?`, row.Name, id).Scan(&clashDeleted)
+	err = tx.QueryRowContext(ctx, `SELECT deleted_at FROM projects WHERE name_key = ? AND id != ?`, fold(row.Name), id).Scan(&clashDeleted)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
@@ -167,6 +173,25 @@ func applyProjectRules(ctx context.Context, tx *sql.Tx, id int64, old, row *proj
 		return &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "name", Msg: fmt.Sprintf("A deleted project is named %q; restore or purge it.", row.Name)}
 	}
 	return &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "name", Msg: fmt.Sprintf("A project named %q already exists.", row.Name)}
+}
+
+func allDigits(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
+}
+
+// ProjectByName finds a live or deleted project by its name ignoring case.
+// Names are unique across both, so there is at most one.
+func (s *Store) ProjectByName(ctx context.Context, name string) (_ Project, err error) {
+	defer s.logRead(ctx, "project_by_name", time.Now(), &err)
+	var id int64
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM projects WHERE name_key = ?`, fold(strings.TrimSpace(name))).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Project{}, errs.New(errs.CodeNotFound, fmt.Sprintf("Project %q does not exist.", strings.TrimSpace(name)))
+	}
+	if err != nil {
+		return Project{}, errs.Unexpected(fmt.Errorf("could not find project, %w", err))
+	}
+	return s.project(ctx, id)
 }
 
 func loadProjectRow(ctx context.Context, q queryer, id int64) (projectRow, error) {

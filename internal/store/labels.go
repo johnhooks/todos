@@ -27,12 +27,12 @@ func (s *Store) AddLabel(ctx context.Context, issueID int64, name string) error 
 		if _, err := liveIssue(ctx, tx, issueID); err != nil {
 			return false, err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO labels (name) VALUES (?) ON CONFLICT(name) DO NOTHING`, name); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO labels (name, name_key) VALUES (?, ?) ON CONFLICT(name_key) DO NOTHING`, name, fold(name)); err != nil {
 			return false, fmt.Errorf("could not create label, %w", err)
 		}
 		var labelID int64
 		var stored string
-		if err := tx.QueryRowContext(ctx, `SELECT id, name FROM labels WHERE name = ?`, name).Scan(&labelID, &stored); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT id, name FROM labels WHERE name_key = ?`, fold(name)).Scan(&labelID, &stored); err != nil {
 			return false, fmt.Errorf("could not find label, %w", err)
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO issue_labels (issue_id, label_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, issueID, labelID)
@@ -61,7 +61,7 @@ func (s *Store) RemoveLabel(ctx context.Context, issueID int64, name string) err
 		}
 		var labelID int64
 		var stored string
-		err = tx.QueryRowContext(ctx, `SELECT id, name FROM labels WHERE name = ?`, name).Scan(&labelID, &stored)
+		err = tx.QueryRowContext(ctx, `SELECT id, name FROM labels WHERE name_key = ?`, fold(name)).Scan(&labelID, &stored)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, errs.New(errs.CodeNotFound, fmt.Sprintf("Label %q does not exist.", name))
 		}
@@ -87,7 +87,7 @@ func (s *Store) ListLabels(ctx context.Context) (_ []LabelCount, err error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT l.name, COUNT(i.id) FROM labels l
 		LEFT JOIN issue_labels il ON il.label_id = l.id
 		LEFT JOIN issues i ON i.id = il.issue_id AND i.status IN ('open','waiting') AND i.deleted_at IS NULL
-		GROUP BY l.id ORDER BY l.name`)
+		GROUP BY l.id ORDER BY l.name_key`)
 	if err != nil {
 		return nil, errs.Unexpected(fmt.Errorf("could not list labels, %w", err))
 	}

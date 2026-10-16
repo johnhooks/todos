@@ -237,8 +237,7 @@ func TestProjectByIDOrName(t *testing.T) {
 	newDB(t)
 	var billing store.Project
 	withStore(t, func(ctx context.Context, s *store.Store) {
-		// The store folds only ASCII case, so both spellings can exist.
-		for _, name := range []string{"Billing", "Équipe", "équipe"} {
+		for _, name := range []string{"Billing", "Équipe"} {
 			p, err := s.CreateProject(ctx, store.NewProject{Name: name})
 			if err != nil {
 				t.Fatal(err)
@@ -258,9 +257,8 @@ func TestProjectByIDOrName(t *testing.T) {
 	}{
 		{name: "by id", ref: itoa(billing.ID), want: "Billing"},
 		{name: "by name in another case", ref: "billing", want: "Billing"},
-		{name: "exact name wins", ref: "équipe", want: "équipe"},
-		{name: "exact name wins in the other case", ref: "Équipe", want: "Équipe"},
-		{name: "ambiguous name", ref: "ÉQUIPE", wantCode: 1, wantErr: `"code":"invalid","message":"Project name \"ÉQUIPE\" matches more than one project`},
+		{name: "by exact name", ref: "Équipe", want: "Équipe"},
+		{name: "by accented name in another case", ref: "ÉQUIPE", want: "Équipe"},
 		{name: "unknown name", ref: "Nope", wantCode: 1, wantErr: `"code":"not_found","message":"Project \"Nope\" does not exist."`},
 		{name: "unknown id", ref: "99", wantCode: 1, wantErr: "99"},
 	}
