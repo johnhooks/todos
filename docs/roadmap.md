@@ -57,8 +57,18 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `add-list-query` | One view for every list, in the DataViews shape: fixed filter fields and operators, sorting, paging with totals; `list --sort`, `--page`, `--per-page` and `--view`; history read the same way | done |
 | `add-issue-relations` | Blocks, related and duplicate-of between issues; derived blocked state and `list --blocked`; relations in `show`, list output and history; `todos relate` and `unrelate` | done |
 | `add-project-views` | Projects listed through a view: fixed fields, sorting, paging and search; deleted projects as a filter; `project list` takes the same view flags as `list` | done |
-| `add-cli-links` | `todos link` and `unlink`; `todos add --link`; stricter link recognition and one rule for matching a URL or ref | proposed |
+| `add-cli-links` | `todos link` and `unlink`; `todos add --link`; stricter link recognition and one rule for matching a URL or ref | next |
+| `harden-views` | Views the store can't run are rejected as invalid, not internal errors: limits on filters, values and search, paging that can't overflow, exact JSON keys and typed values; large pages load in chunks | proposed |
+| `fix-text-input` | Invalid UTF-8, control characters and invisible-only text rejected on input; text output escapes anything that could drive the terminal | proposed |
+| `fix-names` | Unicode case folding for project and label names, search and person; numeric project names; lookup by name and by id agree | proposed |
+| `polish-cli-errors` | `--json` errors wherever the flag appears; help without side effects; one JSON error for several ids; plain messages; `relate` help; `project show` lists snoozed issues | proposed |
 | `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | planned |
+
+The CLI testing on 2026-10-15 found issues the four changes after `add-cli-links` fix.
+They come before `import-todo-md`, one at a time in the order listed:
+`add-cli-links`, `harden-views`, `fix-text-input`, `fix-names`, `polish-cli-errors`.
+`add-cli-links` and `polish-cli-errors` both change the cli spec's JSON output
+requirement, so the second to be archived merges the first's text.
 
 ### 3. MCP
 
