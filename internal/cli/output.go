@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -175,10 +176,10 @@ func issueDetails(is store.Issue) []string {
 	return d
 }
 
-// issuePageOut is a list page. The view keeps its DataViews keys so it can
-// be passed back to --view.
-type issuePageOut struct {
-	Items      []issueOut `json:"items"`
+// pageOut is a list page. The view keeps its DataViews keys so it can be
+// passed back to --view.
+type pageOut[O any] struct {
+	Items      []O        `json:"items"`
 	Total      int        `json:"total"`
 	Page       int        `json:"page"`
 	PerPage    int        `json:"per_page"`
@@ -186,24 +187,40 @@ type issuePageOut struct {
 	View       query.View `json:"view"`
 }
 
+// lister is one kind of record's list: how the store reads it, its JSON form,
+// its rows with a header, and its plural for messages.
+type lister[T, O any] struct {
+	list func(*store.Store, context.Context, query.View) (query.Page[T], error)
+	out  func([]T) []O
+	rows func(io.Writer, []T, bool)
+	noun string
+}
+
+var (
+	issueLister = lister[store.Issue, issueOut]{list: (*store.Store).ListIssues,
+		out: toIssues, rows: issueRows, noun: "issues"}
+	projectLister = lister[store.Project, projectOut]{list: (*store.Store).ListProjects,
+		out: toProjects, rows: projectRows, noun: "projects"}
+)
+
 // printPage prints a list page, or says nothing matched. When the page holds
 // only part of the matches, a last line says which part.
-func (a *app) printPage(p query.Page[store.Issue]) error {
+func printPage[T, O any](a *app, l lister[T, O], p query.Page[T]) error {
 	if a.json {
-		return a.printJSON(issuePageOut{Items: toIssues(p.Items), Total: p.Total, Page: p.Page,
+		return a.printJSON(pageOut[O]{Items: l.out(p.Items), Total: p.Total, Page: p.Page,
 			PerPage: p.PerPage, TotalPages: p.TotalPages, View: p.View})
 	}
 	switch {
 	case p.Total == 0:
-		fmt.Fprintln(a.stdout, "No issues match.")
+		fmt.Fprintf(a.stdout, "No %s match.\n", l.noun)
 		return nil
 	case len(p.Items) == 0:
-		fmt.Fprintln(a.stdout, "No issues on this page.")
+		fmt.Fprintf(a.stdout, "No %s on this page.\n", l.noun)
 	default:
-		issueRows(a.stdout, p.Items, true)
+		l.rows(a.stdout, p.Items, true)
 	}
 	if len(p.Items) < p.Total {
-		fmt.Fprintf(a.stdout, "Page %d of %d, %d issues.\n", p.Page, p.TotalPages, p.Total)
+		fmt.Fprintf(a.stdout, "Page %d of %d, %d %s.\n", p.Page, p.TotalPages, p.Total, l.noun)
 	}
 	return nil
 }

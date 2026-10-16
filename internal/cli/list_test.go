@@ -53,7 +53,7 @@ func TestListPaging(t *testing.T) {
 	})
 
 	t.Run("JSON page", func(t *testing.T) {
-		got := decode[issuePageOut](t, mustRun(t, "list", "--per-page", "20", "--page", "3", "--json").stdout)
+		got := decode[pageOut[issueOut]](t, mustRun(t, "list", "--per-page", "20", "--page", "3", "--json").stdout)
 		if len(got.Items) != 5 || got.Total != 45 || got.Page != 3 || got.PerPage != 20 || got.TotalPages != 3 {
 			t.Errorf("got %d items, total %d, page %d, per page %d, %d pages", len(got.Items), got.Total, got.Page, got.PerPage, got.TotalPages)
 		}
@@ -127,15 +127,15 @@ func TestListView(t *testing.T) {
 		if r.code != 0 {
 			t.Fatalf("exit %d: %s", r.code, r.stderr)
 		}
-		if got := titles(decode[issuePageOut](t, r.stdout).Items); !slices.Equal(got, []string{"urgent one", "high one"}) {
+		if got := titles(decode[pageOut[issueOut]](t, r.stdout).Items); !slices.Equal(got, []string{"urgent one", "high one"}) {
 			t.Errorf("listed %v, want urgent and high", got)
 		}
 	})
 
 	t.Run("inline, round trip of the applied view", func(t *testing.T) {
-		first := decode[issuePageOut](t, mustRun(t, "list", "--priority", "low", "--json").stdout)
+		first := decode[pageOut[issueOut]](t, mustRun(t, "list", "--priority", "low", "--json").stdout)
 		again := mustRun(t, "list", "--view", strings.TrimSpace(mustJSON(t, first.View)), "--json").stdout
-		if got := titles(decode[issuePageOut](t, again).Items); !slices.Equal(got, []string{"low one"}) {
+		if got := titles(decode[pageOut[issueOut]](t, again).Items); !slices.Equal(got, []string{"low one"}) {
 			t.Errorf("listed %v, want low one", got)
 		}
 	})

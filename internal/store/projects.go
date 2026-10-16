@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"todos/internal/errs"
+	"todos/internal/query"
 )
 
 type ProjectStatus string
@@ -211,11 +212,11 @@ const projectColumns = `p.id, p.name, p.description, p.status, p.target_on, p.cr
 	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('open','waiting')),
 	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('done','dropped'))`
 
-func scanProject(sc interface{ Scan(...any) error }) (Project, error) {
+func scanProject(sc interface{ Scan(...any) error }, extra ...any) (Project, error) {
 	var p Project
 	var status, created, updated string
 	var target, closed, deleted sql.NullString
-	if err := sc.Scan(&p.ID, &p.Name, &p.Description, &status, &target, &created, &updated, &closed, &deleted, &p.OpenIssues, &p.ClosedIssues); err != nil {
+	if err := sc.Scan(append([]any{&p.ID, &p.Name, &p.Description, &status, &target, &created, &updated, &closed, &deleted, &p.OpenIssues, &p.ClosedIssues}, extra...)...); err != nil {
 		return p, err
 	}
 	p.Status = ProjectStatus(status)
@@ -246,44 +247,65 @@ func (s *Store) project(ctx context.Context, id int64) (Project, error) {
 	return p, nil
 }
 
-// ListProjects returns live projects with the given statuses, active and paused by default.
-func (s *Store) ListProjects(ctx context.Context, statuses ...ProjectStatus) (_ []Project, err error) {
+// ListProjects returns the page of projects the view asks for; see
+// projectView for its fields.
+func (s *Store) ListProjects(ctx context.Context, v query.View) (_ query.Page[Project], err error) {
 	defer s.logRead(ctx, "list_projects", time.Now(), &err)
-	if len(statuses) == 0 {
-		statuses = []ProjectStatus{ProjectActive, ProjectPaused}
-	}
-	args := make([]any, len(statuses))
-	for i, st := range statuses {
-		args[i] = string(st)
-	}
-	return s.listProjects(ctx, `WHERE p.deleted_at IS NULL AND p.status IN (`+placeholders(len(args))+`)
-		ORDER BY p.target_on IS NULL, p.target_on, p.name`, args...)
-}
-
-// ListDeletedProjects returns deleted projects, most recently deleted first.
-func (s *Store) ListDeletedProjects(ctx context.Context) (_ []Project, err error) {
-	defer s.logRead(ctx, "list_deleted_projects", time.Now(), &err)
-	return s.listProjects(ctx, `WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC, p.id DESC`)
-}
-
-func (s *Store) listProjects(ctx context.Context, where string, args ...any) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+projectColumns+` FROM projects p `+where, args...)
+	attrs := []slog.Attr{slog.String("op", "list_projects")}
+	c, err := query.Compile(v, s.projectView())
 	if err != nil {
-		return nil, errs.Unexpected(fmt.Errorf("could not list projects, %w", err))
+		return query.Page[Project]{}, err
+	}
+	where := ""
+	if c.Where != "" {
+		where = " WHERE " + c.Where
+	}
+	if c.Skip() {
+		total, err := s.countProjects(ctx, where, c.Args)
+		return query.NewPage([]Project{}, total, c.View), err
+	}
+
+	// The window count is taken before LIMIT, so the total and the page come
+	// from one statement and always agree.
+	q := `SELECT ` + projectColumns + `, COUNT(*) OVER () FROM projects p` + where + " ORDER BY " + c.OrderBy
+	args := c.Args
+	if c.Limit > 0 {
+		q += " LIMIT ? OFFSET ?"
+		args = append(slices.Clone(args), c.Limit, c.Offset)
+	}
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return query.Page[Project]{}, errs.Unexpected(fmt.Errorf("could not list projects, %w", err), attrs...)
 	}
 	defer rows.Close()
-	var out []Project
+
+	out := []Project{}
+	total := 0
 	for rows.Next() {
-		p, err := scanProject(rows)
+		p, err := scanProject(rows, &total)
 		if err != nil {
-			return nil, errs.Unexpected(fmt.Errorf("could not read project, %w", err))
+			return query.Page[Project]{}, errs.Unexpected(fmt.Errorf("could not read project, %w", err), attrs...)
 		}
 		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, errs.Unexpected(fmt.Errorf("could not list projects, %w", err))
+		return query.Page[Project]{}, errs.Unexpected(fmt.Errorf("could not list projects, %w", err), attrs...)
 	}
-	return out, nil
+	// A page past the end has no rows to carry the count.
+	if len(out) == 0 && c.Offset > 0 {
+		if total, err = s.countProjects(ctx, where, c.Args); err != nil {
+			return query.Page[Project]{}, err
+		}
+	}
+	return query.NewPage(out, total, c.View), nil
+}
+
+func (s *Store) countProjects(ctx context.Context, where string, args []any) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects p`+where, args...).Scan(&n); err != nil {
+		return 0, errs.Unexpected(fmt.Errorf("could not count projects, %w", err), slog.String("op", "list_projects"))
+	}
+	return n, nil
 }
 
 // DeleteProject marks a project deleted. Its issues keep it until a purge.

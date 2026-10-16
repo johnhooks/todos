@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"todos/internal/errs"
+	"todos/internal/query"
 	"todos/internal/store"
 )
 
@@ -63,17 +64,15 @@ func projectID(ctx context.Context, s *store.Store, ref string, deleted bool) (i
 	if id, err := strconv.ParseInt(ref, 10, 64); err == nil && id > 0 {
 		return id, nil
 	}
-	var projects []store.Project
-	var err error
+	which := query.IsAny("status", store.ProjectStatuses())
 	if deleted {
-		projects, err = s.ListDeletedProjects(ctx)
-	} else {
-		projects, err = s.ListProjects(ctx, store.ProjectStatuses()...)
+		which = query.Is("deleted", true)
 	}
+	projects, err := s.ListProjects(ctx, query.View{Filters: []query.Filter{which}})
 	if err != nil {
 		return 0, err
 	}
-	for _, p := range projects {
+	for _, p := range projects.Items {
 		if strings.EqualFold(p.Name, ref) {
 			return p.ID, nil
 		}

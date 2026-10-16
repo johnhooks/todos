@@ -211,6 +211,17 @@ func TestReadLogs(t *testing.T) {
 			want: []map[string]any{{"level": "DEBUG", "msg": "read", "op": "list_issues", "outcome": "ok"}},
 		},
 		{
+			name:  "rejected project view",
+			level: slog.LevelDebug,
+			read: func(s *Store, id int64) error {
+				if _, err := s.ListProjects(ctx, query.View{Filters: []query.Filter{query.Is("priority", "high")}}); !errors.Is(err, errs.Invalid) {
+					return errors.New("want invalid")
+				}
+				return nil
+			},
+			want: []map[string]any{{"level": "DEBUG", "op": "list_projects", "outcome": "invalid"}},
+		},
+		{
 			name:  "issue detail logs once",
 			level: slog.LevelDebug,
 			read: func(s *Store, id int64) error {
@@ -340,7 +351,7 @@ func TestNoContentInLog(t *testing.T) {
 	must(err)
 	_, err = s.GetProject(ctx, p.ID)
 	must(err)
-	_, err = s.ListProjects(ctx)
+	_, err = s.ListProjects(ctx, query.View{Search: "project-zebra"})
 	must(err)
 	_, err = s.ListLabels(ctx)
 	must(err)
@@ -363,7 +374,7 @@ func TestNoContentInLog(t *testing.T) {
 	must(s.DeleteComment(ctx, c.ID))
 	must(s.PurgeComment(ctx, c.ID))
 	must(s.DeleteProject(ctx, p.ID))
-	_, err = s.ListDeletedProjects(ctx)
+	_, err = s.ListProjects(ctx, query.View{Filters: []query.Filter{query.Is("deleted", true)}})
 	must(err)
 	must(s.RestoreProject(ctx, p.ID))
 	must(s.DeleteIssue(ctx, is.ID))

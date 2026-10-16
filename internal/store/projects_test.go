@@ -2,11 +2,15 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"todos/internal/errs"
+	"todos/internal/query"
 )
 
 func TestCreateProject(t *testing.T) {
@@ -259,12 +263,12 @@ func TestReadingProjects(t *testing.T) {
 	})
 
 	t.Run("default list is active and paused, by target date then name", func(t *testing.T) {
-		got, err := s.ListProjects(ctx)
+		got, err := s.ListProjects(ctx, query.View{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		var names []string
-		for _, p := range got {
+		for _, p := range got.Items {
 			names = append(names, p.Name)
 		}
 		want := []string{soon.Name, later.Name, undated.Name, paused.Name}
@@ -281,6 +285,108 @@ func TestReadingProjects(t *testing.T) {
 	t.Run("missing project", func(t *testing.T) {
 		if _, err := s.GetProject(ctx, 999); !errors.Is(err, errs.NotFound) {
 			t.Errorf("error = %v, want not found", err)
+		}
+	})
+}
+
+func TestProjectView(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newTestStore(t)
+	newProject := func(in NewProject) Project {
+		t.Helper()
+		p, err := s.CreateProject(ctx, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	beta := newProject(NewProject{Name: "Beta", TargetOn: "2026-11-01"})
+	alpha := newProject(NewProject{Name: "alpha", TargetOn: "2026-11-01"})
+	billing := newProject(NewProject{Name: "Billing migration", Description: "Move every invoice."})
+	paused := newProject(NewProject{Name: "Paused", Status: ProjectPaused, TargetOn: "2026-10-20"})
+	done := newProject(NewProject{Name: "Release", Status: ProjectDone})
+	gone := newProject(NewProject{Name: "Gone", Status: ProjectDropped})
+	if err := s.DeleteProject(ctx, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	allStatuses := query.IsAny("status", ProjectStatuses())
+
+	tests := []struct {
+		name      string
+		view      query.View
+		want      []Project
+		wantTotal int
+		wantErr   error
+	}{
+		{name: "default list", view: query.View{}, want: []Project{paused, alpha, beta, billing}},
+		{name: "every status", view: query.View{Filters: []query.Filter{allStatuses}},
+			want: []Project{paused, alpha, beta, billing, done}},
+		{name: "same target date by name", view: query.View{Filters: []query.Filter{query.Where("target_on", query.OpOn, "2026-11-01")}},
+			want: []Project{alpha, beta}},
+		{name: "undated", view: query.View{Filters: []query.Filter{allStatuses, query.Is("target_on", nil)}},
+			want: []Project{billing, done}},
+		{name: "search description", view: query.View{Search: "INVOICE"}, want: []Project{billing}},
+		{name: "sort by name descending", view: query.View{Sort: &query.Sort{Field: "name", Direction: query.Desc}},
+			want: []Project{paused, billing, beta, alpha}},
+		{name: "paged", view: query.View{Filters: []query.Filter{allStatuses}, Page: 2, PerPage: 2},
+			want: []Project{beta, billing}, wantTotal: 5},
+		{name: "past the end", view: query.View{Filters: []query.Filter{allStatuses}, Page: 4, PerPage: 2},
+			want: []Project{}, wantTotal: 5},
+		{name: "deleted of any status", view: query.View{Filters: []query.Filter{query.Is("deleted", true)}},
+			want: []Project{gone}},
+		{name: "unknown field", view: query.View{Filters: []query.Filter{query.Is("priority", "high")}}, wantErr: errs.Invalid},
+		{name: "unsortable field", view: query.View{Sort: &query.Sort{Field: "priority"}}, wantErr: errs.Invalid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := s.ListProjects(ctx, tt.view)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				return
+			}
+			var gotNames, wantNames []string
+			for _, p := range got.Items {
+				gotNames = append(gotNames, p.Name)
+			}
+			for _, p := range tt.want {
+				wantNames = append(wantNames, p.Name)
+			}
+			if !slices.Equal(gotNames, wantNames) {
+				t.Errorf("names = %v, want %v", gotNames, wantNames)
+			}
+			wantTotal := tt.wantTotal
+			if wantTotal == 0 {
+				wantTotal = len(tt.want)
+			}
+			if got.Total != wantTotal {
+				t.Errorf("total = %d, want %d", got.Total, wantTotal)
+			}
+		})
+	}
+
+	t.Run("unknown field names the filter", func(t *testing.T) {
+		_, err := s.ListProjects(ctx, query.View{Filters: []query.Filter{query.Is("priority", "high")}})
+		if field, msg := errs.FieldOf(err), err.Error(); field != "filters[0]" || !strings.Contains(msg, "priority") {
+			t.Errorf("field %q, message %q; want filters[0] naming priority", field, msg)
+		}
+	})
+
+	t.Run("defaults shown", func(t *testing.T) {
+		got, err := s.ListProjects(ctx, query.View{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := query.View{
+			Filters: []query.Filter{query.IsAny("status", []string{"active", "paused"}), query.Is("deleted", false)},
+			Sort:    &query.Sort{Field: "target_on", Direction: query.Asc},
+			Page:    1,
+		}
+		g, _ := json.Marshal(got.View)
+		w, _ := json.Marshal(want)
+		if string(g) != string(w) {
+			t.Errorf("view = %s, want %s", g, w)
 		}
 	})
 }

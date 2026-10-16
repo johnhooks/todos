@@ -64,13 +64,7 @@ func (s *Store) issueView() query.Definition {
 					}
 					return "NOT " + has, nil
 				}},
-			"deleted": {Kind: query.Bool, Ops: []query.Operator{query.OpIs},
-				Where: func(_ query.Operator, vals []any) (string, []any) {
-					if vals[0].(bool) {
-						return "i.deleted_at IS NOT NULL", nil
-					}
-					return "i.deleted_at IS NULL", nil
-				}},
+			"deleted": deletedField("i"),
 		},
 		Sorts: map[string]query.SortKey{
 			"priority":   {Expr: "i.priority", Empty: "i.priority = 0", Then: []string{"i.due_on IS NULL", "i.due_on", "i.created_at"}},
@@ -88,23 +82,79 @@ func (s *Store) issueView() query.Definition {
 			return `(i.title LIKE ? ESCAPE '\' OR i.notes LIKE ? ESCAPE '\')`, []any{like, like}
 		},
 		Defaults: func(v query.View) []query.Filter {
-			deleted := query.Is("deleted", false)
-			// Deleted issues are listed to be restored or purged, so every
-			// status and snooze is wanted.
-			for _, f := range v.Filters {
-				if f.Field == "deleted" && f.Operator == query.OpIs && f.Value == true {
-					return nil
-				}
+			if listsDeleted(v) {
+				return nil
 			}
 			return []query.Filter{
 				query.IsAny("status", []string{"open", "waiting"}),
 				query.Is("snoozed", false),
-				deleted,
+				query.Is("deleted", false),
 			}
 		},
 		Location:   s.now().Location(),
 		FormatTime: formatTime,
 	}
+}
+
+// projectView is what listing projects allows.
+func (s *Store) projectView() query.Definition {
+	return query.Definition{
+		Fields: map[string]query.Field{
+			"status":     {Kind: query.Enum, Values: words(ProjectStatuses()), Ops: idOps, Column: "p.status"},
+			"target_on":  {Kind: query.Date, Ops: dateOps, Nullable: true, Column: "p.target_on"},
+			"created_at": {Kind: query.DateTime, Ops: dateOps, Nullable: true, Column: "p.created_at"},
+			"updated_at": {Kind: query.DateTime, Ops: dateOps, Nullable: true, Column: "p.updated_at"},
+			"closed_at":  {Kind: query.DateTime, Ops: dateOps, Nullable: true, Column: "p.closed_at"},
+			"deleted":    deletedField("p"),
+		},
+		Sorts: map[string]query.SortKey{
+			"target_on":  {Expr: "p.target_on", Empty: "p.target_on IS NULL", Then: []string{"p.name COLLATE NOCASE"}},
+			"name":       {Expr: "p.name COLLATE NOCASE"},
+			"created_at": {Expr: "p.created_at"},
+			"updated_at": {Expr: "p.updated_at"},
+			"closed_at":  {Expr: "p.closed_at", Empty: "p.closed_at IS NULL"},
+			"id":         {Expr: "p.id"},
+		},
+		DefaultSort: query.Sort{Field: "target_on", Direction: query.Asc},
+		ID:          "p.id",
+		Search: func(text string) (string, []any) {
+			like := "%" + escapeLike(text) + "%"
+			return `(p.name LIKE ? ESCAPE '\' OR p.description LIKE ? ESCAPE '\')`, []any{like, like}
+		},
+		Defaults: func(v query.View) []query.Filter {
+			if listsDeleted(v) {
+				return nil
+			}
+			return []query.Filter{
+				query.IsAny("status", []string{string(ProjectActive), string(ProjectPaused)}),
+				query.Is("deleted", false),
+			}
+		},
+		Location:   s.now().Location(),
+		FormatTime: formatTime,
+	}
+}
+
+// deletedField filters on the deleted mark of the table aliased t.
+func deletedField(t string) query.Field {
+	return query.Field{Kind: query.Bool, Ops: []query.Operator{query.OpIs},
+		Where: func(_ query.Operator, vals []any) (string, []any) {
+			if vals[0].(bool) {
+				return t + ".deleted_at IS NOT NULL", nil
+			}
+			return t + ".deleted_at IS NULL", nil
+		}}
+}
+
+// listsDeleted reports whether v asks for deleted records only. They are
+// listed to be restored or purged, so no other default applies.
+func listsDeleted(v query.View) bool {
+	for _, f := range v.Filters {
+		if f.Field == "deleted" && f.Operator == query.OpIs && f.Value == true {
+			return true
+		}
+	}
+	return false
 }
 
 func words[T ~string](xs []T) []string {

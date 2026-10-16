@@ -1,14 +1,8 @@
 package cli
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"strings"
-
 	"github.com/spf13/cobra"
 
-	"todos/internal/errs"
 	"todos/internal/query"
 	"todos/internal/store"
 )
@@ -68,16 +62,16 @@ func (a *app) addCmd() *cobra.Command {
 }
 
 // filterFlags are the list flags that add filters; --view stands in for all
-// of them, and for the sort and page flags.
+// of them.
 var filterFlags = []string{"status", "all", "text", "due", "parent", "top", "project", "label", "person",
-	"priority", "link", "closed-since", "snoozed", "deleted", "blocked", "sort", "desc", "page", "per-page"}
+	"priority", "link", "closed-since", "snoozed", "deleted", "blocked"}
 
 func (a *app) listCmd() *cobra.Command {
 	var statuses, priorities, labels []string
-	var all, top, snoozed, deleted, blocked, desc bool
-	var text, due, project, person, link, closedSince, sortField, viewJSON string
+	var all, top, snoozed, deleted, blocked bool
+	var text, due, project, person, link, closedSince string
 	var parent int64
-	var page, perPage int
+	var vf viewFlags
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List issues; open and waiting by default",
@@ -85,35 +79,26 @@ func (a *app) listCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
 			changed := cmd.Flags().Changed
-			if changed("view") {
-				if anyChanged(cmd, filterFlags...) {
-					return usagef("--view holds the whole view; it cannot be combined with filter, sort or page flags")
-				}
-				v, err := a.parseView(viewJSON)
-				if err != nil {
-					return err
-				}
-				return a.listView(ctx, v, nil)
+			v, given, err := vf.parse(a, cmd, filterFlags)
+			if err != nil {
+				return err
+			}
+			if given {
+				return listPage(ctx, a, issueLister, v, nil)
 			}
 
 			s, err := a.open(ctx)
 			if err != nil {
 				return err
 			}
-			// flags[i] is the flag that made filter i, so an error can name it.
-			var v query.View
-			var flags []string
-			add := func(flag string, f query.Filter) {
-				v.Filters = append(v.Filters, f)
-				flags = append(flags, flag)
-			}
+			var b viewBuilder
+			add := b.add
 			if all {
 				add("all", query.IsAny("status", store.Statuses()))
 				add("all", query.IsAny("snoozed", []bool{true, false}))
 			} else if len(statuses) > 0 {
 				add("status", query.IsAny("status", statuses))
 			}
-			v.Search = text
 			if due != "" {
 				d, err := a.parseDate("due", due)
 				if err != nil {
@@ -162,17 +147,9 @@ func (a *app) listCmd() *cobra.Command {
 			if blocked {
 				add("blocked", query.Is("blocked", true))
 			}
-			if sortField != "" || desc {
-				v.Sort = &query.Sort{Field: sortField, Direction: query.Asc}
-				if sortField == "" {
-					v.Sort.Field = "priority"
-				}
-				if desc {
-					v.Sort.Direction = query.Desc
-				}
-			}
-			v.Page, v.PerPage = page, perPage
-			return a.listView(ctx, v, flags)
+			b.view.Search = text
+			vf.apply(&b.view, "priority")
+			return listPage(ctx, a, issueLister, b.view, b.flags)
 		},
 	}
 	fl := cmd.Flags()
@@ -191,55 +168,8 @@ func (a *app) listCmd() *cobra.Command {
 	fl.BoolVar(&snoozed, "snoozed", false, "include snoozed issues")
 	fl.BoolVar(&deleted, "deleted", false, "only deleted issues")
 	fl.BoolVar(&blocked, "blocked", false, "only issues blocked by an open or waiting issue")
-	fl.StringVar(&sortField, "sort", "", "sort by priority, due_on, created_at, updated_at, closed_at, title or id")
-	fl.BoolVar(&desc, "desc", false, "sort in descending order")
-	fl.IntVar(&page, "page", 0, "page number, from 1")
-	fl.IntVar(&perPage, "per-page", 0, "issues per page; 0 lists every match")
-	fl.StringVar(&viewJSON, "view", "", "the whole view as JSON; - reads it from standard input")
+	vf.register(cmd, "priority, due_on, created_at, updated_at, closed_at, title or id", "issues")
 	return cmd
-}
-
-// listView lists a view and prints the page. When the view was built from
-// flags, flags[i] names the flag behind filter i, and an error about that
-// filter names the flag instead.
-func (a *app) listView(ctx context.Context, v query.View, flags []string) error {
-	s, err := a.open(ctx)
-	if err != nil {
-		return err
-	}
-	page, err := s.ListIssues(ctx, v)
-	if err != nil {
-		return flagError(err, flags)
-	}
-	return a.printPage(page)
-}
-
-func flagError(err error, flags []string) error {
-	var fe *query.FilterError
-	if !errors.As(err, &fe) || fe.Index >= len(flags) {
-		return err
-	}
-	return errs.Field(flags[fe.Index], "--"+flags[fe.Index]+": "+fe.Detail)
-}
-
-// parseView reads a view given inline or, for "-", from standard input.
-// Unknown keys are refused, so a typo is not silently a wider list.
-func (a *app) parseView(v string) (query.View, error) {
-	raw, err := a.text(v)
-	if err != nil {
-		return query.View{}, err
-	}
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	dec.UseNumber()
-	var view query.View
-	if err := dec.Decode(&view); err != nil {
-		return query.View{}, usagef("--view is not a valid view: %v", err)
-	}
-	if dec.More() {
-		return query.View{}, usagef("--view holds more than one JSON value")
-	}
-	return view, nil
 }
 
 func (a *app) showCmd() *cobra.Command {

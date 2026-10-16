@@ -13,7 +13,7 @@ func projectJSON(t *testing.T, argv ...string) projectOut {
 
 func projectNames(t *testing.T, argv ...string) []string {
 	t.Helper()
-	ps := decode[[]projectOut](t, mustRun(t, append(append([]string{"project", "list"}, argv...), "--json")...).stdout)
+	ps := decode[pageOut[projectOut]](t, mustRun(t, append(append([]string{"project", "list"}, argv...), "--json")...).stdout).Items
 	out := make([]string, len(ps))
 	for i, p := range ps {
 		out[i] = p.Name
@@ -120,6 +120,77 @@ func TestProjects(t *testing.T) {
 		d := decode[issueDetailOut](t, mustRun(t, "show", itoa(is.ID), "--json").stdout)
 		if d.ProjectID != 0 {
 			t.Errorf("issue still in project %d after purge", d.ProjectID)
+		}
+	})
+
+	t.Run("list views", func(t *testing.T) {
+		newDB(t)
+		for _, name := range []string{"Alpha", "Beta", "Billing", "Delta", "Echo"} {
+			projectJSON(t, "add", name)
+		}
+		projectJSON(t, "edit", "billing", "--description", "Move every invoice")
+
+		r := mustRun(t, "project", "list", "--sort", "name", "--desc", "--per-page", "2")
+		lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
+		if len(lines) != 4 || !strings.Contains(lines[1], "Echo") || !strings.Contains(lines[2], "Delta") || lines[3] != "Page 1 of 3, 5 projects." {
+			t.Errorf("sorted and paged output:\n%s", r.stdout)
+		}
+
+		tests := []struct {
+			name      string
+			argv      []string
+			wantCode  int
+			wantField string
+			want      string
+		}{
+			{name: "view and flags together", argv: []string{"--view", `{"search":"billing"}`, "--all"}, wantCode: 2, want: "--view"},
+			{name: "view and sort together", argv: []string{"--view", `{}`, "--sort", "name"}, wantCode: 2, want: "--view"},
+			{name: "bad sort", argv: []string{"--sort", "priority"}, wantCode: 1, wantField: "sort", want: `"priority"`},
+			{name: "bad status names the flag", argv: []string{"--status", "archived"}, wantCode: 1, wantField: "status", want: "--status"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				r := run(t, append([]string{"project", "list"}, tt.argv...)...)
+				if r.code != tt.wantCode || !strings.Contains(r.stderr, tt.want) {
+					t.Errorf("exit %d, stderr %q; want %d naming %s", r.code, r.stderr, tt.wantCode, tt.want)
+				}
+				if tt.wantField == "" {
+					return
+				}
+				r = run(t, append([]string{"project", "list", "--json"}, tt.argv...)...)
+				if !strings.Contains(r.stderr, `"field":"`+tt.wantField+`"`) {
+					t.Errorf("JSON error %q, want field %s", r.stderr, tt.wantField)
+				}
+			})
+		}
+
+		if got := projectNames(t, "--text", "INVOICE"); !slices.Equal(got, []string{"Billing"}) {
+			t.Errorf("--text = %v, want Billing", got)
+		}
+		if got := projectNames(t, "--view", `{"search":"invoice"}`); !slices.Equal(got, []string{"Billing"}) {
+			t.Errorf("--view search = %v, want Billing", got)
+		}
+
+		page := decode[pageOut[projectOut]](t, mustRun(t, "project", "list", "--json").stdout)
+		if page.Total != 5 || page.TotalPages != 1 || len(page.Items) != 5 || page.Items[0].Name == "" || page.Items[0].Status != "active" {
+			t.Errorf("JSON page = %+v", page)
+		}
+		if len(page.View.Filters) != 2 || page.View.Filters[0].Field != "status" || page.View.Filters[1].Field != "deleted" ||
+			page.View.Sort == nil || page.View.Sort.Field != "target_on" {
+			t.Errorf("JSON view = %+v, want the default filters and sort", page.View)
+		}
+	})
+
+	t.Run("lookup by name finds done and deleted projects", func(t *testing.T) {
+		newDB(t)
+		projectJSON(t, "add", "Shipped", "--status", "done")
+		projectJSON(t, "add", "Gone")
+		if is := addJSON(t, "Late note", "--project", "shipped"); is.ProjectID == 0 {
+			t.Errorf("issue not put in done project: %+v", is)
+		}
+		mustRun(t, "project", "rm", "gone")
+		if p := projectJSON(t, "restore", "GONE"); p.DeletedAt != nil {
+			t.Errorf("got %+v, want restored by name", p)
 		}
 	})
 }

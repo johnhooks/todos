@@ -313,15 +313,16 @@ func checkInvariants(t *testing.T, s *Store, full bool) string {
 		}
 	}
 
-	projects, err := s.ListProjects(ctx, ProjectActive, ProjectPaused, ProjectDone, ProjectDropped)
+	livePage, err := s.ListProjects(ctx, query.View{Filters: []query.Filter{query.IsAny("status", ProjectStatuses())}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone, err := s.ListDeletedProjects(ctx)
+	gone, err := s.ListProjects(ctx, query.View{Filters: []query.Filter{query.Is("deleted", true)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := len(projects)+len(gone), count(t, s, `SELECT COUNT(*) FROM projects`); got != want {
+	projects := livePage.Items
+	if got, want := len(projects)+len(gone.Items), count(t, s, `SELECT COUNT(*) FROM projects`); got != want {
 		return fmt.Sprintf("project listings return %d, table has %d", got, want)
 	}
 	for _, p := range projects {

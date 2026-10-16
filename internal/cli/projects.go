@@ -41,6 +41,14 @@ func toProject(p store.Project) projectOut {
 	}
 }
 
+func toProjects(ps []store.Project) []projectOut {
+	out := make([]projectOut, len(ps))
+	for i, p := range ps {
+		out[i] = toProject(p)
+	}
+	return out
+}
+
 func (a *app) projectCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "project",
@@ -97,53 +105,47 @@ func (a *app) projectAddCmd() *cobra.Command {
 	return cmd
 }
 
+// projectFilterFlags are the project list flags that add filters; --view
+// stands in for all of them.
+var projectFilterFlags = []string{"status", "all", "deleted", "text"}
+
 func (a *app) projectListCmd() *cobra.Command {
 	var statuses []string
 	var all, deleted bool
+	var text string
+	var vf viewFlags
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List projects; active and paused by default",
 		Args:  args(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			s, err := a.open(cmd.Context())
+			v, given, err := vf.parse(a, cmd, projectFilterFlags)
 			if err != nil {
 				return err
 			}
-			var projects []store.Project
+			if given {
+				return listPage(cmd.Context(), a, projectLister, v, nil)
+			}
+			var b viewBuilder
+			if all {
+				b.add("all", query.IsAny("status", store.ProjectStatuses()))
+			} else if len(statuses) > 0 {
+				b.add("status", query.IsAny("status", statuses))
+			}
 			if deleted {
-				projects, err = s.ListDeletedProjects(cmd.Context())
-			} else {
-				var st []store.ProjectStatus
-				for _, v := range statuses {
-					st = append(st, store.ProjectStatus(v))
-				}
-				if all {
-					st = store.ProjectStatuses()
-				}
-				projects, err = s.ListProjects(cmd.Context(), st...)
+				b.add("deleted", query.Is("deleted", true))
 			}
-			if err != nil {
-				return err
-			}
-			if a.json {
-				out := make([]projectOut, len(projects))
-				for i, p := range projects {
-					out[i] = toProject(p)
-				}
-				return a.printJSON(out)
-			}
-			if len(projects) == 0 {
-				fmt.Fprintln(a.stdout, "No projects match.")
-				return nil
-			}
-			projectRows(a.stdout, projects, true)
-			return nil
+			b.view.Search = text
+			vf.apply(&b.view, "target_on")
+			return listPage(cmd.Context(), a, projectLister, b.view, b.flags)
 		},
 	}
 	f := cmd.Flags()
 	f.StringSliceVar(&statuses, "status", nil, "only these statuses (repeatable)")
 	f.BoolVar(&all, "all", false, "every status")
 	f.BoolVar(&deleted, "deleted", false, "only deleted projects")
+	f.StringVar(&text, "text", "", "text in the name or description")
+	vf.register(cmd, "target_on, name, created_at, updated_at, closed_at or id", "projects")
 	return cmd
 }
 

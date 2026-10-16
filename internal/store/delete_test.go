@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -549,13 +550,18 @@ func TestDeleteProject(t *testing.T) {
 		c.advance(time.Hour)
 		mustDeleteProject(t, s, p.ID)
 
-		got, _ := s.ListProjects(ctx, ProjectActive, ProjectPaused, ProjectDone, ProjectDropped)
-		if len(got) != 1 || got[0].ID != live.ID {
-			t.Errorf("ListProjects() = %+v, want only %q", got, live.Name)
+		got, _ := s.ListProjects(ctx, query.View{Filters: []query.Filter{query.IsAny("status", ProjectStatuses())}})
+		if len(got.Items) != 1 || got.Items[0].ID != live.ID {
+			t.Errorf("ListProjects() = %+v, want only %q", got.Items, live.Name)
 		}
-		deleted, _ := s.ListDeletedProjects(ctx)
-		if len(deleted) != 2 || deleted[0].ID != p.ID || deleted[1].ID != older.ID {
-			t.Errorf("ListDeletedProjects() = %+v, want newest first", deleted)
+		// Undated, so in name order.
+		first, second := p, older
+		if strings.ToLower(older.Name) < strings.ToLower(p.Name) {
+			first, second = older, p
+		}
+		deleted, _ := s.ListProjects(ctx, query.View{Filters: []query.Filter{query.Is("deleted", true)}})
+		if len(deleted.Items) != 2 || deleted.Items[0].ID != first.ID || deleted.Items[1].ID != second.ID {
+			t.Errorf("deleted projects = %+v, want %q then %q", deleted.Items, first.Name, second.Name)
 		}
 		if one, _ := s.GetProject(ctx, p.ID); !one.DeletedAt.Equal(c.t) {
 			t.Errorf("GetProject() deleted at %v, want %v", one.DeletedAt, c.t)

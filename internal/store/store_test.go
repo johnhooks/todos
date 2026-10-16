@@ -247,9 +247,9 @@ func TestUpgradeKeepsData(t *testing.T) {
 	if len(got.Comments) != 1 {
 		t.Errorf("comments after upgrade = %d, want 1", len(got.Comments))
 	}
-	projects, err := s.ListProjects(ctx)
-	if err != nil || len(projects) != 1 || projects[0].OpenIssues != 1 {
-		t.Errorf("ListProjects() after upgrade = %+v, %v", projects, err)
+	projects, err := s.ListProjects(ctx, query.View{})
+	if err != nil || len(projects.Items) != 1 || projects.Items[0].OpenIssues != 1 {
+		t.Errorf("ListProjects() after upgrade = %+v, %v", projects.Items, err)
 	}
 }
 
@@ -315,7 +315,7 @@ func TestInternalErrorsHideDetail(t *testing.T) {
 		{name: "list issues", call: func() error { _, err := s.ListIssues(ctx, query.View{}); return err }},
 		{name: "get issue", call: func() error { _, err := s.GetIssue(ctx, issue.ID); return err }},
 		{name: "add label", call: func() error { return s.AddLabel(ctx, issue.ID, "x") }},
-		{name: "list projects", call: func() error { _, err := s.ListProjects(ctx); return err }},
+		{name: "list projects", call: func() error { _, err := s.ListProjects(ctx, query.View{}); return err }},
 	}
 
 	for _, tt := range tests {
