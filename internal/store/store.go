@@ -111,7 +111,8 @@ func checkVersion(ctx context.Context, path string, latest int) error {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	// Another command may hold the lock, so this waits as the main open does.
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return errs.Unexpected(fmt.Errorf("could not open database, %w", err), slog.String("path", path))
 	}

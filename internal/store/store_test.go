@@ -203,6 +203,49 @@ func TestOpenRefusesNewerDatabase(t *testing.T) {
 	}
 }
 
+// Every command opens the store in its own process, so Open must wait for a
+// lock another process holds rather than fail at once.
+func TestOpenWaitsForALockedDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "todos.db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	// A rollback-journal exclusive lock blocks readers too, which WAL would not.
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for _, q := range []string{"PRAGMA journal_mode = DELETE", "BEGIN EXCLUSIVE"} {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	released := make(chan error, 1)
+	time.AfterFunc(200*time.Millisecond, func() {
+		_, err := conn.ExecContext(ctx, "COMMIT")
+		released <- err
+	})
+
+	s, err = Open(ctx, path)
+	if err != nil {
+		t.Fatalf("Open() while another connection held the lock: %v", err)
+	}
+	s.Close()
+	if err := <-released; err != nil {
+		t.Fatalf("COMMIT: %v", err)
+	}
+}
+
 // The v1 rows are written with SQL because the store's own queries need the
 // columns later migrations add.
 func TestUpgradeKeepsData(t *testing.T) {
