@@ -11,6 +11,7 @@ make build   # ./todos
 make test    # go test ./...
 make fmt     # gofmt -w .
 make check   # formatting, golangci-lint, tests with -race; run before committing
+make fuzz    # fuzz link parsing and views, 30s each; FUZZTIME=5m for longer
 ```
 
 `make check` needs golangci-lint v2 built with Go 1.27 or later:
