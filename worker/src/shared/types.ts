@@ -14,17 +14,3 @@ export type CommentId = Id<"CommentId">;
 // A UTC time with second precision, `2026-10-14T09:00:00Z`, as every stored
 // timestamp is. Strings in this form sort in time order.
 export type Timestamp = string & { readonly [brand]: "Timestamp" };
-
-export interface Page<T> {
-  readonly items: readonly T[];
-  readonly page: number;
-  readonly per_page: number;
-  readonly total: number;
-  readonly total_pages: number;
-}
-
-export interface Paging {
-  readonly page: number;
-  // 0 means every match on one page.
-  readonly perPage: number;
-}

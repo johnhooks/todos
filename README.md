@@ -19,7 +19,12 @@ make worker-dev       # the Worker on http://localhost:8787
 
 `worker/` is the Cloudflare Worker the app is moving to (see
 `docs/plans/mcp-server.md`): TypeScript, with the list in one Durable Object's
-SQLite database. It needs Node 22 and pnpm.
+SQLite database. It needs Node 22 and pnpm. Its lists take the same view as the
+CLI's `--view`, as JSON in the `view` parameter:
+`GET /api/issues?view={"filters":[{"field":"status","operator":"is","value":"waiting"}]}`,
+URL-encoded, and likewise `/api/projects` and `/api/history`. `TIME_ZONE` in
+`worker/wrangler.jsonc` names the IANA zone whose days date filters and snoozes
+use; it is UTC unless changed.
 
 `make check` needs golangci-lint v2 built with Go 1.27 or later:
 `GOTOOLCHAIN=go1.27.2 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.

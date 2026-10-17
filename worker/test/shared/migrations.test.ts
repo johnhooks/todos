@@ -1,10 +1,9 @@
-import { evictDurableObject, runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { currentVersion, migrate } from "../../src/shared/infrastructure/migrations";
 import { schema } from "../../src/shared/infrastructure/schema";
 import { Sql } from "../../src/shared/infrastructure/sql";
 import { inStorage } from "../support/storage";
+import { withWorkspace } from "../support/workspace";
 
 const tables = (sql: Sql) =>
   sql
@@ -55,16 +54,24 @@ describe("schema migrations", () => {
     });
   });
 
-  it("refuse a database newer than the Worker", async () => {
-    const stub = env.WORKSPACE.getByName("newer-schema");
-    await runInDurableObject(stub, (_instance, state) => {
-      state.storage.sql.exec("UPDATE schema_version SET version = 99");
-    });
-    await evictDurableObject(stub);
-    const result = await stub.health();
-    expect(result).toEqual({
-      ok: false,
-      error: { code: "internal", message: "Something went wrong; details are in the log." },
-    });
+  it("refuse a database newer than the Worker, failing every request", async () => {
+    await withWorkspace(
+      (ws, log) => {
+        expect(ws.health()).toEqual({
+          ok: false,
+          error: { code: "internal", message: "Something went wrong; details are in the log." },
+        });
+        expect(log.entries.map((e) => [e.level, e.message, e.context.op])).toEqual([
+          ["critical", "workspace could not start", undefined],
+          ["error", "operation failed", "health"],
+        ]);
+        expect(String(log.entries[0]?.context.exception)).toContain("schema version 99");
+      },
+      {
+        setUp: (storage) => {
+          storage.sql.exec("UPDATE schema_version SET version = 99");
+        },
+      },
+    );
   });
 });

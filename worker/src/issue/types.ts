@@ -1,5 +1,5 @@
 import type { FieldDiffs } from "../history/types";
-import type { IssueId, Paging, ProjectId, Timestamp } from "../shared/types";
+import type { IssueId, ProjectId, Timestamp } from "../shared/types";
 import type { Issue } from "./domain/issue";
 
 export type IssueStatus = "open" | "waiting" | "done" | "dropped";
@@ -95,15 +95,4 @@ export interface IssueDetailView extends IssueSummaryView {
   readonly parent: IssueSummaryView | null;
   readonly sub_issues: readonly IssueSummaryView[];
   readonly comments: readonly CommentView[];
-}
-
-// The first cut of listing. The full view (filters, sorts, search) from the
-// list-query spec replaces it when the query compiler is ported.
-export interface IssueListQuery {
-  // Empty means every status.
-  readonly statuses: readonly IssueStatus[];
-  readonly projectId: ProjectId | null;
-  readonly paging: Paging;
-  // The calendar date snoozes are judged by.
-  readonly today: string;
 }

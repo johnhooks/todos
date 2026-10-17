@@ -1,23 +1,23 @@
+import { issueTokens } from "../issue/tokens";
+import { projectTokens } from "../project/tokens";
 import type { Container } from "../shared/infrastructure/container";
-import { Token } from "../shared/infrastructure/token";
-import { sharedTokens } from "../shared/provider";
-import { GetIssueHistory } from "./application/queries/get-issue-history";
-import type { History } from "./domain/contracts/history";
-import type { HistoryReader } from "./domain/contracts/history-reader";
+import { sharedTokens } from "../shared/tokens";
+import { ListHistory } from "./application/queries/list-history";
 import { SqliteHistory } from "./infrastructure/sqlite-history";
 import { SqliteHistoryReader } from "./infrastructure/sqlite-history-reader";
-
-export const historyTokens = {
-  history: new Token<History>("history.History"),
-  reader: new Token<HistoryReader>("history.HistoryReader"),
-  getIssueHistory: new Token<GetIssueHistory>("history.GetIssueHistory"),
-};
+import { historyTokens } from "./tokens";
 
 export function registerHistory(c: Container): void {
   c.singleton(historyTokens.history, (c) => new SqliteHistory(c.get(sharedTokens.sql)))
     .singleton(historyTokens.reader, (c) => new SqliteHistoryReader(c.get(sharedTokens.sql)))
     .singleton(
-      historyTokens.getIssueHistory,
-      (c) => new GetIssueHistory(c.get(historyTokens.reader)),
+      historyTokens.listHistory,
+      (c) =>
+        new ListHistory(
+          c.get(historyTokens.reader),
+          c.get(issueTokens.repository),
+          c.get(projectTokens.repository),
+          c.get(sharedTokens.zone),
+        ),
     );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { issueTokens } from "../../src/issue/provider";
-import { labelTokens } from "../../src/label/provider";
+import { issueTokens } from "../../src/issue/tokens";
+import { labelTokens } from "../../src/label/tokens";
 import type { IssueId } from "../../src/shared/types";
 import { inContainer, type Wired } from "../support/container";
 import { fails } from "../support/errors";

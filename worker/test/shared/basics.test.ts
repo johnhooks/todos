@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { issueId, projectId } from "../../src/shared/domain/ids";
-import { pageOf, paging } from "../../src/shared/domain/page";
 import { toTimestamp } from "../../src/shared/domain/time";
 import { Sql } from "../../src/shared/infrastructure/sql";
 import { SystemClock } from "../../src/shared/infrastructure/system-clock";
@@ -15,24 +14,6 @@ describe("ids", () => {
     expect(fails(() => projectId(Number.MAX_SAFE_INTEGER + 2))).toMatchObject({
       field: "project_id",
     });
-  });
-});
-
-describe("paging", () => {
-  it("defaults to the first page holding every match, with 0 meaning page 1", () => {
-    expect(paging()).toEqual({ page: 1, perPage: 0 });
-    expect(paging(0, 10)).toEqual({ page: 1, perPage: 10 });
-  });
-
-  it("rejects negative or fractional values", () => {
-    expect(fails(() => paging(-1))).toMatchObject({ field: "page" });
-    expect(fails(() => paging(1, 1.5))).toMatchObject({ field: "perPage" });
-  });
-
-  it("counts pages from the total", () => {
-    expect(pageOf([], paging(1, 20), 45).total_pages).toBe(3);
-    expect(pageOf([], paging(), 45).total_pages).toBe(1);
-    expect(pageOf([], paging(), 0).total_pages).toBe(0);
   });
 });
 

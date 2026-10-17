@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectTokens } from "../../src/project/provider";
+import { projectTokens } from "../../src/project/tokens";
 import { inContainer } from "../support/container";
 import { fails } from "../support/errors";
 import { changesetCount, markProjectDeleted } from "../support/rows";
@@ -39,6 +39,20 @@ describe("AddProject", () => {
         message: 'A project named "Launch" already exists.',
       });
       expect(changesetCount(sql)).toBe(1);
+    });
+  });
+
+  it("keeps names differing only in letters outside ASCII apart", async () => {
+    await inContainer(({ c }) => {
+      const add = c.get(projectTokens.addProject);
+      add.execute({ name: "Équipe" });
+      expect(() => add.execute({ name: "équipe" })).not.toThrow();
+      expect(
+        c
+          .get(projectTokens.listProjects)
+          .execute({ sort: { field: "name" } })
+          .items.map((p) => p.name),
+      ).toEqual(["Équipe", "équipe"]);
     });
   });
 

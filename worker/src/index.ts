@@ -1,5 +1,6 @@
-import { app } from "./http/app";
+import { createApp } from "./http/app";
+import { ConsoleLogger } from "./shared/infrastructure/console-logger";
 
 export { Workspace } from "./workspace/workspace";
 
-export default app satisfies ExportedHandler<Env>;
+export default createApp(new ConsoleLogger()) satisfies ExportedHandler<Env>;

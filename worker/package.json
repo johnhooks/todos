@@ -9,8 +9,8 @@
   },
   "scripts": {
     "dev": "wrangler dev",
-    "types": "wrangler types",
-    "types:check": "wrangler types --check",
+    "types": "wrangler types --strict-vars=false",
+    "types:check": "wrangler types --strict-vars=false --check",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",

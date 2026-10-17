@@ -1,6 +1,6 @@
 import { reset } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 afterEach(async () => {
   await reset();
@@ -20,6 +20,10 @@ async function send(method: string, path: string, body?: unknown): Promise<Sent>
   const res = await exports.default.fetch(`http://todos.test${path}`, init);
   return { status: res.status, body: await res.json() };
 }
+
+// q writes a view as the ?view= parameter.
+const q = (view: unknown) => `view=${encodeURIComponent(JSON.stringify(view))}`;
+const f = (field: string, operator: string, value: unknown) => ({ field, operator, value });
 
 const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
@@ -77,10 +81,12 @@ describe("issues", () => {
     });
     expect(closed.body.closed_at).toMatch(timestamp);
     expect((await send("GET", "/api/issues")).body.total).toBe(0);
-    expect((await send("GET", "/api/issues?status=done")).body.total).toBe(1);
+    expect(
+      (await send("GET", `/api/issues?${q({ filters: [f("status", "is", "done")] })}`)).body.total,
+    ).toBe(1);
 
     const history = await send("GET", `/api/issues/${String(body.id)}/history`);
-    expect((history.body as unknown as unknown[]).at(-1)).toMatchObject({
+    expect((history.body.items as unknown[]).at(-1)).toMatchObject({
       op: "update_issue",
       via: "api",
       reason: "shipped",
@@ -97,7 +103,7 @@ describe("issues", () => {
     expect(commented.body.comments).toMatchObject([{ body: "Looks good.\n\nShip it." }]);
 
     const history = await send("GET", `${path}/history`);
-    const sets = history.body as unknown as { op: string; via: string }[];
+    const sets = history.body.items as { op: string; via: string }[];
     expect(sets.map((s) => s.op)).toEqual(["add_issue", "add_label", "add_comment"]);
     expect(sets.every((s) => s.via === "api")).toBe(true);
   });
@@ -116,10 +122,9 @@ describe("issues", () => {
 
     const filtered = await send(
       "GET",
-      `/api/issues?project_id=${String(project.body.id)}&page=1&per_page=1`,
+      `/api/issues?${q({ filters: [f("project_id", "is", project.body.id)], page: 1, perPage: 1 })}`,
     );
     expect(filtered.body).toMatchObject({ total: 1, per_page: 1, items: [{ title: "in" }] });
-    expect((await send("GET", "/api/issues?status=open,waiting,done")).body.total).toBe(2);
   });
 
   it("is not found by an unknown id", async () => {
@@ -151,7 +156,10 @@ describe("projects", () => {
     const listed = await send("GET", "/api/projects");
     expect(listed.body.items).toMatchObject([{ name: "Launch", open_issues: 2, closed_issues: 0 }]);
     await send("POST", "/api/projects", { name: "Old", status: "done", description: "Shipped." });
-    const done = await send("GET", "/api/projects?status=done&page=1&per_page=10");
+    const done = await send(
+      "GET",
+      `/api/projects?${q({ filters: [f("status", "is", "done")], perPage: 10 })}`,
+    );
     expect(done.body).toMatchObject({
       total: 1,
       items: [{ name: "Old", description: "Shipped." }],
@@ -169,8 +177,8 @@ describe("input", () => {
     expect((await send("POST", "/api/issues", ["x"])).body).toMatchObject({
       error: { field: "body" },
     });
-    expect((await send("GET", "/api/issues?per_page=lots")).body).toMatchObject({
-      error: { field: "per_page" },
+    expect((await send("GET", `/api/issues?${q({ perPage: "lots" })}`)).body).toMatchObject({
+      error: { field: "perPage" },
     });
     expect((await send("GET", "/api/issues/abc")).body).toMatchObject({ error: { field: "id" } });
   });
@@ -240,7 +248,7 @@ describe("write contract", () => {
       },
     });
     const history = await send("GET", `${path}/history`);
-    expect((history.body as unknown as unknown[]).at(-1)).toMatchObject({
+    expect((history.body.items as unknown[]).at(-1)).toMatchObject({
       changes: [{ fields: { notes: ["Old notes", null], priority: ["high", null] } }],
     });
     for (const field of ["title", "status"]) {
@@ -266,7 +274,7 @@ describe("write contract", () => {
       200,
     );
     const history = await send("GET", `${path}/history`);
-    expect((history.body as unknown as unknown[]).slice(1)).toMatchObject([
+    expect((history.body.items as unknown[]).slice(1)).toMatchObject([
       { op: "add_label", via: "api", reason: "Ready" },
       { op: "remove_label", via: "api", reason: "Reviewed" },
     ]);
@@ -294,7 +302,7 @@ describe("write contract", () => {
       });
     }
     expect((await send("GET", path)).body).toEqual(added.body);
-    expect((await send("GET", `${path}/history`)).body).toHaveLength(1);
+    expect((await send("GET", `${path}/history`)).body.total).toBe(1);
     expect((await send("GET", "/api/issues")).body.total).toBe(1);
     expect((await send("GET", "/api/projects")).body.total).toBe(0);
   });
@@ -312,17 +320,106 @@ describe("large page numbers", () => {
         [max, 0],
         [2, max],
       ]) {
-        expect(
-          await send("GET", `${route}?page=${String(page)}&per_page=${String(size)}`),
-        ).toMatchObject({
+        expect(await send("GET", `${route}?${q({ page, perPage: size })}`)).toMatchObject({
           status: 200,
           body: { items: [], total: 1, total_pages: 1 },
         });
       }
-      expect(await send("GET", `${route}?page=1&per_page=${String(max)}`)).toMatchObject({
+      expect(await send("GET", `${route}?${q({ page: 1, perPage: max })}`)).toMatchObject({
         status: 200,
         body: { total: 1, total_pages: 1, items: [{ id: 1 }] },
       });
     }
+  });
+});
+
+describe("views over HTTP", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const raw = (text: string) => `view=${encodeURIComponent(text)}`;
+
+  it("apply every filter", async () => {
+    await send("POST", "/api/issues", {
+      title: "waiting high",
+      status: "waiting",
+      waiting_on: "Sam",
+      priority: "high",
+    });
+    await send("POST", "/api/issues", {
+      title: "waiting low",
+      status: "waiting",
+      waiting_on: "Sam",
+      priority: "low",
+    });
+    await send("POST", "/api/issues", { title: "open high", priority: "high" });
+    const page = await send(
+      "GET",
+      `/api/issues?${q({ filters: [f("status", "is", "waiting"), f("priority", "is", "high")] })}`,
+    );
+    expect(page.body).toMatchObject({ total: 1, items: [{ title: "waiting high" }] });
+  });
+
+  it("refuse a repeated key or a key in another case, naming it", async () => {
+    expect(await send("GET", `/api/issues?${raw('{"perPage":2,"perPage":3}')}`)).toMatchObject({
+      status: 400,
+      body: { error: { code: "invalid", field: "perPage" } },
+    });
+    expect(await send("GET", `/api/projects?${raw('{"PERPAGE":1}')}`)).toMatchObject({
+      status: 400,
+      body: { error: { field: "PERPAGE" } },
+    });
+    expect(await send("GET", `/api/history?${raw("{")}`)).toMatchObject({
+      status: 400,
+      body: { error: { field: "view" } },
+    });
+    expect(await send("GET", "/api/issues?view=")).toMatchObject({
+      status: 400,
+      body: { error: { message: "The view is empty." } },
+    });
+  });
+
+  it("count a page too far to count as past the end", async () => {
+    for (let i = 0; i < 3; i++) await send("POST", "/api/issues", { title: "x" });
+    const page = await send(
+      "GET",
+      `/api/issues?${raw('{"page":9223372036854775807,"perPage":2}')}`,
+    );
+    expect(page.body).toMatchObject({ items: [], total: 3, total_pages: 2 });
+  });
+
+  it("read history through a view", async () => {
+    const { body } = await send("POST", "/api/issues", { title: "x" });
+    const history = await send(
+      "GET",
+      `/api/history?${q({ filters: [f("issue_id", "is", body.id)] })}`,
+    );
+    expect(history.body).toMatchObject({ total: 1, items: [{ op: "add_issue", via: "api" }] });
+    expect(
+      await send("GET", `/api/history?${q({ filters: [f("issue_id", "is", 999)] })}`),
+    ).toMatchObject({ status: 404 });
+  });
+
+  it("count an issue closed at 03:00 UTC as closed the day before in Chicago", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-15T03:00:00Z"));
+    const { body } = await send("POST", "/api/issues", { title: "late" });
+    await send("PATCH", `/api/issues/${String(body.id)}`, { status: "done" });
+    const every = f("status", "isAny", ["open", "waiting", "done", "dropped"]);
+    const on = async (day: string) =>
+      (await send("GET", `/api/issues?${q({ filters: [every, f("closed_at", "on", day)] })}`)).body
+        .total;
+    expect(await on("2026-10-14")).toBe(1);
+    expect(await on("2026-10-15")).toBe(0);
+  });
+
+  it("end a snooze on the zone's date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-15T03:00:00Z"));
+    await send("POST", "/api/issues", { title: "snoozed", snoozed_until: "2026-10-15" });
+    expect((await send("GET", "/api/issues")).body.total).toBe(0);
+    vi.setSystemTime(new Date("2026-10-15T05:00:00Z"));
+    expect((await send("GET", "/api/issues")).body.total).toBe(1);
   });
 });

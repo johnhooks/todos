@@ -8,9 +8,9 @@ import { registerShared } from "../shared/provider";
 
 // buildContainer is the composition root: every binding, one provider per
 // feature, built once per Durable Object.
-export function buildContainer(storage: DurableObjectStorage): Container {
+export function buildContainer(storage: DurableObjectStorage, timeZone = ""): Container {
   const c = new Container();
-  registerShared(c, storage);
+  registerShared(c, storage, timeZone);
   registerHistory(c);
   registerProjects(c);
   registerIssues(c);

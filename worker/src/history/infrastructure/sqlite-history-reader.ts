@@ -1,7 +1,12 @@
+import { pageOf } from "../../query/domain/page";
+import { compileSql } from "../../query/infrastructure/compile-sql";
+import type { AppliedView, Page } from "../../query/types";
 import type { Sql } from "../../shared/infrastructure/sql";
-import type { IssueId } from "../../shared/types";
 import type { HistoryReader } from "../domain/contracts/history-reader";
 import type { ChangeKind, ChangesetView, ChangeView, FieldDiffs } from "../types";
+import { historyListSql } from "./history-list-sql";
+
+const from = "FROM changes c JOIN changesets s ON s.id = c.changeset_id";
 
 interface Row extends Record<string, SqlStorageValue> {
   changeset_id: number;
@@ -24,26 +29,35 @@ export class SqliteHistoryReader implements HistoryReader {
     this.#sql = sql;
   }
 
-  forIssue(id: IssueId): ChangesetView[] | null {
-    if (this.#sql.one("SELECT 1 AS found FROM issues WHERE id = ?", id) === null) {
-      return null;
+  list(view: AppliedView): Page<ChangesetView> {
+    const c = compileSql(view, historyListSql);
+    const where = c.where === "" ? "" : `WHERE ${c.where}`;
+    const count = `SELECT count(DISTINCT s.id) AS n ${from} ${where}`;
+    const total = this.#sql.one<{ n: number }>(count, ...c.args.bindFor(count))?.n ?? 0;
+    if (c.skip) {
+      return pageOf([], view, total);
     }
-    // Changes concerning the issue, its comments, labels and links all carry
-    // its issue_id; project changes carry project_id instead and are left out.
-    const rows = this.#sql.all<Row>(
-      `SELECT s.id AS changeset_id, s.at, s.op, s.via, s.reason,
-              c.kind, c.issue_id, c.project_id, c.comment_id, c.related_id, c.fields
-       FROM changes c JOIN changesets s ON s.id = c.changeset_id
-       WHERE c.issue_id = ? AND c.project_id IS NULL
-       ORDER BY s.at, s.id, c.id`,
-      id,
-    );
-    const out: (ChangesetView & { changes: ChangeView[] })[] = [];
-    for (const r of rows) {
-      let set = out.at(-1);
-      if (set?.id !== r.changeset_id) {
+    // The page is chosen by changeset, then filled with its matching changes.
+    const limit =
+      c.limit > 0 ? ` LIMIT ${c.args.value(c.limit)} OFFSET ${c.args.value(c.offset)}` : "";
+    const pageQuery = `SELECT s.id ${from} ${where} GROUP BY s.id ORDER BY ${c.orderBy}${limit}`;
+    const ids = this.#sql
+      .all<{ id: number }>(pageQuery, ...c.args.bindFor(pageQuery))
+      .map((r) => r.id);
+    if (ids.length === 0) {
+      return pageOf([], view, total);
+    }
+    const changes = `SELECT s.id AS changeset_id, s.at, s.op, s.via, s.reason,
+                            c.kind, c.issue_id, c.project_id, c.comment_id, c.related_id, c.fields
+                     ${from}
+                     WHERE s.id IN ${c.args.list(ids)}${c.where === "" ? "" : ` AND ${c.where}`}
+                     ORDER BY c.id`;
+    const sets = new Map<number, ChangesetView & { changes: ChangeView[] }>();
+    for (const r of this.#sql.all<Row>(changes, ...c.args.bindFor(changes))) {
+      let set = sets.get(r.changeset_id);
+      if (set === undefined) {
         set = { id: r.changeset_id, at: r.at, op: r.op, via: r.via, reason: r.reason, changes: [] };
-        out.push(set);
+        sets.set(r.changeset_id, set);
       }
       set.changes.push({
         kind: r.kind as ChangeKind,
@@ -54,6 +68,10 @@ export class SqliteHistoryReader implements HistoryReader {
         fields: JSON.parse(r.fields) as FieldDiffs,
       });
     }
-    return out;
+    return pageOf(
+      ids.flatMap((id) => sets.get(id) ?? []),
+      view,
+      total,
+    );
   }
 }

@@ -1,4 +1,4 @@
-import type { Paging, ProjectId, Timestamp } from "../shared/types";
+import type { ProjectId, Timestamp } from "../shared/types";
 
 export type ProjectStatus = "active" | "paused" | "done" | "dropped";
 
@@ -37,10 +37,4 @@ export interface ProjectView {
   readonly updated_at: string;
   readonly closed_at: string | null;
   readonly deleted_at: string | null;
-}
-
-export interface ProjectListQuery {
-  // Empty means every status.
-  readonly statuses: readonly ProjectStatus[];
-  readonly paging: Paging;
 }

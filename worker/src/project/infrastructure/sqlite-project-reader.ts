@@ -1,8 +1,11 @@
-import { pageOf, pageOffset } from "../../shared/domain/page";
-import type { Sql, SqlValue } from "../../shared/infrastructure/sql";
-import type { Page, ProjectId } from "../../shared/types";
+import { pageOf } from "../../query/domain/page";
+import { compileSql } from "../../query/infrastructure/compile-sql";
+import type { AppliedView, Page } from "../../query/types";
+import type { Sql } from "../../shared/infrastructure/sql";
+import type { ProjectId } from "../../shared/types";
 import type { ProjectReader } from "../domain/contracts/project-reader";
-import type { ProjectListQuery, ProjectView } from "../types";
+import type { ProjectView } from "../types";
+import { projectListSql } from "./project-list-sql";
 
 const select = `
   SELECT p.id, p.name, p.description, p.status, p.target_on,
@@ -26,28 +29,17 @@ export class SqliteProjectReader implements ProjectReader {
     return this.#sql.one<ViewRow>(`${select} WHERE p.id = ?`, id);
   }
 
-  list(q: ProjectListQuery): Page<ProjectView> {
-    const where = ["p.deleted_at IS NULL"];
-    const args: SqlValue[] = [];
-    if (q.statuses.length > 0) {
-      where.push(`p.status IN (${q.statuses.map(() => "?").join(", ")})`);
-      args.push(...q.statuses);
+  list(view: AppliedView): Page<ProjectView> {
+    const c = compileSql(view, projectListSql);
+    const where = c.where === "" ? "" : `WHERE ${c.where}`;
+    const count = `SELECT count(*) AS n FROM projects p ${where}`;
+    const total = this.#sql.one<{ n: number }>(count, ...c.args.bindFor(count))?.n ?? 0;
+    if (c.skip) {
+      return pageOf([], view, total);
     }
-    const clause = `WHERE ${where.join(" AND ")}`;
-    const total =
-      this.#sql.one<{ n: number }>(`SELECT count(*) AS n FROM projects p ${clause}`, ...args)?.n ??
-      0;
-    const { perPage } = q.paging;
-    const offset = pageOffset(q.paging, total);
-    const limit = perPage === 0 ? "" : ` LIMIT ${perPage} OFFSET ${offset ?? 0}`;
-    // Undated projects last, then by name.
-    const rows =
-      offset === null
-        ? []
-        : this.#sql.all<ViewRow>(
-            `${select} ${clause} ORDER BY p.target_on IS NULL, p.target_on, p.name, p.id${limit}`,
-            ...args,
-          );
-    return pageOf(rows, q.paging, total);
+    const limit =
+      c.limit > 0 ? ` LIMIT ${c.args.value(c.limit)} OFFSET ${c.args.value(c.offset)}` : "";
+    const page = `${select} ${where} ORDER BY ${c.orderBy}${limit}`;
+    return pageOf(this.#sql.all<ViewRow>(page, ...c.args.bindFor(page)), view, total);
   }
 }

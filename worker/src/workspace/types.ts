@@ -13,19 +13,6 @@ export type NewIssueRequest = Wire<NewIssue>;
 export type IssuePatchRequest = Wire<IssuePatch>;
 export type NewProjectRequest = NewProject;
 
-export interface ListIssuesRequest {
-  readonly status?: readonly string[];
-  readonly projectId?: number | null;
-  readonly page?: number;
-  readonly perPage?: number;
-}
-
-export interface ListProjectsRequest {
-  readonly status?: readonly string[];
-  readonly page?: number;
-  readonly perPage?: number;
-}
-
 export interface ErrorBody {
   readonly code: ErrorCode;
   readonly message: string;

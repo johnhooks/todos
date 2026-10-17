@@ -82,7 +82,7 @@ plan and are rewritten in their own change.
 | Change | Covers | Status |
 |---|---|---|
 | `add-worker-scaffold` | `worker/`: the `Workspace` Durable Object with the whole schema; issues, projects, labels, comments and history in hexagonal layers; a local HTTP API; Worker checks in `make check` | done |
-| `port-list-query` | Views for issues, projects and history as `list-query` describes; strict JSON for views; a `TIME_ZONE` setting for days | proposed |
+| `port-list-query` | Views for issues, projects and history as `list-query` describes; strict JSON for views; a `TIME_ZONE` setting for days | done |
 
 ### 4. MCP
 

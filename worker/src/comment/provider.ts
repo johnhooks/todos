@@ -1,16 +1,10 @@
-import { historyTokens } from "../history/provider";
-import { issueTokens } from "../issue/provider";
+import { historyTokens } from "../history/tokens";
+import { issueTokens } from "../issue/tokens";
 import type { Container } from "../shared/infrastructure/container";
-import { Token } from "../shared/infrastructure/token";
-import { sharedTokens } from "../shared/provider";
+import { sharedTokens } from "../shared/tokens";
 import { AddComment } from "./application/commands/add-comment";
-import type { CommentRepository } from "./domain/contracts/comment-repository";
 import { SqliteCommentRepository } from "./infrastructure/sqlite-comment-repository";
-
-export const commentTokens = {
-  repository: new Token<CommentRepository>("comment.CommentRepository"),
-  addComment: new Token<AddComment>("comment.AddComment"),
-};
+import { commentTokens } from "./tokens";
 
 export function registerComments(c: Container): void {
   c.singleton(

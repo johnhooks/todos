@@ -1,20 +1,11 @@
-import { historyTokens } from "../history/provider";
+import { historyTokens } from "../history/tokens";
 import type { Container } from "../shared/infrastructure/container";
-import { Token } from "../shared/infrastructure/token";
-import { sharedTokens } from "../shared/provider";
+import { sharedTokens } from "../shared/tokens";
 import { AddProject } from "./application/commands/add-project";
 import { ListProjects } from "./application/queries/list-projects";
-import type { ProjectReader } from "./domain/contracts/project-reader";
-import type { ProjectRepository } from "./domain/contracts/project-repository";
 import { SqliteProjectReader } from "./infrastructure/sqlite-project-reader";
 import { SqliteProjectRepository } from "./infrastructure/sqlite-project-repository";
-
-export const projectTokens = {
-  repository: new Token<ProjectRepository>("project.ProjectRepository"),
-  reader: new Token<ProjectReader>("project.ProjectReader"),
-  addProject: new Token<AddProject>("project.AddProject"),
-  listProjects: new Token<ListProjects>("project.ListProjects"),
-};
+import { projectTokens } from "./tokens";
 
 export function registerProjects(c: Container): void {
   c.singleton(projectTokens.repository, (c) => new SqliteProjectRepository(c.get(sharedTokens.sql)))
@@ -29,5 +20,8 @@ export function registerProjects(c: Container): void {
           c.get(sharedTokens.clock),
         ),
     )
-    .singleton(projectTokens.listProjects, (c) => new ListProjects(c.get(projectTokens.reader)));
+    .singleton(
+      projectTokens.listProjects,
+      (c) => new ListProjects(c.get(projectTokens.reader), c.get(sharedTokens.zone)),
+    );
 }

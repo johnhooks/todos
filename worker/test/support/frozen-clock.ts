@@ -13,6 +13,10 @@ export class FrozenClock implements Clock {
     return toTimestamp(this.#now);
   }
 
+  set(at: string): void {
+    this.#now = new Date(at);
+  }
+
   advance(seconds: number): void {
     this.#now = new Date(this.#now.getTime() + seconds * 1000);
   }

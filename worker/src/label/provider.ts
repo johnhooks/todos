@@ -1,18 +1,11 @@
-import { historyTokens } from "../history/provider";
-import { issueTokens } from "../issue/provider";
+import { historyTokens } from "../history/tokens";
+import { issueTokens } from "../issue/tokens";
 import type { Container } from "../shared/infrastructure/container";
-import { Token } from "../shared/infrastructure/token";
-import { sharedTokens } from "../shared/provider";
+import { sharedTokens } from "../shared/tokens";
 import { AddLabel } from "./application/commands/add-label";
 import { RemoveLabel } from "./application/commands/remove-label";
-import type { LabelRepository } from "./domain/contracts/label-repository";
 import { SqliteLabelRepository } from "./infrastructure/sqlite-label-repository";
-
-export const labelTokens = {
-  repository: new Token<LabelRepository>("label.LabelRepository"),
-  addLabel: new Token<AddLabel>("label.AddLabel"),
-  removeLabel: new Token<RemoveLabel>("label.RemoveLabel"),
-};
+import { labelTokens } from "./tokens";
 
 export function registerLabels(c: Container): void {
   const deps = (c: Container) =>

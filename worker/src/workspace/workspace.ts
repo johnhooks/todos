@@ -1,25 +1,26 @@
 import { DurableObject } from "cloudflare:workers";
-import { commentTokens } from "../comment/provider";
-import { historyTokens } from "../history/provider";
+import { commentTokens } from "../comment/tokens";
+import { historyTokens } from "../history/tokens";
 import type { ChangesetView } from "../history/types";
-import { issueTokens } from "../issue/provider";
+import { issueTokens } from "../issue/tokens";
 import type { IssueDetailView, IssuePatch, IssueSummaryView, NewIssue } from "../issue/types";
-import { labelTokens } from "../label/provider";
-import { projectTokens } from "../project/provider";
+import { labelTokens } from "../label/tokens";
+import { projectTokens } from "../project/tokens";
 import type { ProjectView } from "../project/types";
+import { parseView } from "../query/domain/parse-view";
+import type { Page } from "../query/types";
 import { issueId, projectId } from "../shared/domain/ids";
 import { NotFoundError } from "../shared/domain/not-found-error";
+import type { Logger } from "../shared/domain/contracts/logger";
 import type { Container } from "../shared/infrastructure/container";
 import { migrate } from "../shared/infrastructure/migrations";
 import { schema } from "../shared/infrastructure/schema";
-import { sharedTokens } from "../shared/provider";
-import type { IssueId, Page } from "../shared/types";
+import { sharedTokens } from "../shared/tokens";
+import type { IssueId } from "../shared/types";
 import { buildContainer } from "./container";
 import { outcome } from "./outcome";
 import type {
   IssuePatchRequest,
-  ListIssuesRequest,
-  ListProjectsRequest,
   NewIssueRequest,
   NewProjectRequest,
   Outcome,
@@ -33,25 +34,32 @@ import type {
 // methods crossing the RPC boundary.
 export class Workspace extends DurableObject<Env> {
   readonly #c: Container;
+  readonly #log: Logger;
   readonly #schemaVersion: number;
-  readonly #schemaError: Error | null;
+  readonly #startError: Error | null;
 
-  constructor(ctx: DurableObjectState, env: Env) {
+  // The runtime passes ctx and env only. A test passes rewire to replace a
+  // binding, such as the logger, before anything is built from it.
+  constructor(ctx: DurableObjectState, env: Env, rewire?: (c: Container) => void) {
     super(ctx, env);
-    this.#c = buildContainer(ctx.storage);
+    this.#c = buildContainer(ctx.storage, env.TIME_ZONE);
+    rewire?.(this.#c);
+    this.#log = this.#c.get(sharedTokens.logger);
     // Synchronous, so it finishes before the first request is served. A failed
-    // or too-new schema is kept, not thrown: a throw would reset the object on
-    // every request, while this fails each one with an internal error.
+    // or too-new schema, or a time zone the runtime does not know, is kept, not
+    // thrown: a throw would reset the object on every request, while this
+    // fails each one with an internal error.
     let version = 0;
     let error: Error | null = null;
     try {
       version = migrate(ctx.storage, this.#c.get(sharedTokens.sql), schema);
+      this.#c.get(sharedTokens.zone);
     } catch (err) {
       error = err instanceof Error ? err : new Error(String(err));
-      console.error({ msg: "schema migration failed", error: error.message });
+      this.#log.critical("workspace could not start", { exception: error });
     }
     this.#schemaVersion = version;
-    this.#schemaError = error;
+    this.#startError = error;
   }
 
   health(): Outcome<{ schema_version: number }> {
@@ -69,14 +77,11 @@ export class Workspace extends DurableObject<Env> {
     return this.#run("get_issue", () => this.#issue(issueId(id)));
   }
 
-  listIssues(input: ListIssuesRequest = {}): Outcome<Page<IssueSummaryView>> {
+  // The list methods take a view as an object, checked here. A view's JSON
+  // text, which can show a repeated key, is read before it is passed in.
+  listIssues(view?: unknown): Outcome<Page<IssueSummaryView>> {
     return this.#run("list_issues", () =>
-      this.#c.get(issueTokens.listIssues).execute({
-        ...(input.status === undefined ? {} : { status: input.status }),
-        ...(input.projectId == null ? {} : { projectId: projectId(input.projectId) }),
-        ...(input.page === undefined ? {} : { page: input.page }),
-        ...(input.perPage === undefined ? {} : { perPage: input.perPage }),
-      }),
+      this.#c.get(issueTokens.listIssues).execute(parseView(view)),
     );
   }
 
@@ -116,9 +121,9 @@ export class Workspace extends DurableObject<Env> {
     });
   }
 
-  issueHistory(id: number): Outcome<ChangesetView[]> {
-    return this.#run("issue_history", () =>
-      this.#c.get(historyTokens.getIssueHistory).execute(issueId(id)),
+  listHistory(view?: unknown): Outcome<Page<ChangesetView>> {
+    return this.#run("list_history", () =>
+      this.#c.get(historyTokens.listHistory).execute(parseView(view)),
     );
   }
 
@@ -133,13 +138,9 @@ export class Workspace extends DurableObject<Env> {
     });
   }
 
-  listProjects(input: ListProjectsRequest = {}): Outcome<Page<ProjectView>> {
+  listProjects(view?: unknown): Outcome<Page<ProjectView>> {
     return this.#run("list_projects", () =>
-      this.#c.get(projectTokens.listProjects).execute({
-        ...(input.status === undefined ? {} : { status: input.status }),
-        ...(input.page === undefined ? {} : { page: input.page }),
-        ...(input.perPage === undefined ? {} : { perPage: input.perPage }),
-      }),
+      this.#c.get(projectTokens.listProjects).execute(parseView(view)),
     );
   }
 
@@ -148,12 +149,16 @@ export class Workspace extends DurableObject<Env> {
   }
 
   #run<T>(op: string, fn: () => T): Outcome<T> {
-    return outcome(op, () => {
-      if (this.#schemaError !== null) {
-        throw this.#schemaError;
-      }
-      return fn();
-    });
+    return outcome(
+      op,
+      () => {
+        if (this.#startError !== null) {
+          throw this.#startError;
+        }
+        return fn();
+      },
+      this.#log,
+    );
   }
 }
 

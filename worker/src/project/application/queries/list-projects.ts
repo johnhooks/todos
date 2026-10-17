@@ -1,26 +1,20 @@
-import { paging } from "../../../shared/domain/page";
-import type { Page } from "../../../shared/types";
+import { applyView } from "../../../query/domain/apply-view";
+import type { Page, View } from "../../../query/types";
+import type { Zone } from "../../../shared/domain/zone";
 import type { ProjectReader } from "../../domain/contracts/project-reader";
-import { parseProjectStatus } from "../../domain/project-status";
+import { projectList } from "../../domain/project-list";
 import type { ProjectView } from "../../types";
-
-export interface ListProjectsInput {
-  readonly status?: readonly string[];
-  readonly page?: number;
-  readonly perPage?: number;
-}
 
 export class ListProjects {
   readonly #reader: ProjectReader;
+  readonly #zone: Zone;
 
-  constructor(reader: ProjectReader) {
+  constructor(reader: ProjectReader, zone: Zone) {
     this.#reader = reader;
+    this.#zone = zone;
   }
 
-  execute(input: ListProjectsInput = {}): Page<ProjectView> {
-    return this.#reader.list({
-      statuses: (input.status ?? ["active", "paused"]).map(parseProjectStatus),
-      paging: paging(input.page, input.perPage),
-    });
+  execute(view: View = {}): Page<ProjectView> {
+    return this.#reader.list(applyView(view, projectList, this.#zone));
   }
 }

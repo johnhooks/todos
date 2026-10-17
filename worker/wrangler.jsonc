@@ -12,4 +12,9 @@
   // cannot be switched to SQLite later.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Workspace"] }],
   "observability": { "enabled": true },
+  "vars": {
+    // The IANA zone whose days date filters and snoozes use. An unknown name
+    // fails every request until it is fixed.
+    "TIME_ZONE": "UTC",
+  },
 }

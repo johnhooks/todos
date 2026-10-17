@@ -61,7 +61,3 @@ export function whole(value: string | undefined, key: string): number | undefine
   if (!Number.isSafeInteger(n)) throw new InvalidError(key, `${key} must be a whole number.`);
   return n;
 }
-
-export function list(value: string | undefined): string[] | undefined {
-  return value === undefined || value === "" ? undefined : value.split(",");
-}

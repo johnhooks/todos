@@ -26,13 +26,16 @@ Three platform facts shape the port:
 - `domain/parse-view.ts`: `parseView(value: unknown): View`, checking the shape of an already-parsed value: exact keys, each part's type, nothing ignored.
 - `domain/apply-view.ts`: `applyView(view, spec, zone): AppliedView`, doing in order what `Compile` does before SQL: the limits (with one copy of each default left out of the counts), the search checks, defaults for fields the view leaves out, each filter's field, operator and value, the sort, and paging. Errors name the key as the Go version does (`filters[0]`, `sort`, `search`, `page`, `perPage`).
 - `domain/decode.ts`: value kinds `enum`, `id`, `bool`, `date`, `datetime` and `text`, by JSON type, so a number never passes as text and a string never passes as an id.
-- `infrastructure/compile-sql.ts`: turns an `AppliedView` and a list's SQL table (per field a column or a clause builder, per sort an expression, an empty test and fixed tiebreaks) into `where`, `args`, `orderBy`, `limit`, `offset` and whether the page lies past every match. Values only ever reach SQL as bound arguments.
+- `infrastructure/compile-sql.ts`: turns an `AppliedView` and a list's SQL table (per field a column or a clause builder, per sort an expression, an empty test and fixed tiebreaks) into `where`, its one bound JSON argument, `orderBy`, `limit`, `offset` and whether the page lies past every match. Values only ever reach SQL as bound arguments.
 - `infrastructure/strict-json.ts`: the strict JSON reader below.
 
 Alternative: one `Definition` holding both, as in Go. It would put SQL into the domain, or move the view's rules into infrastructure where they can only be tested against storage.
 
 ### Lists defined per feature, in two halves
 Each list is defined by its feature: `issue/domain/issue-list.ts` gives the `ListSpec` (fields with kinds, allowed values and operators, sortable fields, the default sort, the defaults and the `deleted is true` exception), and `issue/infrastructure/issue-list-sql.ts` gives its SQL table. The same goes for `project` and `history`. The fields, operators and defaults are those of `internal/store/views.go` and `historyView`, less `link` and `blocked`. The application queries `ListIssues`, `ListProjects` and `ListHistory` take a `View`, apply it with their feature's spec and hand the `AppliedView` to the reader. `ListHistory` replaces `GetIssueHistory`, checking that a named issue or project exists, as `History` does in Go.
+
+### Tokens in their own file
+`ListHistory` needs the issue and project repositories, so the history provider would import the issue and project providers, which already import it: a circular import. Each feature's container tokens move from `provider.ts` to `tokens.ts`, which imports nothing at runtime but `Token`, and providers import each other's tokens instead of each other.
 
 ### A strict JSON reader for text the Worker reads
 `readJson(text)` is a small recursive-descent parser that builds the same values as `JSON.parse`, but rejects a repeated key in an object and reports where a failure is as a key path (`filters[0].value`) or a byte offset. It is used wherever the Worker reads JSON text itself: the `view` query parameter now, request bodies later. A view that arrives as an object (over RPC, or later as MCP tool arguments parsed by the SDK) goes straight to `parseView`, which still rejects a key in another case and a wrong type but cannot see a repeated key. Alternatives: `JSON.parse` with a reviver, which never sees the repeat; a package for it, which adds a dependency for about 150 lines that the Go `TestParseView` cases and fuzz seeds can pin down.
@@ -50,8 +53,17 @@ The 500-character search limit counts code points (`[...text].length`), as Go co
 
 `applyView` turns a `datetime` filter given as a date into the day's start and the next day's start. The issue list's `snoozed` field and its default compare with `zone.today(clock.now())`. With no setting the zone is UTC, and the arithmetic is the identity.
 
+### Fitting Durable Object SQLite's limits
+Durable Object SQLite allows at most 100 bound parameters in a query, `LIKE` patterns of at most 50 bytes, and expressions at most 100 deep; each was probed in workerd. The spec's limits (100 filters, 500 values in one, 5,000 in all, a 500-character search) are kept, so the compiler differs from Go's:
+- All of a query's values are bound as one JSON array, `?1`, and each is read with `json_extract(?1, '$[n]')`; a list operator reads its whole list as `IN (SELECT value FROM json_each(?1, '$[n]'))`. A query then uses one parameter however many values it holds, and values still never appear in the SQL text.
+- Search is `instr(lower(column), lower(text)) > 0`, which has no pattern length limit and needs no escaping.
+- Conditions are joined into a balanced tree of `AND`s, so 100 filters and their defaults nest about seven deep rather than a hundred.
+- `labels isAll` counts the issue's labels among the given names and compares the count with the number of distinct names given, one expression rather than one `EXISTS` per name, which also keeps the statement short.
+
+Alternative: the Go shape with smaller Worker limits (about 40 filters, 90 values, a 20-character search), recorded as a difference in the spec. Rejected so the view a list accepts is the same in both apps.
+
 ### Matching ignoring case
-SQLite's `LIKE` already ignores ASCII case, so search is `title LIKE ? ESCAPE '\'` with the pattern's `%`, `_` and `\` escaped. `person` compares `waiting_on` and `owed_to` with `COLLATE NOCASE`. `labels` compares `labels.name`, which is `NOCASE` by its column. The `title` sort is `i.title COLLATE NOCASE` and the `name` sort is `p.name`.
+SQLite's `lower()` folds ASCII letters only, so search compares `lower()` of both sides. `person` compares `waiting_on` and `owed_to` with `COLLATE NOCASE`. `labels` compares `labels.name`, which is `NOCASE` by its column, and keeps that collation through `IN (SELECT ... json_each ...)`. The `title` sort is `i.title COLLATE NOCASE` and the `name` sort is `p.name`.
 
 ### The page result and the API
 `Page<T>` in `shared/types.ts` gains `view`, the applied view, which can be passed back as given. The Workspace's RPC methods `listIssues(view)`, `listProjects(view)` and `listHistory(view)` take `unknown` and parse it inside the object. The HTTP routes `GET /api/issues`, `GET /api/projects` and `GET /api/history` read `?view=` with `readJson` and pass the value on. `GET /api/issues/:id/history` stays as a shortcut for the view `issue_id is :id` and returns that page. The stand-in query parameters and RPC inputs are removed; nothing outside this repo uses them yet.

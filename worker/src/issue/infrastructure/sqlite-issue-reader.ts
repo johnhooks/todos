@@ -1,8 +1,11 @@
-import { pageOf, pageOffset } from "../../shared/domain/page";
-import type { Sql, SqlValue } from "../../shared/infrastructure/sql";
-import type { IssueId, Page } from "../../shared/types";
+import { pageOf } from "../../query/domain/page";
+import { compileSql } from "../../query/infrastructure/compile-sql";
+import type { AppliedView, Page } from "../../query/types";
+import type { Sql } from "../../shared/infrastructure/sql";
+import type { IssueId } from "../../shared/types";
 import type { IssueReader } from "../domain/contracts/issue-reader";
-import type { CommentView, IssueDetailView, IssueListQuery, IssueSummaryView } from "../types";
+import type { CommentView, IssueDetailView, IssueSummaryView } from "../types";
+import { issueListSql } from "./issue-list-sql";
 import { type IssueRow, issueState } from "./rows";
 
 interface SummaryRow extends IssueRow {
@@ -66,32 +69,19 @@ export class SqliteIssueReader implements IssueReader {
     };
   }
 
-  list(q: IssueListQuery): Page<IssueSummaryView> {
-    const where = ["i.deleted_at IS NULL"];
-    const args: SqlValue[] = [];
-    if (q.statuses.length > 0) {
-      where.push(`i.status IN (${q.statuses.map(() => "?").join(", ")})`);
-      args.push(...q.statuses);
+  list(view: AppliedView, today: string): Page<IssueSummaryView> {
+    const c = compileSql(view, issueListSql(today));
+    const where = c.where === "" ? "" : `WHERE ${c.where}`;
+    const count = `SELECT count(*) AS n FROM issues i ${where}`;
+    const total = this.#sql.one<{ n: number }>(count, ...c.args.bindFor(count))?.n ?? 0;
+    if (c.skip) {
+      return pageOf([], view, total);
     }
-    if (q.projectId !== null) {
-      where.push("i.project_id = ?");
-      args.push(q.projectId);
-    }
-    // A snoozed issue is left out until its date.
-    where.push("(i.snoozed_until IS NULL OR i.snoozed_until <= ?)");
-    args.push(q.today);
-    const clause = `WHERE ${where.join(" AND ")}`;
-
-    const total =
-      this.#sql.one<{ n: number }>(`SELECT count(*) AS n FROM issues i ${clause}`, ...args)?.n ?? 0;
-    const { perPage } = q.paging;
-    const offset = pageOffset(q.paging, total);
-    const limit = perPage === 0 ? "" : ` LIMIT ${perPage} OFFSET ${offset ?? 0}`;
-    const rows =
-      offset === null
-        ? []
-        : this.#sql.all<SummaryRow>(`${summary} ${clause} ${defaultOrder}${limit}`, ...args);
-    return pageOf(rows.map(toSummary), q.paging, total);
+    const limit =
+      c.limit > 0 ? ` LIMIT ${c.args.value(c.limit)} OFFSET ${c.args.value(c.offset)}` : "";
+    const page = `${summary} ${where} ORDER BY ${c.orderBy}${limit}`;
+    const rows = this.#sql.all<SummaryRow>(page, ...c.args.bindFor(page));
+    return pageOf(rows.map(toSummary), view, total);
   }
 }
 
