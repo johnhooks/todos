@@ -72,7 +72,19 @@ They come before `import-todo-md`, one at a time in the order listed:
 `add-cli-links` and `polish-cli-errors` both change the cli spec's JSON output
 requirement, so the second to be archived merges the first's text.
 
-### 3. MCP
+### 3. Worker
+
+The app moves to a Cloudflare Worker in TypeScript, with everything in one Durable
+Object's SQLite database; `docs/plans/mcp-server.md` says why. The Go app stays as the
+reference until the port matches its specs. The Decisions above still describe the Go
+plan and are rewritten in their own change.
+
+| Change | Covers | Status |
+|---|---|---|
+| `add-worker-scaffold` | `worker/`: the `Workspace` Durable Object with the whole schema; issues, projects, labels, comments and history in hexagonal layers; a local HTTP API; Worker checks in `make check` | done |
+| `port-list-query` | Views for issues, projects and history as `list-query` describes; strict JSON for views; a `TIME_ZONE` setting for days | proposed |
+
+### 4. MCP
 
 | Change | Covers | Status |
 |---|---|---|
@@ -80,7 +92,7 @@ requirement, so the second to be archived merges the first's text.
 | `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link` | planned |
 | `add-link-refresh` | `stale_links`, `record_link_state`, the `/todos-refresh` skill | planned |
 
-### 4. Web
+### 5. Web
 
 | Change | Covers | Status |
 |---|---|---|

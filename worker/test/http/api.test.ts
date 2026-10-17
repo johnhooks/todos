@@ -78,6 +78,13 @@ describe("issues", () => {
     expect(closed.body.closed_at).toMatch(timestamp);
     expect((await send("GET", "/api/issues")).body.total).toBe(0);
     expect((await send("GET", "/api/issues?status=done")).body.total).toBe(1);
+
+    const history = await send("GET", `/api/issues/${String(body.id)}/history`);
+    expect((history.body as unknown as unknown[]).at(-1)).toMatchObject({
+      op: "update_issue",
+      via: "api",
+      reason: "shipped",
+    });
   });
 
   it("carry labels and comments, each change in their history", async () => {
