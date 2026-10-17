@@ -219,3 +219,110 @@ describe("errors", () => {
     });
   });
 });
+
+describe("write contract", () => {
+  it("clears notes and priority with null without changing omitted fields", async () => {
+    const added = await send("POST", "/api/issues", {
+      title: "Keep this title",
+      notes: "Old notes",
+      priority: "high",
+      owed_to: "Reviewer",
+    });
+    const path = `/api/issues/${String(added.body.id)}`;
+    const cleared = await send("PATCH", path, { notes: null, priority: null });
+    expect(cleared).toMatchObject({
+      status: 200,
+      body: {
+        title: "Keep this title",
+        notes: "",
+        priority: "none",
+        owed_to: "Reviewer",
+      },
+    });
+    const history = await send("GET", `${path}/history`);
+    expect((history.body as unknown as unknown[]).at(-1)).toMatchObject({
+      changes: [{ fields: { notes: ["Old notes", null], priority: ["high", null] } }],
+    });
+    for (const field of ["title", "status"]) {
+      expect(await send("PATCH", path, { [field]: null })).toMatchObject({
+        status: 400,
+        body: { error: { field } },
+      });
+    }
+    expect((await send("GET", path)).body).toEqual(cleared.body);
+  });
+
+  it("records label reasons and rejects invalid metadata without changing labels", async () => {
+    const added = await send("POST", "/api/issues", { title: "Example" });
+    const path = `/api/issues/${String(added.body.id)}`;
+    expect((await send("PUT", `${path}/labels/review`, { reason: "Ready" })).status).toBe(200);
+    for (const method of ["PUT", "DELETE"]) {
+      for (const payload of [{ reason: 42 }, { reason: "bad\u0000reason" }, "{bad json"]) {
+        expect((await send(method, `${path}/labels/review`, payload)).status).toBe(400);
+      }
+    }
+    expect((await send("GET", path)).body.labels).toEqual(["review"]);
+    expect((await send("DELETE", `${path}/labels/review`, { reason: "Reviewed" })).status).toBe(
+      200,
+    );
+    const history = await send("GET", `${path}/history`);
+    expect((history.body as unknown as unknown[]).slice(1)).toMatchObject([
+      { op: "add_label", via: "api", reason: "Ready" },
+      { op: "remove_label", via: "api", reason: "Reviewed" },
+    ]);
+  });
+
+  it("rejects unknown and unsupported body keys before applying any changes", async () => {
+    const added = await send("POST", "/api/issues", { title: "Original" });
+    const path = `/api/issues/${String(added.body.id)}`;
+    for (const field of ["parent_id", "source", "titel", "__proto__", "constructor"]) {
+      expect(await send("PATCH", path, { title: "Changed", [field]: "ignored?" })).toMatchObject({
+        status: 400,
+        body: { error: { code: "invalid", field } },
+      });
+    }
+    for (const [method, route, payload] of [
+      ["POST", "/api/issues", { title: "New", unknown: true }],
+      ["POST", "/api/projects", { name: "Project", unknown: true }],
+      ["POST", `${path}/comments`, { body: "Comment", unknown: true }],
+      ["PUT", `${path}/labels/review`, { unknown: true }],
+      ["DELETE", `${path}/labels/review`, { unknown: true }],
+    ] as const) {
+      expect(await send(method, route, payload)).toMatchObject({
+        status: 400,
+        body: { error: { code: "invalid", field: "unknown" } },
+      });
+    }
+    expect((await send("GET", path)).body).toEqual(added.body);
+    expect((await send("GET", `${path}/history`)).body).toHaveLength(1);
+    expect((await send("GET", "/api/issues")).body.total).toBe(1);
+    expect((await send("GET", "/api/projects")).body.total).toBe(0);
+  });
+});
+
+describe("large page numbers", () => {
+  it("returns empty pages with totals rather than overflowing SQLite offsets", async () => {
+    await send("POST", "/api/issues", { title: "One" });
+    await send("POST", "/api/projects", { name: "One" });
+    const max = Number.MAX_SAFE_INTEGER;
+    for (const route of ["/api/issues", "/api/projects"]) {
+      for (const [page, size] of [
+        [max, max],
+        [max, 2],
+        [max, 0],
+        [2, max],
+      ]) {
+        expect(
+          await send("GET", `${route}?page=${String(page)}&per_page=${String(size)}`),
+        ).toMatchObject({
+          status: 200,
+          body: { items: [], total: 1, total_pages: 1 },
+        });
+      }
+      expect(await send("GET", `${route}?page=1&per_page=${String(max)}`)).toMatchObject({
+        status: 200,
+        body: { total: 1, total_pages: 1, items: [{ id: 1 }] },
+      });
+    }
+  });
+});

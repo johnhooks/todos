@@ -1,4 +1,4 @@
-import { pageOf } from "../../shared/domain/page";
+import { pageOf, pageOffset } from "../../shared/domain/page";
 import type { Sql, SqlValue } from "../../shared/infrastructure/sql";
 import type { IssueId, Page } from "../../shared/types";
 import type { IssueReader } from "../domain/contracts/issue-reader";
@@ -84,10 +84,11 @@ export class SqliteIssueReader implements IssueReader {
 
     const total =
       this.#sql.one<{ n: number }>(`SELECT count(*) AS n FROM issues i ${clause}`, ...args)?.n ?? 0;
-    const { page, perPage } = q.paging;
-    const limit = perPage === 0 ? "" : ` LIMIT ${perPage} OFFSET ${(page - 1) * perPage}`;
+    const { perPage } = q.paging;
+    const offset = pageOffset(q.paging, total);
+    const limit = perPage === 0 ? "" : ` LIMIT ${perPage} OFFSET ${offset ?? 0}`;
     const rows =
-      perPage === 0 && page > 1
+      offset === null
         ? []
         : this.#sql.all<SummaryRow>(`${summary} ${clause} ${defaultOrder}${limit}`, ...args);
     return pageOf(rows.map(toSummary), q.paging, total);

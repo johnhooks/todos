@@ -1,4 +1,4 @@
-import { pageOf } from "../../shared/domain/page";
+import { pageOf, pageOffset } from "../../shared/domain/page";
 import type { Sql, SqlValue } from "../../shared/infrastructure/sql";
 import type { Page, ProjectId } from "../../shared/types";
 import type { ProjectReader } from "../domain/contracts/project-reader";
@@ -37,11 +37,12 @@ export class SqliteProjectReader implements ProjectReader {
     const total =
       this.#sql.one<{ n: number }>(`SELECT count(*) AS n FROM projects p ${clause}`, ...args)?.n ??
       0;
-    const { page, perPage } = q.paging;
-    const limit = perPage === 0 ? "" : ` LIMIT ${perPage} OFFSET ${(page - 1) * perPage}`;
+    const { perPage } = q.paging;
+    const offset = pageOffset(q.paging, total);
+    const limit = perPage === 0 ? "" : ` LIMIT ${perPage} OFFSET ${offset ?? 0}`;
     // Undated projects last, then by name.
     const rows =
-      perPage === 0 && page > 1
+      offset === null
         ? []
         : this.#sql.all<ViewRow>(
             `${select} ${clause} ORDER BY p.target_on IS NULL, p.target_on, p.name, p.id${limit}`,

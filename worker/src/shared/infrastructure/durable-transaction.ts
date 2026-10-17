@@ -1,4 +1,4 @@
-import type { Transaction } from "../domain/contracts/transaction";
+import type { SyncResult, Transaction } from "../domain/contracts/transaction";
 
 // DurableTransaction holds per-object state, its depth and after-commit queue,
 // so every collaborator must share one instance: register it as a singleton.
@@ -14,7 +14,7 @@ export class DurableTransaction implements Transaction {
     this.#storage = storage;
   }
 
-  run<T>(fn: () => T): T {
+  run<T>(fn: () => T & SyncResult<T>): T {
     return this.#depth === 0 ? this.#outer(fn) : this.#inner(fn);
   }
 
@@ -70,8 +70,9 @@ export class DurableTransaction implements Transaction {
   }
 }
 
-// synchronous turns an async callback into a rollback instead of a silent
-// commit of whatever ran before its first await.
+// Runtime fallback for untyped callers: roll back work before the first await.
+// This cannot cancel an async continuation. The run signature rejects Promise-like
+// returns at compile time so typed callers cannot start one in the first place.
 function synchronous<T>(fn: () => T): T {
   const result = fn();
   if (result instanceof Promise) {

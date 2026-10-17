@@ -13,6 +13,14 @@ export function object(value: unknown): Json {
   return value as Json;
 }
 
+// Refuse typos and unsupported edits instead of silently dropping them.
+export function allowedKeys(body: Json, keys: readonly string[]): Json {
+  for (const key of Object.keys(body)) {
+    if (!keys.includes(key)) throw new InvalidError(key, `${key} is not a supported field.`);
+  }
+  return body;
+}
+
 export function text(body: Json, key: string): string | undefined {
   const v = body[key];
   if (v === undefined) return undefined;

@@ -33,6 +33,7 @@ describe("DurableTransaction", () => {
     await inStorage((storage) => {
       const sql = new Sql(storage.sql);
       expect(() =>
+        // @ts-expect-error Async callbacks are forbidden; exercise the runtime fallback.
         new DurableTransaction(storage).run(async () => {
           add(sql, "before the await");
           await Promise.resolve();

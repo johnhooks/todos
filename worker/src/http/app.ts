@@ -5,6 +5,7 @@ import { InvalidError } from "../shared/domain/invalid-error";
 import type { ErrorBody, Outcome, WriteMeta } from "../workspace/types";
 import {
   type Json,
+  allowedKeys,
   list,
   nullableId,
   nullableText,
@@ -34,14 +35,16 @@ function respond<T>(c: App, result: Outcome<T>, status: ContentfulStatusCode = 2
     : c.json({ error: result.error }, statuses[result.error.code]);
 }
 
-async function json(c: App): Promise<Json> {
+async function json(c: App, keys: readonly string[], optional = false): Promise<Json> {
   let body: unknown;
   try {
-    body = await c.req.json();
+    const raw = await c.req.text();
+    if (optional && raw === "") return {};
+    body = JSON.parse(raw) as unknown;
   } catch {
     throw new InvalidError("body", "The body must be valid JSON.");
   }
-  return object(body);
+  return allowedKeys(object(body), keys);
 }
 
 // Writes through this API record `api` as their entry point, and the body's
@@ -56,12 +59,25 @@ function id(c: App, key = "id"): number {
   return n;
 }
 
-function issueFields(body: Json) {
+const issueKeys = [
+  "title",
+  "notes",
+  "status",
+  "priority",
+  "waiting_on",
+  "owed_to",
+  "due_on",
+  "snoozed_until",
+  "project_id",
+  "reason",
+];
+
+function issueFields(body: Json, patch = false) {
   return pick({
     title: text(body, "title"),
-    notes: text(body, "notes"),
+    notes: patch && body.notes === null ? "" : text(body, "notes"),
     status: text(body, "status"),
-    priority: text(body, "priority"),
+    priority: patch && body.priority === null ? "none" : text(body, "priority"),
     waitingOn: nullableText(body, "waiting_on"),
     owedTo: nullableText(body, "owed_to"),
     dueOn: nullableText(body, "due_on"),
@@ -92,7 +108,7 @@ app.get("/api/issues", async (c) =>
 );
 
 app.post("/api/issues", async (c) => {
-  const body = await json(c);
+  const body = await json(c, [...issueKeys, "source", "parent_id"]);
   const input = {
     ...issueFields(body),
     ...pick({ source: text(body, "source"), parentId: nullableId(body, "parent_id") }),
@@ -104,12 +120,12 @@ app.post("/api/issues", async (c) => {
 app.get("/api/issues/:id", async (c) => respond(c, await workspace(c).getIssue(id(c))));
 
 app.patch("/api/issues/:id", async (c) => {
-  const body = await json(c);
-  return respond(c, await workspace(c).updateIssue(id(c), issueFields(body), meta(body)));
+  const body = await json(c, issueKeys);
+  return respond(c, await workspace(c).updateIssue(id(c), issueFields(body, true), meta(body)));
 });
 
 app.post("/api/issues/:id/comments", async (c) => {
-  const body = await json(c);
+  const body = await json(c, ["body", "reason"]);
   return respond(
     c,
     await workspace(c).addComment(id(c), requiredText(body, "body"), meta(body)),
@@ -117,13 +133,15 @@ app.post("/api/issues/:id/comments", async (c) => {
   );
 });
 
-app.put("/api/issues/:id/labels/:name", async (c) =>
-  respond(c, await workspace(c).addLabel(id(c), c.req.param("name"), { via: "api" })),
-);
+app.put("/api/issues/:id/labels/:name", async (c) => {
+  const body = await json(c, ["reason"], true);
+  return respond(c, await workspace(c).addLabel(id(c), c.req.param("name"), meta(body)));
+});
 
-app.delete("/api/issues/:id/labels/:name", async (c) =>
-  respond(c, await workspace(c).removeLabel(id(c), c.req.param("name"), { via: "api" })),
-);
+app.delete("/api/issues/:id/labels/:name", async (c) => {
+  const body = await json(c, ["reason"], true);
+  return respond(c, await workspace(c).removeLabel(id(c), c.req.param("name"), meta(body)));
+});
 
 app.get("/api/issues/:id/history", async (c) => respond(c, await workspace(c).issueHistory(id(c))));
 
@@ -141,7 +159,7 @@ app.get("/api/projects", async (c) =>
 );
 
 app.post("/api/projects", async (c) => {
-  const body = await json(c);
+  const body = await json(c, ["name", "description", "status", "target_on", "reason"]);
   const input = {
     ...pick({
       description: text(body, "description"),
