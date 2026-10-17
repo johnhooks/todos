@@ -9,10 +9,17 @@ Claude sessions and a web page come next; see `docs/roadmap.md`.
 ```shell
 make build   # ./todos
 make test    # go test ./...
-make fmt     # gofmt -w .
-make check   # formatting, golangci-lint, tests, tests with -race; run before committing
+make fmt     # gofmt -w cmd internal
+make check   # Go and Worker checks and tests; run before committing
 make fuzz    # fuzz link parsing and views, 30s each; FUZZTIME=5m for longer
+
+make worker-install   # the Worker's dependencies, with pnpm
+make worker-dev       # the Worker on http://localhost:8787
 ```
+
+`worker/` is the Cloudflare Worker the app is moving to (see
+`docs/plans/mcp-server.md`): TypeScript, with the list in one Durable Object's
+SQLite database. It needs Node 22 and pnpm.
 
 `make check` needs golangci-lint v2 built with Go 1.27 or later:
 `GOTOOLCHAIN=go1.27.2 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.

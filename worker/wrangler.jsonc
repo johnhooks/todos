@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "todos",
+  "main": "src/index.ts",
+  // Held at a date the pinned workerd and the test pool's workerd both know;
+  // moved deliberately, with the versions.
+  "compatibility_date": "2026-08-15",
+  "durable_objects": {
+    "bindings": [{ "name": "WORKSPACE", "class_name": "Workspace" }],
+  },
+  // SQLite from the first migration: a class created with key-value storage
+  // cannot be switched to SQLite later.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Workspace"] }],
+  "observability": { "enabled": true },
+}

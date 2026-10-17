@@ -4,6 +4,10 @@ go 1.27.0
 
 toolchain go1.27.2
 
+// The Worker is a separate TypeScript project; its node_modules is no place
+// for ./... to look.
+ignore ./worker
+
 require (
 	github.com/spf13/cobra v1.10.2
 	modernc.org/sqlite v1.60.1
