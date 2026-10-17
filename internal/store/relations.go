@@ -194,8 +194,8 @@ func recordRelation(ctx context.Context, tx *sql.Tx, rel relationRow, kind Chang
 }
 
 // checkBlockingLoop rejects rel when its blocked issue already blocks its
-// blocker through live issues. Relations through deleted issues are hidden,
-// so they do not count; restoring one may close a loop, which is accepted.
+// blocker through preserved relations, including deleted issues. Keeping those
+// paths in the check prevents restore from introducing a dependency loop.
 func checkBlockingLoop(ctx context.Context, tx *sql.Tx, rel relationRow) error {
 	var found int
 	err := tx.QueryRowContext(ctx, `WITH RECURSIVE reach(id) AS (
@@ -203,8 +203,7 @@ func checkBlockingLoop(ctx context.Context, tx *sql.Tx, rel relationRow) error {
 			UNION
 			SELECT r.related_id FROM issue_relations r
 			JOIN reach ON r.issue_id = reach.id
-			JOIN issues i ON i.id = r.related_id
-			WHERE r.kind = 'blocks' AND i.deleted_at IS NULL
+			WHERE r.kind = 'blocks'
 		)
 		SELECT COUNT(*) FROM reach WHERE id = ?`, rel.to, rel.from).Scan(&found)
 	if err != nil {

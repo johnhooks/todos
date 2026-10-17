@@ -118,3 +118,31 @@ func TestBlockedInLists(t *testing.T) {
 		}
 	})
 }
+
+func TestDependencyLoopAfterRestore(t *testing.T) {
+	newDB(t)
+	a, b, c := addJSON(t, "First step"), addJSON(t, "Middle step"), addJSON(t, "Last step")
+	mustRun(t, "relate", itoa(a.ID), "--blocks", itoa(b.ID))
+	mustRun(t, "relate", itoa(b.ID), "--blocks", itoa(c.ID))
+	mustRun(t, "rm", itoa(b.ID))
+	if r := run(t, "relate", itoa(c.ID), "--blocks", itoa(a.ID)); r.code != 1 || !strings.Contains(r.stderr, "already blocks") {
+		t.Fatalf("exit %d, stderr %q; want dependency conflict", r.code, r.stderr)
+	}
+	mustRun(t, "restore", itoa(b.ID))
+	for _, tt := range []struct {
+		id   int64
+		want []relationOut
+	}{
+		{a.ID, []relationOut{{Kind: "blocks", IssueID: b.ID, Title: b.Title, Status: "open"}}},
+		{b.ID, []relationOut{
+			{Kind: "blocks", IssueID: c.ID, Title: c.Title, Status: "open"},
+			{Kind: "blocked_by", IssueID: a.ID, Title: a.Title, Status: "open"},
+		}},
+		{c.ID, []relationOut{{Kind: "blocked_by", IssueID: b.ID, Title: b.Title, Status: "open"}}},
+	} {
+		d := decode[issueDetailOut](t, mustRun(t, "show", itoa(tt.id), "--json").stdout)
+		if !slices.Equal(d.Relations, tt.want) {
+			t.Errorf("issue %d relations = %+v, want %+v", tt.id, d.Relations, tt.want)
+		}
+	}
+}

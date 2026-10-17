@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -304,7 +305,7 @@ func TestBlockingLoop(t *testing.T) {
 			relate(t, s, 1, RelationBlocks, 2)
 			relate(t, s, 2, RelationBlocks, 3)
 			mustDelete(t, s, 2)
-		}, issue: 3, kind: RelationBlocks, other: 1},
+		}, issue: 3, kind: RelationBlocks, other: 1, wantErr: errs.Conflict},
 		{name: "two blockers of one issue", setup: func(s *Store) {
 			relate(t, s, 1, RelationBlocks, 3)
 		}, issue: 2, kind: RelationBlocks, other: 3},
@@ -570,6 +571,102 @@ func TestPurgeRelations(t *testing.T) {
 		}
 		if got := sides(relationsOf(t, s, 2)); len(got) != 0 {
 			t.Errorf("issue 2 relations = %q, want none", got)
+		}
+	})
+}
+
+func TestBlockingLoopAfterDelete(t *testing.T) {
+	for _, kind := range []RelationKind{RelationBlocks, RelationBlockedBy} {
+		t.Run(string(kind), func(t *testing.T) {
+			ctx := context.Background()
+			s, c := newTestStore(t)
+			fourIssues(t, s)
+			relate(t, s, 1, RelationBlocks, 2)
+			relate(t, s, 2, RelationBlocks, 3)
+			mustDelete(t, s, 2)
+			before1, before3 := mustGet(t, s, 1), mustGet(t, s, 3)
+			beforeHistory := history(t, s, query.View{})
+			if len(before3.BlockedBy) != 0 || len(before3.Relations) != 0 {
+				t.Fatal("deleted blocker remains visible or active")
+			}
+			c.advance(time.Hour)
+			from, to := int64(3), int64(1)
+			if kind == RelationBlockedBy {
+				from, to = to, from
+			}
+			if err := s.AddRelation(ctx, from, kind, to); !errors.Is(err, errs.Conflict) {
+				t.Fatalf("AddRelation() = %v, want conflict", err)
+			}
+			if !reflect.DeepEqual(mustGet(t, s, 1), before1) || !reflect.DeepEqual(mustGet(t, s, 3), before3) {
+				t.Error("rejection changed an endpoint")
+			}
+			if !reflect.DeepEqual(history(t, s, query.View{}), beforeHistory) {
+				t.Error("rejection changed history")
+			}
+			if err := s.RestoreIssue(ctx, 2); err != nil {
+				t.Fatal(err)
+			}
+			for id, want := range map[int64][]string{
+				1: {"blocks 2"}, 2: {"blocks 3", "blocked_by 1"}, 3: {"blocked_by 2"},
+			} {
+				if got := sides(relationsOf(t, s, id)); !slices.Equal(got, want) {
+					t.Errorf("issue %d relations = %v, want %v", id, got, want)
+				}
+			}
+			if got := mustGet(t, s, 3).BlockedBy; !slices.Equal(got, []int64{2}) {
+				t.Errorf("restored blockers = %v, want [2]", got)
+			}
+		})
+	}
+}
+
+func TestBlockingLoopPreservedPaths(t *testing.T) {
+	ctx := context.Background()
+	for _, status := range []Status{StatusDone, StatusDropped} {
+		t.Run(string(status), func(t *testing.T) {
+			s, _ := newTestStore(t)
+			fourIssues(t, s)
+			relate(t, s, 1, RelationBlocks, 2)
+			relate(t, s, 2, RelationBlocks, 3)
+			mustUpdate(t, s, 2, IssuePatch{Status: &status})
+			if err := s.AddRelation(ctx, 3, RelationBlocks, 1); !errors.Is(err, errs.Conflict) {
+				t.Fatalf("AddRelation() = %v, want conflict", err)
+			}
+		})
+	}
+	t.Run("no return path", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		fourIssues(t, s)
+		relate(t, s, 1, RelationBlocks, 2)
+		relate(t, s, 2, RelationBlocks, 3)
+		mustDelete(t, s, 2)
+		relate(t, s, 3, RelationBlocks, 4)
+	})
+	t.Run("purged path", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		fourIssues(t, s)
+		relate(t, s, 1, RelationBlocks, 2)
+		relate(t, s, 2, RelationBlocks, 3)
+		mustDelete(t, s, 2)
+		if err := s.PurgeIssue(ctx, 2); err != nil {
+			t.Fatal(err)
+		}
+		relate(t, s, 3, RelationBlocks, 1)
+	})
+	t.Run("legacy loop terminates", func(t *testing.T) {
+		s, c := newTestStore(t)
+		fourIssues(t, s)
+		relate(t, s, 1, RelationBlocks, 2)
+		relate(t, s, 2, RelationBlocks, 3)
+		// Seed the loop an older version could create through delete/restore.
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO issue_relations (issue_id, related_id, kind, created_at) VALUES (3, 1, 'blocks', ?)`, formatTime(c.t)); err != nil {
+			t.Fatal(err)
+		}
+		bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		// Walking from 1 visits the legacy loop but never reaches 4.
+		if err := s.AddRelation(bounded, 4, RelationBlocks, 1); err != nil {
+			t.Fatalf("addition beside legacy loop failed: %v", err)
 		}
 	})
 }
