@@ -32,6 +32,7 @@ export function parseView(value: unknown): View {
   const top = object(value, [], "view");
   const out: { -readonly [K in keyof View]: View[K] } = {};
   for (const [key, v] of Object.entries(top)) {
+    if (!viewKeys.includes(key)) throw unknownKey([key]);
     if (v === null) continue;
     switch (key) {
       case "search":

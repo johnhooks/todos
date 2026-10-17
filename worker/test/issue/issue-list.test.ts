@@ -167,6 +167,21 @@ describe("searching issues", () => {
 });
 
 describe("snoozed and deleted issues", () => {
+  it.each([false, true, "both"] as const)("rejects 500 snooze values: %s", async (value) => {
+    await inContainer((w) => {
+      const add = w.c.get(issueTokens.addIssue);
+      add.execute({ title: "awake" });
+      add.execute({ title: "snoozed", snoozedUntil: "2026-11-01" });
+      const values = Array.from({ length: maxFilterValues }, (_, i) =>
+        value === "both" ? i % 2 === 0 : value,
+      );
+      expect(fails(() => list(w, { filters: [f("snoozed", "isAny", values)] }))).toMatchObject({
+        code: "invalid",
+        field: "filters[0]",
+      });
+    });
+  });
+
   it("are left out by default and listed when asked for", async () => {
     await inContainer((w) => {
       const add = w.c.get(issueTokens.addIssue);
@@ -443,6 +458,22 @@ describe("days in the time zone", () => {
       w.clock.set("2026-10-15T05:00:00Z");
       expect(titles(w)).toEqual(["snoozed"]);
     }, "America/Chicago");
+  });
+
+  it("keeps adjacent date filters separate across a skipped midnight", async () => {
+    await inContainer((w) => {
+      const add = w.c.get(issueTokens.addIssue);
+      w.clock.set("2026-09-06T03:30:00Z");
+      add.execute({ title: "previous day" });
+      w.clock.set("2026-09-06T04:00:00Z");
+      add.execute({ title: "first instant" });
+      expect(titles(w, { filters: [f("created_at", "on", "2026-09-05")] })).toEqual([
+        "previous day",
+      ]);
+      expect(titles(w, { filters: [f("created_at", "on", "2026-09-06")] })).toEqual([
+        "first instant",
+      ]);
+    }, "America/Santiago");
   });
 
   it("uses UTC days with no setting", async () => {

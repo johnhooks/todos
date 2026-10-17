@@ -12,6 +12,7 @@ import type {
   View,
 } from "../types";
 import { decode } from "./decode";
+import { enumValues } from "./enum-values";
 import { maxFilters, maxFilterValues, maxSearch, maxValues } from "./limits";
 
 const listOperators = new Set<string>(["isAny", "isNone", "isAll"]);
@@ -158,11 +159,18 @@ function applyFilter(i: number, f: Filter, spec: ListSpec, zone: Zone): AppliedF
     if (!Array.isArray(f.value) || f.value.length === 0) {
       throw fail(`${f.field} ${operator} needs a list of one or more values.`);
     }
+    const members = enumValues(field);
+    if (members !== undefined && f.value.length > members.length) {
+      throw fail(`${f.field} ${operator} accepts at most ${members.length} values.`);
+    }
     values = (f.value as unknown[]).map((x) => {
       const r = decode(field, x, zone);
       if (!r.ok) throw fail(`each ${f.field} value ${r.message}.`);
       return r.value;
     });
+    if (members !== undefined && new Set(values).size !== values.length) {
+      throw fail(`${f.field} ${operator} needs distinct values.`);
+    }
   } else if (f.value === null || f.value === undefined) {
     if (field.nullable !== true || (operator !== "is" && operator !== "isNot")) {
       throw fail(`${f.field} ${operator} needs a value.`);

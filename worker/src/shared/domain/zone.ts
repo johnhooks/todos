@@ -31,15 +31,34 @@ export class Zone {
     this.name = this.#format.resolvedOptions().timeZone;
   }
 
-  // startOfDay is the instant a day starts in the zone. The offset is taken at
-  // the guess and again at the result, since a daylight-saving change between
-  // UTC midnight and local midnight moves it.
+  // Resolve midnight using the offsets on both sides of the date. If it
+  // repeats, take its first occurrence. If it does not exist, find the
+  // transition that first reaches the date (also covering a skipped day).
   startOfDay(date: string): Timestamp {
     const [y, m, d] = date.split("-").map(Number) as [number, number, number];
     const wall = Date.UTC(y, m - 1, d);
-    let t = wall - this.#offset(wall);
-    t = wall - this.#offset(t);
-    return toTimestamp(new Date(t));
+    const span = 2 * 86_400_000;
+    const offsets = new Set([
+      this.#offset(wall - span),
+      this.#offset(wall),
+      this.#offset(wall + span),
+    ]);
+    const candidates = [...offsets].map((offset) => wall - offset).sort((a, b) => a - b);
+    for (const t of candidates) {
+      if (t + this.#offset(t) === wall) return toTimestamp(new Date(t));
+    }
+
+    // No midnight exists: the offset increased across it. Search in whole
+    // seconds, matching the precision of stored timestamps and IANA offsets.
+    let low = Math.floor((wall - span) / 1000);
+    let high = Math.floor((wall + span) / 1000);
+    while (high - low > 1) {
+      const mid = Math.floor((low + high) / 2);
+      const t = mid * 1000;
+      if (t + this.#offset(t) >= wall) high = mid;
+      else low = mid;
+    }
+    return toTimestamp(new Date(high * 1000));
   }
 
   // today is the zone's date at now.

@@ -243,10 +243,27 @@ func (d Definition) filter(i int, f Filter) (string, []any, error) {
 		if !ok || len(list) == 0 {
 			return fail("%s %s needs a list of one or more values.", f.Field, f.Operator)
 		}
+		limit := -1
+		switch field.Kind {
+		case Bool:
+			limit = len(booleanValues)
+		case Enum:
+			limit = len(field.Values)
+		}
+		if limit >= 0 && len(list) > limit {
+			return fail("%s %s accepts at most %d values.", f.Field, f.Operator, limit)
+		}
+		seen := make(map[any]bool)
 		for _, x := range list {
 			v, msg := field.decode(x, d.Location)
 			if msg != "" {
 				return fail("each %s value %s.", f.Field, msg)
+			}
+			if limit >= 0 {
+				if seen[v] {
+					return fail("%s %s needs distinct values.", f.Field, f.Operator)
+				}
+				seen[v] = true
 			}
 			vals = append(vals, v)
 		}

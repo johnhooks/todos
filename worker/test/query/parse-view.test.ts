@@ -96,8 +96,8 @@ describe("a view given as an object", () => {
     expect(parseView(undefined)).toEqual({});
   });
 
-  it("refuses a key in another case", () => {
-    expect(fails(() => parseView({ PERPAGE: 1 }))).toMatchObject({
+  it.each([1, null])("refuses a key in another case with value %s", (value) => {
+    expect(fails(() => parseView({ PERPAGE: value }))).toMatchObject({
       code: "invalid",
       field: "PERPAGE",
     });

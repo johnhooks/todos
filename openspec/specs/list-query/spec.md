@@ -53,6 +53,21 @@ A date SHALL be `YYYY-MM-DD` and a time SHALL be RFC 3339 with an offset. A date
 - **WHEN** issues are listed with `status` `isAny` and an empty list
 - **THEN** it is rejected as invalid
 
+### Requirement: Enum selections
+List filters on enum fields SHALL contain only distinct members of the field's declared enum and SHALL contain no more values than that enum has members. Boolean fields SHALL use the enum of JSON values `true` and `false`, so their list filters accept one or two distinct booleans. Strings and numbers SHALL NOT substitute for booleans. These rules apply to every list operator a field supports; text and id lists keep their existing limits.
+
+#### Scenario: Both booleans
+- **WHEN** issues are listed with `snoozed` `isAny` `[true,false]`
+- **THEN** both snoozed and unsnoozed issues may match, subject to the other filters
+
+#### Scenario: Repeated member
+- **WHEN** a list filter selects `[false,false]` for a boolean field or `["open","open"]` for a status enum
+- **THEN** it is rejected as invalid, naming the filter
+
+#### Scenario: Too many enum values
+- **WHEN** a list filter holds three values for a boolean field
+- **THEN** it is rejected as invalid, naming the filter and the maximum of two values
+
 ### Requirement: Fields are fixed
 Each list SHALL define the fields it can filter and sort by, and for each field the operators it accepts and the type of its value. A filter on a field the list does not define, an operator the field does not accept, a value of the wrong type or outside the field's allowed values, and a sort on a field that cannot be sorted SHALL each be rejected as invalid, naming the filter by its position and the field at fault. A value's type SHALL be its JSON type: a text, enum or date field SHALL take a string and not a number, and an id field SHALL take a whole number and not a string. Nothing in a view SHALL be ignored.
 

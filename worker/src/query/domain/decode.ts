@@ -1,6 +1,7 @@
 import { isCalendarDate, nextDay, toTimestamp } from "../../shared/domain/time";
 import type { Zone } from "../../shared/domain/zone";
 import type { Decoded, FieldSpec } from "../types";
+import { booleanValues } from "./enum-values";
 
 export type DecodeResult =
   { readonly ok: true; readonly value: Decoded } | { readonly ok: false; readonly message: string };
@@ -23,7 +24,9 @@ export function decode(field: FieldSpec, value: unknown, zone: Zone): DecodeResu
         ? good(value)
         : bad("must be a positive whole number");
     case "bool":
-      return typeof value === "boolean" ? good(value) : bad("must be true or false");
+      return typeof value === "boolean" && booleanValues.includes(value)
+        ? good(value)
+        : bad("must be true or false");
     case "enum": {
       const members = field.values ?? [];
       return typeof value === "string" && members.includes(value)

@@ -36,6 +36,18 @@ describe("Zone", () => {
     expect(new Zone("Asia/Tokyo").today(at("2026-10-13T15:00:00Z"))).toBe("2026-10-14");
   });
 
+  it.each([
+    ["America/Santiago", "2026-09-06", "2026-09-06T04:00:00Z", 23],
+    ["America/Havana", "2026-11-01", "2026-11-01T04:00:00Z", 25],
+    ["Pacific/Apia", "2011-12-30", "2011-12-30T10:00:00Z", 0],
+  ])("resolves missing or repeated midnight in %s", (name, date, start, duration) => {
+    const zone = new Zone(name);
+    expect(zone.startOfDay(date)).toBe(start);
+    expect(hours(zone.startOfDay(date), zone.startOfDay(nextDay(date)))).toBe(duration);
+    expect(zone.today(at(new Date(Date.parse(start) - 1000).toISOString())) < date).toBe(true);
+    expect(zone.today(at(start)) >= date).toBe(true);
+  });
+
   it("refuses a name the runtime does not know", () => {
     expect(() => new Zone("Mars/Olympus_Mons")).toThrow(RangeError);
   });

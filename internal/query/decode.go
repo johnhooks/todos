@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,8 @@ const (
 	DateTime             // a date, meaning that whole local day, or an RFC 3339 time
 	Text                 // a non-empty string
 )
+
+var booleanValues = [...]bool{true, false}
 
 const dateFormat = "2006-01-02"
 
@@ -51,7 +54,7 @@ func (f Field) decode(v any, loc *time.Location) (any, string) {
 		}
 		return nil, "must be a positive whole number"
 	case Bool:
-		if b, ok := v.(bool); ok {
+		if b, ok := v.(bool); ok && slices.Contains(booleanValues[:], b) {
 			return b, ""
 		}
 		return nil, "must be true or false"

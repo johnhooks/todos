@@ -142,6 +142,20 @@ describe("applyView refuses", () => {
     expect(err.message).toContain(message);
   });
 
+  it.each([
+    ["snoozed", "isAny", [false, false], "distinct"],
+    ["snoozed", "isAny", [true, false, true], "at most 2"],
+    ["snoozed", "isAny", ["true"], "true or false"],
+    ["snoozed", "isAny", [1], "true or false"],
+    ["status", "isAny", ["open", "open"], "distinct"],
+    ["status", "isNone", ["done", "done"], "distinct"],
+    ["priority", "isAny", ["urgent", "none", "urgent"], "at most 2"],
+  ])("invalid enum selection on %s with %s: %j", (field, operator, value, message) => {
+    const err = fails(() => apply({ filters: [where(field, operator, value)] }));
+    expect(err).toMatchObject({ code: "invalid", field: "filters[0]" });
+    expect(err.message).toContain(message);
+  });
+
   it("a search on a list that cannot be searched", () => {
     expect(fails(() => apply({ search: "x" }, { ...testList, searchable: false }))).toMatchObject({
       field: "search",
@@ -150,6 +164,22 @@ describe("applyView refuses", () => {
 });
 
 describe("applyView", () => {
+  it.each([[true], [false], [true, false], [false, true]])(
+    "accepts boolean selection %j",
+    (...value) => {
+      expect(apply({ filters: [where("snoozed", "isAny", value)] }).filters[0]?.values).toEqual(
+        value,
+      );
+    },
+  );
+
+  it("accepts all enum members, even when there are more than two", () => {
+    const values = ["open", "waiting", "done", "dropped"];
+    expect(apply({ filters: [where("status", "isAny", values)] }).filters[0]?.values).toEqual(
+      values,
+    );
+  });
+
   it("runs at the limits", () => {
     const labels = Array.from({ length: maxFilterValues }, (_, i) => `l${i}`);
     const filters = [

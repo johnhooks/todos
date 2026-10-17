@@ -43,7 +43,7 @@ export function issueListSql(today: string): ListSql {
       snoozed: {
         where: (_op, values, args) => {
           const t = args.value(today);
-          const clauses = values.map((v) =>
+          const clauses = [...new Set(values)].map((v) =>
             v === true
               ? `(i.snoozed_until IS NOT NULL AND i.snoozed_until > ${t})`
               : `(i.snoozed_until IS NULL OR i.snoozed_until <= ${t})`,
