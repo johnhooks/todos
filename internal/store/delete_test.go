@@ -53,6 +53,7 @@ func mustGet(t *testing.T, s *Store, id int64) IssueDetail {
 }
 
 func TestDeletedIssueRefusesWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	tests := []struct {
@@ -107,6 +108,7 @@ func TestDeletedIssueRefusesWrites(t *testing.T) {
 }
 
 func TestDeleteIssue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("deleting a sub-tree", func(t *testing.T) {
@@ -156,6 +158,7 @@ func TestDeleteIssue(t *testing.T) {
 }
 
 func TestRestoreIssue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("restoring a sub-tree", func(t *testing.T) {
@@ -232,6 +235,7 @@ func count(t *testing.T, s *Store, query string) int {
 }
 
 func TestPurgeIssue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("purging a deleted issue", func(t *testing.T) {
@@ -299,6 +303,7 @@ func TestPurgeIssue(t *testing.T) {
 }
 
 func TestDeletedIssuesInReads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	p := mustProject(t, s, "Billing migration")
@@ -381,6 +386,7 @@ func TestDeletedIssuesInReads(t *testing.T) {
 }
 
 func TestDeleteComment(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	setup := func(t *testing.T) (*Store, *clock, Issue, Comment) {
@@ -478,6 +484,7 @@ func TestDeleteComment(t *testing.T) {
 }
 
 func TestDeleteProject(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	setup := func(t *testing.T) (*Store, *clock, Project, Issue) {

@@ -100,6 +100,7 @@ func dump(t *testing.T, db *sql.DB, table string) string {
 }
 
 func TestHistoryUpgrade(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
 	v2 := fstest.MapFS{}
@@ -176,6 +177,7 @@ func TestHistoryUpgrade(t *testing.T) {
 }
 
 func TestProvenance(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	tests := []struct {
@@ -228,6 +230,7 @@ func TestProvenance(t *testing.T) {
 }
 
 func TestFieldListsMatchColumns(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	skip := []string{"id", "created_at", "updated_at", "deleted_at", "deleted_with", "name_key"}
 
@@ -272,6 +275,7 @@ func TestFieldListsMatchColumns(t *testing.T) {
 }
 
 func TestIssueChanges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("created", func(t *testing.T) {
@@ -328,6 +332,7 @@ func TestIssueChanges(t *testing.T) {
 }
 
 func TestAttachmentChanges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	tests := []struct {
@@ -395,6 +400,7 @@ func TestAttachmentChanges(t *testing.T) {
 }
 
 func TestDeleteRestoreChanges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("one write, several records", func(t *testing.T) {
@@ -460,6 +466,7 @@ func TestDeleteRestoreChanges(t *testing.T) {
 }
 
 func TestProjectChanges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("lifecycle", func(t *testing.T) {
@@ -510,6 +517,7 @@ func TestProjectChanges(t *testing.T) {
 }
 
 func TestPurgeErasesHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	empty := `SELECT COUNT(*) FROM changesets s WHERE NOT EXISTS (SELECT 1 FROM changes c WHERE c.changeset_id = s.id)`
 
@@ -580,6 +588,7 @@ func TestPurgeErasesHistory(t *testing.T) {
 }
 
 func TestIdsNeverReused(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	tests := []struct {
@@ -647,6 +656,7 @@ func TestIdsNeverReused(t *testing.T) {
 }
 
 func TestHistoryRead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("one timeline", func(t *testing.T) {
@@ -742,6 +752,7 @@ func TestHistoryRead(t *testing.T) {
 }
 
 func TestHistoryPaging(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, c := newTestStore(t)
 	is := mustAdd(t, s, NewIssue{Title: "x"})

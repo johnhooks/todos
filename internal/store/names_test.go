@@ -56,6 +56,7 @@ func beforeNameKeys(t *testing.T, path string, stmts ...string) {
 const at = "'2026-10-01T09:00:00Z'"
 
 func TestNameKeysUpgrade(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
 	beforeNameKeys(t, path,
@@ -101,6 +102,7 @@ func TestNameKeysUpgrade(t *testing.T) {
 }
 
 func TestNamesThatClashUnderTheNewRules(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		stmt string
@@ -133,6 +135,7 @@ func TestNamesThatClashUnderTheNewRules(t *testing.T) {
 }
 
 func TestProjectNames(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tests := []struct {
 		name    string
@@ -224,6 +227,7 @@ func TestProjectNames(t *testing.T) {
 }
 
 func TestLabelNamesFold(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	a := mustAdd(t, s, NewIssue{Title: "a"})
@@ -259,6 +263,7 @@ func TestLabelNamesFold(t *testing.T) {
 }
 
 func TestFoldedSearchAndSorts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	for _, in := range []NewIssue{

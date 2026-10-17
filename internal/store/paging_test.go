@@ -23,7 +23,8 @@ func fill(t *testing.T, s *Store, n int, insert string) {
 }
 
 func TestLargePage(t *testing.T) {
-	if testing.Short() {
+	t.Parallel()
+	if testing.Short() || raceEnabled {
 		t.Skip("inserts 40,000 issues")
 	}
 	ctx := context.Background()
@@ -53,7 +54,8 @@ func TestLargePage(t *testing.T) {
 }
 
 func TestLargeHistoryPage(t *testing.T) {
-	if testing.Short() {
+	t.Parallel()
+	if testing.Short() || raceEnabled {
 		t.Skip("inserts 33,000 changesets")
 	}
 	ctx := context.Background()
@@ -86,6 +88,7 @@ func TestLargeHistoryPage(t *testing.T) {
 }
 
 func TestIssueViewLimits(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	is := mustAdd(t, s, NewIssue{Title: strings.Repeat("é", query.MaxSearch)})
@@ -151,6 +154,7 @@ func TestIssueViewLimits(t *testing.T) {
 }
 
 func TestPageTooFarToCount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	for range 3 {
@@ -178,6 +182,7 @@ func TestPageTooFarToCount(t *testing.T) {
 }
 
 func TestAppliedViewAtTheLimitsPassedBack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	mustAdd(t, s, NewIssue{Title: "open"})

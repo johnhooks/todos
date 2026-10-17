@@ -2,7 +2,11 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -20,9 +24,10 @@ func (c *clock) advance(d time.Duration) { c.t = c.t.Add(d) }
 func newTestStore(t *testing.T) (*Store, *clock) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "todos.db")
-	// Most tests are not about the log; it is tested on its own.
-	ctx := logging.ContextWithLogger(context.Background(), slog.New(slog.DiscardHandler))
-	s, err := Open(ctx, path)
+	if err := os.WriteFile(path, migrated, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(quiet(), path)
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}
@@ -30,6 +35,47 @@ func newTestStore(t *testing.T) (*Store, *clock) {
 	c := &clock{t: time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)}
 	s.now = c.now
 	return s, c
+}
+
+// Most tests are not about the log; it is tested on its own.
+func quiet() context.Context {
+	return logging.ContextWithLogger(context.Background(), slog.New(slog.DiscardHandler))
+}
+
+// migrated is a database with every migration applied, built once by TestMain
+// and copied for each test: running the migrations is most of a small test's
+// time under -race.
+var migrated []byte
+
+func TestMain(m *testing.M) {
+	var err error
+	if migrated, err = migrate(); err != nil {
+		fmt.Fprintln(os.Stderr, "building the migrated database:", err)
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+func migrate() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "todos-test-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	path := filepath.Join(dir, "todos.db")
+	s, err := Open(quiet(), path)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Close(); err != nil {
+		return nil, err
+	}
+	// Closing the last connection checkpoints the WAL into the file; a WAL
+	// left behind would hold rows the copy lacks.
+	if _, err := os.Stat(path + "-wal"); !errors.Is(err, fs.ErrNotExist) {
+		return nil, errors.New("WAL left after close")
+	}
+	return os.ReadFile(path)
 }
 
 func mustAdd(t *testing.T, s *Store, in NewIssue) Issue {

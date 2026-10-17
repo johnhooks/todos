@@ -20,6 +20,7 @@ func titlesOf(issues []Issue) []string {
 }
 
 func TestIssueViewFilters(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, c := newTestStore(t)
 	proj := mustProject(t, s, "Billing")
@@ -88,6 +89,7 @@ func TestIssueViewFilters(t *testing.T) {
 }
 
 func TestIssueViewSnoozedAndDeleted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	mustAdd(t, s, NewIssue{Title: "awake"})
@@ -135,6 +137,7 @@ func TestIssueViewSnoozedAndDeleted(t *testing.T) {
 }
 
 func TestIssueViewSorts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, c := newTestStore(t)
 	mustAdd(t, s, NewIssue{Title: "due 16th", DueOn: "2026-10-16"})
@@ -170,6 +173,7 @@ func TestIssueViewSorts(t *testing.T) {
 }
 
 func TestIssuePaging(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, c := newTestStore(t)
 	var all []int64

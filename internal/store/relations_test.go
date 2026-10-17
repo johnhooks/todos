@@ -45,6 +45,7 @@ func openAt(t *testing.T, path string, n int) *Store {
 }
 
 func TestRelationsUpgrade(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
 	s := openAt(t, path, 4)
@@ -112,6 +113,7 @@ func TestRelationsUpgrade(t *testing.T) {
 }
 
 func TestChangesWithoutRelatedIssue(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	is := mustAdd(t, s, NewIssue{Title: "Rebase the branch"})
 	mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDone)})
@@ -156,6 +158,7 @@ func fourIssues(t *testing.T, s *Store) {
 }
 
 func TestAddRelation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tests := []struct {
 		name    string
@@ -231,6 +234,7 @@ func TestAddRelation(t *testing.T) {
 }
 
 func TestRelationChanges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	fourIssues(t, s)
@@ -284,6 +288,7 @@ func describe(changes []Change) []string {
 }
 
 func TestBlockingLoop(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tests := []struct {
 		name    string
@@ -328,6 +333,7 @@ func TestBlockingLoop(t *testing.T) {
 }
 
 func TestDuplicates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tests := []struct {
 		name       string
@@ -411,6 +417,7 @@ func TestDuplicates(t *testing.T) {
 }
 
 func TestBlockedIssues(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	blocked := func(t *testing.T, s *Store, b bool) []string {
 		t.Helper()
@@ -477,6 +484,7 @@ func TestBlockedIssues(t *testing.T) {
 }
 
 func TestReadingRelations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("detail from the blocked side", func(t *testing.T) {
@@ -529,6 +537,7 @@ func TestReadingRelations(t *testing.T) {
 }
 
 func TestPurgeRelations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	purge := func(t *testing.T, s *Store, id int64) {
 		t.Helper()
@@ -576,6 +585,7 @@ func TestPurgeRelations(t *testing.T) {
 }
 
 func TestBlockingLoopAfterDelete(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []RelationKind{RelationBlocks, RelationBlockedBy} {
 		t.Run(string(kind), func(t *testing.T) {
 			ctx := context.Background()
@@ -621,6 +631,7 @@ func TestBlockingLoopAfterDelete(t *testing.T) {
 }
 
 func TestBlockingLoopPreservedPaths(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, status := range []Status{StatusDone, StatusDropped} {
 		t.Run(string(status), func(t *testing.T) {

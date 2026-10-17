@@ -48,6 +48,7 @@ func logLines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 }
 
 func TestOpenLogs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
 	v2 := fstest.MapFS{}
@@ -88,6 +89,7 @@ func TestOpenLogs(t *testing.T) {
 }
 
 func TestWriteLogs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tests := []struct {
 		name    string
@@ -166,6 +168,7 @@ func TestWriteLogs(t *testing.T) {
 }
 
 func TestInternalFailureLogsOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, buf := newLoggedStore(t, slog.LevelDebug)
 	is := mustAdd(t, s, NewIssue{Title: "First"})
@@ -194,6 +197,7 @@ func TestInternalFailureLogsOnce(t *testing.T) {
 }
 
 func TestReadLogs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tests := []struct {
 		name  string
@@ -292,6 +296,7 @@ func TestReadLogs(t *testing.T) {
 // TestNoContentInLog runs every write and read with distinctive values, some
 // rejected so their messages would quote them, and finds none in the log.
 func TestNoContentInLog(t *testing.T) {
+	t.Parallel()
 	s, buf := newLoggedStore(t, slog.LevelDebug)
 	ctx := WithReason(WithVia(context.Background(), "via-zebra"), "reason-zebra")
 	content := []string{

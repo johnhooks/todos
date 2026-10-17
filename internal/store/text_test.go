@@ -11,6 +11,7 @@ import (
 )
 
 func TestSingleLine(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		in      string
@@ -49,6 +50,7 @@ func TestSingleLine(t *testing.T) {
 }
 
 func TestMultiLine(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		in      string
@@ -73,6 +75,7 @@ func TestMultiLine(t *testing.T) {
 }
 
 func TestTextValues(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	tests := []struct {
@@ -171,6 +174,7 @@ func TestTextValues(t *testing.T) {
 }
 
 func TestStoredValueCarriedOver(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	is := mustAdd(t, s, NewIssue{Title: "x"})

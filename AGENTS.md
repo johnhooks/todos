@@ -23,6 +23,13 @@ it exists. Nothing with real tasks, names, tickets or PRs goes outside `tmp/`.
 - `ideas/` rules still apply to anything done in that repo: Slack and GitHub are
   read-only there, and `visible/` is read-only everywhere.
 
+## Testing
+
+Run `make check` before committing, with Go's test cache on. The cache reruns a
+package whenever its code or a dependency changes, so a cached pass is a real
+pass. Do not clear it or pass `-count=1` to make sure; only to time a cold run
+or chase a flaky test.
+
 ## Rules for agents
 
 - Add an item when John commits to a follow-up, or when a session leaves something he

@@ -44,6 +44,7 @@ func TestPath(t *testing.T) {
 }
 
 func TestOpenCreatesFileAndDirectories(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "a", "b", "todos.db")
 	s, err := Open(context.Background(), path)
 	if err != nil {
@@ -56,6 +57,7 @@ func TestOpenCreatesFileAndDirectories(t *testing.T) {
 }
 
 func TestOpenSetsPragmasOnEveryConnection(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	ctx := context.Background()
 
@@ -116,6 +118,7 @@ func latestVersion(t *testing.T) int {
 }
 
 func TestMigrations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
 
@@ -139,6 +142,7 @@ func TestMigrations(t *testing.T) {
 }
 
 func TestMigrationLeavingBrokenReference(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
 	initial, err := os.ReadFile("migrations/0001_initial.sql")
@@ -171,6 +175,7 @@ func TestMigrationLeavingBrokenReference(t *testing.T) {
 }
 
 func TestOpenRefusesNewerDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
 	s, err := Open(ctx, path)
@@ -206,6 +211,7 @@ func TestOpenRefusesNewerDatabase(t *testing.T) {
 // Every command opens the store in its own process, so Open must wait for a
 // lock another process holds rather than fail at once.
 func TestOpenWaitsForALockedDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
 	s, err := Open(ctx, path)
@@ -249,6 +255,7 @@ func TestOpenWaitsForALockedDatabase(t *testing.T) {
 // The v1 rows are written with SQL because the store's own queries need the
 // columns later migrations add.
 func TestUpgradeKeepsData(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
 	initial, err := os.ReadFile("migrations/0001_initial.sql")
@@ -297,6 +304,7 @@ func TestUpgradeKeepsData(t *testing.T) {
 }
 
 func TestErrorCodes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	issue := mustAdd(t, s, NewIssue{Title: "Exists"})
@@ -344,6 +352,7 @@ func TestErrorCodes(t *testing.T) {
 }
 
 func TestInternalErrorsHideDetail(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	issue := mustAdd(t, s, NewIssue{Title: "Exists"})
@@ -379,6 +388,7 @@ func TestInternalErrorsHideDetail(t *testing.T) {
 }
 
 func TestUnchangedUpdateWritesNothing(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	is := mustAdd(t, s, NewIssue{Title: "Same", Notes: "n", Priority: PriorityHigh})
 	c.advance(time.Hour)
@@ -390,6 +400,7 @@ func TestUnchangedUpdateWritesNothing(t *testing.T) {
 }
 
 func TestTimestampsStoredInUTC(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	zone := time.FixedZone("UTC-7", -7*3600)
 	c.t = time.Date(2026, 10, 14, 20, 30, 15, 500, zone)

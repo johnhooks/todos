@@ -12,6 +12,7 @@ import (
 )
 
 func TestGetIssueWithEverything(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	proj := mustProject(t, s, "Billing migration")
@@ -103,6 +104,7 @@ func listFixture(t *testing.T) (*Store, *clock, map[string]Issue) {
 }
 
 func TestListIssueFilters(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, c, m := listFixture(t)
 
@@ -166,6 +168,7 @@ func TestListIssueFilters(t *testing.T) {
 }
 
 func TestSnoozeUsesLocalDate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, c := newTestStore(t)
 	mustAdd(t, s, NewIssue{Title: "Thursday", SnoozedUntil: "2026-10-15"})
@@ -196,6 +199,7 @@ func TestSnoozeUsesLocalDate(t *testing.T) {
 }
 
 func TestListRowExtrasAndOrder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("sub-issue progress", func(t *testing.T) {

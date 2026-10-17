@@ -18,8 +18,13 @@ import (
 // enforces. Purge and GetIssue assume nothing live sits under a deleted issue;
 // that holds only because every write path refuses to create it.
 func TestInvariantsUnderRandomWrites(t *testing.T) {
+	t.Parallel()
+	if testing.Short() || raceEnabled {
+		t.Skip("runs 2,400 random writes")
+	}
 	for seed := uint64(1); seed <= 8; seed++ {
 		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
+			t.Parallel()
 			s, c := newTestStore(t)
 			r := rand.New(rand.NewPCG(seed, seed))
 			var log []string

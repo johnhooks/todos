@@ -10,6 +10,7 @@ import (
 )
 
 func TestLabels(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	tests := []struct {
@@ -132,6 +133,7 @@ func TestLabels(t *testing.T) {
 }
 
 func TestListLabelsCounts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	for _, in := range []NewIssue{

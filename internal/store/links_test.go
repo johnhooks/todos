@@ -14,6 +14,7 @@ import (
 )
 
 func TestIssueLinks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	refs := func(t *testing.T, s *Store, id int64) []string {
 		t.Helper()
@@ -192,6 +193,7 @@ func TestIssueLinks(t *testing.T) {
 }
 
 func TestAddIssueWithLinks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pr, ticket := "https://github.com/acme/repo/pull/12", "https://linear.app/acme/issue/ABC-123"
 
@@ -253,6 +255,7 @@ func TestAddIssueWithLinks(t *testing.T) {
 }
 
 func TestRejectedLinkIsNotLogged(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, buf := newLoggedStore(t, slog.LevelDebug)
 	is, err := s.AddIssue(ctx, NewIssue{Title: "x"})

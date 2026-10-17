@@ -7,6 +7,7 @@ import (
 )
 
 func TestFold(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		a, b string
@@ -32,6 +33,7 @@ func TestFold(t *testing.T) {
 }
 
 func TestFoldInSQL(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	var got string
 	if err := s.db.QueryRowContext(context.Background(), `SELECT fold('ÉQUIPE')`).Scan(&got); err != nil {

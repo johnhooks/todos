@@ -14,6 +14,7 @@ import (
 )
 
 func TestCreateProject(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		in      NewProject
@@ -53,6 +54,7 @@ func TestCreateProject(t *testing.T) {
 }
 
 func TestUpdateProject(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		start   ProjectStatus
@@ -115,6 +117,7 @@ func TestUpdateProject(t *testing.T) {
 }
 
 func TestIssuesInProjects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	tests := []struct {
@@ -229,6 +232,7 @@ func TestIssuesInProjects(t *testing.T) {
 }
 
 func TestReadingProjects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	later := mustProject(t, s, "Later")
@@ -290,6 +294,7 @@ func TestReadingProjects(t *testing.T) {
 }
 
 func TestProjectView(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	newProject := func(in NewProject) Project {

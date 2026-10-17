@@ -10,6 +10,7 @@ import (
 )
 
 func TestAddIssue(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		in      NewIssue
@@ -86,6 +87,7 @@ func TestAddIssue(t *testing.T) {
 }
 
 func TestStatusRules(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		start   NewIssue
@@ -181,6 +183,7 @@ func TestStatusRules(t *testing.T) {
 }
 
 func TestPriorityPeopleAndDates(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		start   NewIssue
@@ -258,6 +261,7 @@ func TestPriorityPeopleAndDates(t *testing.T) {
 }
 
 func TestAddSnoozedClosedIssue(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, err := s.AddIssue(context.Background(), NewIssue{Title: "x", Status: StatusDone, SnoozedUntil: "2026-10-21"})
 	if !errors.Is(err, errs.Invalid) {
@@ -266,6 +270,7 @@ func TestAddSnoozedClosedIssue(t *testing.T) {
 }
 
 func TestSubIssues(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("adding a sub-issue", func(t *testing.T) {
@@ -359,6 +364,7 @@ func TestSubIssues(t *testing.T) {
 }
 
 func TestUpdateIssue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("partial update", func(t *testing.T) {
@@ -383,6 +389,7 @@ func TestUpdateIssue(t *testing.T) {
 }
 
 func TestComments(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tests := []struct {
 		name    string

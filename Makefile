@@ -14,11 +14,14 @@ fmt:
 	gofmt -w .
 
 # check is what runs before a commit: formatting, golangci-lint (vet,
-# staticcheck, errcheck and the other defaults; see .golangci.yml) and the
-# tests with the race detector.
+# staticcheck, errcheck and the other defaults; see .golangci.yml), the tests,
+# and the tests again with the race detector. The tests that only add
+# volume skip under -race: they find no more races and run about twenty
+# times slower there.
 check:
 	@test -z "$$(gofmt -l .)" || { echo "not formatted, run make fmt:"; gofmt -l .; exit 1; }
 	golangci-lint run ./...
+	go test ./...
 	go test -race ./...
 
 # fuzz searches each fuzz target for FUZZTIME in turn; go test runs only
