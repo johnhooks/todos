@@ -4,6 +4,7 @@ import { readViewJson } from "../query/infrastructure/read-view-json";
 import type { Logger } from "../shared/domain/contracts/logger";
 import { DomainError } from "../shared/domain/domain-error";
 import { InvalidError } from "../shared/domain/invalid-error";
+import { errorBody, internalError } from "../workspace/error-body";
 import type { ErrorBody, Outcome, WriteMeta } from "../workspace/types";
 import {
   type Json,
@@ -14,8 +15,8 @@ import {
   pick,
   requiredText,
   text,
-  whole,
-} from "./input";
+} from "../shared/infrastructure/json-input";
+import { pathId } from "./input";
 
 const statuses: Record<ErrorBody["code"], ContentfulStatusCode> = {
   invalid: 400,
@@ -55,15 +56,20 @@ function meta(body: Json): WriteMeta {
 }
 
 function id(c: App, key = "id"): number {
-  const n = whole(c.req.param(key), key);
-  if (n === undefined) throw new InvalidError(key, `${key} is required.`);
-  return n;
+  return pathId(c.req.param(key), key);
 }
 
 // view reads the ?view= parameter strictly, so a repeated key or a key in
 // another case is refused before the view reaches the Workspace. No parameter
-// is no view.
+// is no view. Any other parameter, or view given twice, is refused rather
+// than ignored, as a body's unknown keys are.
 function view(c: App): unknown {
+  const params = c.req.queries();
+  for (const [key, values] of Object.entries(params)) {
+    if (key !== "view")
+      throw new InvalidError(key, `${key} is not a parameter this route takes; give a view.`);
+    if (values.length > 1) throw new InvalidError("view", "The view is given more than once.");
+  }
   const raw = c.req.query("view");
   return raw === undefined ? undefined : readViewJson(raw);
 }
@@ -144,14 +150,12 @@ export function createApp(log: Logger): Hono<{ Bindings: Env }> {
   });
 
   // An issue's history is the history list with the view issue_id is :id.
-  app.get("/api/issues/:id/history", async (c) =>
-    respond(
-      c,
-      await workspace(c).listHistory({
-        filters: [{ field: "issue_id", operator: "is", value: id(c) }],
-      }),
-    ),
-  );
+  // An issue's history is the history list with issue_id is :id added to
+  // the view it is given.
+  app.get("/api/issues/:id/history", async (c) => {
+    const issue = id(c);
+    return respond(c, await workspace(c).listIssueHistory(issue, view(c)));
+  });
 
   app.get("/api/projects", async (c) => respond(c, await workspace(c).listProjects(view(c))));
 
@@ -196,18 +200,10 @@ export function createApp(log: Logger): Hono<{ Bindings: Env }> {
 
   app.onError((err, c) => {
     if (err instanceof DomainError) {
-      const body: ErrorBody = {
-        code: err.code,
-        message: err.message,
-        ...(err.field === null ? {} : { field: err.field }),
-      };
-      return c.json({ error: body }, statuses[err.code]);
+      return c.json({ error: errorBody(err) }, statuses[err.code]);
     }
     log.error("request failed", { path: c.req.path, exception: err });
-    return c.json(
-      { error: { code: "internal", message: "Something went wrong; details are in the log." } },
-      500,
-    );
+    return c.json({ error: internalError }, 500);
   });
 
   return app;

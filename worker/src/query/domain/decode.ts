@@ -6,7 +6,7 @@ import { booleanValues } from "./enum-values";
 export type DecodeResult =
   { readonly ok: true; readonly value: Decoded } | { readonly ok: false; readonly message: string };
 
-const instant = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+const instant = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))$/;
 
 const bad = (message: string): DecodeResult => ({ ok: false, message });
 const good = (value: Decoded): DecodeResult => ({ ok: true, value });
@@ -50,20 +50,27 @@ export function decode(field: FieldSpec, value: unknown, zone: Zone): DecodeResu
             day: true,
           });
         }
-        if (isInstant(value)) {
-          const t = toTimestamp(new Date(value));
-          return good({ start: t, end: t, day: false });
+        const m = instant.exec(value);
+        if (m !== null && isInstant(m)) {
+          // Stored times are whole seconds, so an instant within a second
+          // keeps the seconds on either side of it.
+          const whole = Math.floor(Date.parse(value) / 1000) * 1000;
+          const within = /[1-9]/.test(m[5] ?? "");
+          return good({
+            start: toTimestamp(new Date(whole)),
+            end: toTimestamp(new Date(within ? whole + 1000 : whole)),
+            day: false,
+          });
         }
       }
       return bad("must be a date in YYYY-MM-DD form or an RFC 3339 time");
   }
 }
 
-function isInstant(value: string): boolean {
-  const m = instant.exec(value);
-  if (m === null || !isCalendarDate(m[1] ?? "")) return false;
+function isInstant(m: RegExpExecArray): boolean {
+  if (!isCalendarDate(m[1] ?? "")) return false;
   const n = (i: number) => Number(m[i] ?? "0");
-  return n(2) < 24 && n(3) < 60 && n(4) < 60 && n(5) < 24 && n(6) < 60;
+  return n(2) < 24 && n(3) < 60 && n(4) < 60 && n(6) < 24 && n(7) < 60;
 }
 
 export function orList(values: readonly string[]): string {

@@ -347,7 +347,16 @@ func parseTime(v string) time.Time {
 	return t
 }
 
+// beyondLastDay stands for any instant past the year 9999, which has no
+// four-digit year: Format writes it as 10000-..., which sorts before every
+// stored time. Hour 24 of the last day sorts after them all, and the clock
+// never stores a time past it.
+const beyondLastDay = "9999-12-31T24:00:00Z"
+
 func formatTime(t time.Time) string {
+	if t.UTC().Year() > 9999 {
+		return beyondLastDay
+	}
 	return t.UTC().Truncate(time.Second).Format(timeFormat)
 }
 

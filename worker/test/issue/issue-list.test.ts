@@ -489,6 +489,35 @@ describe("days in the time zone", () => {
   });
 });
 
+describe("times at the edges", () => {
+  it("compares an instant within a second exactly with stored whole seconds", async () => {
+    await inContainer((w) => {
+      w.clock.set("2026-10-14T09:00:00Z");
+      const id = w.c.get(issueTokens.addIssue).execute({ title: "closed at nine" });
+      w.c.get(issueTokens.updateIssue).execute(id, { status: "done" });
+      const closed = (operator: string) =>
+        titles(w, { filters: [everyStatus, f("closed_at", operator, "2026-10-14T09:00:00.500Z")] });
+      expect(closed("before")).toEqual(["closed at nine"]);
+      expect(closed("beforeInc")).toEqual(["closed at nine"]);
+      expect(closed("after")).toEqual([]);
+      expect(closed("afterInc")).toEqual([]);
+    });
+  });
+
+  it("runs a filter on the last day and on an instant past it", async () => {
+    await inContainer((w) => {
+      const id = w.c.get(issueTokens.addIssue).execute({ title: "closed" });
+      w.c.get(issueTokens.updateIssue).execute(id, { status: "done" });
+      const closed = (operator: string, value: string) =>
+        titles(w, { filters: [everyStatus, f("closed_at", operator, value)] });
+      expect(closed("before", "9999-12-31")).toEqual(["closed"]);
+      expect(closed("beforeInc", "9999-12-31")).toEqual(["closed"]);
+      expect(closed("after", "9999-12-31")).toEqual([]);
+      expect(closed("before", "9999-12-31T23:59:59-01:00")).toEqual(["closed"]);
+    }, "America/Chicago");
+  });
+});
+
 describe("a large page", () => {
   it("returns all 40,000 issues with their labels", async () => {
     await inContainer((w) => {

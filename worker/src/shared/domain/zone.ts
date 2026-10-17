@@ -1,5 +1,5 @@
 import type { Timestamp } from "../types";
-import { toTimestamp } from "./time";
+import { toTimestamp, utc } from "./time";
 
 interface WallTime {
   y: number;
@@ -36,7 +36,7 @@ export class Zone {
   // transition that first reaches the date (also covering a skipped day).
   startOfDay(date: string): Timestamp {
     const [y, m, d] = date.split("-").map(Number) as [number, number, number];
-    const wall = Date.UTC(y, m - 1, d);
+    const wall = utc(y, m, d);
     const span = 2 * 86_400_000;
     const offsets = new Set([
       this.#offset(wall - span),
@@ -70,7 +70,7 @@ export class Zone {
   // The zone's offset from UTC at instant t, in milliseconds.
   #offset(t: number): number {
     const w = this.#wall(t);
-    return Date.UTC(w.y, w.m - 1, w.d, w.h, w.mi, w.s) - Math.floor(t / 1000) * 1000;
+    return utc(w.y, w.m, w.d, w.h, w.mi, w.s) - Math.floor(t / 1000) * 1000;
   }
 
   #wall(t: number): WallTime {

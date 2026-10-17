@@ -3,21 +3,23 @@ import { commentTokens } from "../comment/tokens";
 import { historyTokens } from "../history/tokens";
 import type { ChangesetView } from "../history/types";
 import { issueTokens } from "../issue/tokens";
-import type { IssueDetailView, IssuePatch, IssueSummaryView, NewIssue } from "../issue/types";
+import type { IssueDetailView, IssueSummaryView } from "../issue/types";
 import { labelTokens } from "../label/tokens";
 import { projectTokens } from "../project/tokens";
 import type { ProjectView } from "../project/types";
 import { parseView } from "../query/domain/parse-view";
 import type { Page } from "../query/types";
-import { issueId, projectId } from "../shared/domain/ids";
+import { issueId } from "../shared/domain/ids";
 import { NotFoundError } from "../shared/domain/not-found-error";
 import type { Logger } from "../shared/domain/contracts/logger";
 import type { Container } from "../shared/infrastructure/container";
-import { migrate } from "../shared/infrastructure/migrations";
+import { currentVersion, migrate } from "../shared/infrastructure/migrations";
 import { schema } from "../shared/infrastructure/schema";
 import { sharedTokens } from "../shared/tokens";
 import type { IssueId } from "../shared/types";
+import { requiredString } from "../shared/infrastructure/json-input";
 import { buildContainer } from "./container";
+import { issuePatch, newIssue, newProject, writeMeta } from "./inputs";
 import { outcome } from "./outcome";
 import type {
   IssuePatchRequest,
@@ -35,7 +37,6 @@ import type {
 export class Workspace extends DurableObject<Env> {
   readonly #c: Container;
   readonly #log: Logger;
-  readonly #schemaVersion: number;
   readonly #startError: Error | null;
 
   // The runtime passes ctx and env only. A test passes rewire to replace a
@@ -49,26 +50,28 @@ export class Workspace extends DurableObject<Env> {
     // or too-new schema, or a time zone the runtime does not know, is kept, not
     // thrown: a throw would reset the object on every request, while this
     // fails each one with an internal error.
-    let version = 0;
     let error: Error | null = null;
     try {
-      version = migrate(ctx.storage, this.#c.get(sharedTokens.sql), schema);
+      migrate(ctx.storage, this.#c.get(sharedTokens.sql), schema);
       this.#c.get(sharedTokens.zone);
     } catch (err) {
       error = err instanceof Error ? err : new Error(String(err));
       this.#log.critical("workspace could not start", { exception: error });
     }
-    this.#schemaVersion = version;
     this.#startError = error;
   }
 
+  // health reads the version from the database each time, so a database that
+  // fails after the object started shows here.
   health(): Outcome<{ schema_version: number }> {
-    return this.#run("health", () => ({ schema_version: this.#schemaVersion }));
+    return this.#run("health", () => ({
+      schema_version: currentVersion(this.#c.get(sharedTokens.sql)),
+    }));
   }
 
   addIssue(input: NewIssueRequest, meta: WriteMeta = {}): Outcome<IssueDetailView> {
     return this.#run("add_issue", () => {
-      const id = this.#c.get(issueTokens.addIssue).execute(toNewIssue(input), meta);
+      const id = this.#c.get(issueTokens.addIssue).execute(newIssue(input), writeMeta(meta));
       return this.#issue(id);
     });
   }
@@ -92,7 +95,7 @@ export class Workspace extends DurableObject<Env> {
   ): Outcome<IssueDetailView> {
     return this.#run("update_issue", () => {
       const checked = issueId(id);
-      this.#c.get(issueTokens.updateIssue).execute(checked, toPatch(patch), meta);
+      this.#c.get(issueTokens.updateIssue).execute(checked, issuePatch(patch), writeMeta(meta));
       return this.#issue(checked);
     });
   }
@@ -100,7 +103,9 @@ export class Workspace extends DurableObject<Env> {
   addComment(id: number, body: string, meta: WriteMeta = {}): Outcome<IssueDetailView> {
     return this.#run("add_comment", () => {
       const checked = issueId(id);
-      this.#c.get(commentTokens.addComment).execute(checked, body, meta);
+      this.#c
+        .get(commentTokens.addComment)
+        .execute(checked, requiredString(body, "body"), writeMeta(meta));
       return this.#issue(checked);
     });
   }
@@ -108,7 +113,9 @@ export class Workspace extends DurableObject<Env> {
   addLabel(id: number, name: string, meta: WriteMeta = {}): Outcome<IssueDetailView> {
     return this.#run("add_label", () => {
       const checked = issueId(id);
-      this.#c.get(labelTokens.addLabel).execute(checked, name, meta);
+      this.#c
+        .get(labelTokens.addLabel)
+        .execute(checked, requiredString(name, "label"), writeMeta(meta));
       return this.#issue(checked);
     });
   }
@@ -116,7 +123,9 @@ export class Workspace extends DurableObject<Env> {
   removeLabel(id: number, name: string, meta: WriteMeta = {}): Outcome<IssueDetailView> {
     return this.#run("remove_label", () => {
       const checked = issueId(id);
-      this.#c.get(labelTokens.removeLabel).execute(checked, name, meta);
+      this.#c
+        .get(labelTokens.removeLabel)
+        .execute(checked, requiredString(name, "label"), writeMeta(meta));
       return this.#issue(checked);
     });
   }
@@ -127,9 +136,19 @@ export class Workspace extends DurableObject<Env> {
     );
   }
 
+  // listIssueHistory is listHistory with issue_id is id added to the view.
+  listIssueHistory(id: number, view?: unknown): Outcome<Page<ChangesetView>> {
+    return this.#run("list_issue_history", () => {
+      const issue = issueId(id);
+      const v = parseView(view);
+      const filters = [...(v.filters ?? []), { field: "issue_id", operator: "is", value: issue }];
+      return this.#c.get(historyTokens.listHistory).execute({ ...v, filters });
+    });
+  }
+
   addProject(input: NewProjectRequest, meta: WriteMeta = {}): Outcome<ProjectView> {
     return this.#run("add_project", () => {
-      const id = this.#c.get(projectTokens.addProject).execute(input, meta);
+      const id = this.#c.get(projectTokens.addProject).execute(newProject(input), writeMeta(meta));
       const view = this.#c.get(projectTokens.reader).get(id);
       if (view === null) {
         throw new NotFoundError(`Project ${id} does not exist.`);
@@ -160,21 +179,4 @@ export class Workspace extends DurableObject<Env> {
       this.#log,
     );
   }
-}
-
-function toNewIssue(r: NewIssueRequest): NewIssue {
-  const { parentId, projectId: project, ...rest } = r;
-  return {
-    ...rest,
-    ...(parentId == null ? {} : { parentId: issueId(parentId, "parent_id") }),
-    ...(project === undefined ? {} : { projectId: project === null ? null : projectId(project) }),
-  };
-}
-
-function toPatch(r: IssuePatchRequest): IssuePatch {
-  const { projectId: project, ...rest } = r;
-  return {
-    ...rest,
-    ...(project === undefined ? {} : { projectId: project === null ? null : projectId(project) }),
-  };
 }

@@ -32,11 +32,30 @@ describe("decode", () => {
       { start: "2026-10-15T16:00:00Z", end: "2026-10-15T16:00:00Z", day: false },
     ],
     [
-      "instant in UTC with a fraction",
+      "instant within a second, kept between its whole seconds",
       kind("datetime"),
       "2026-10-15T09:00:00.75Z",
+      { start: "2026-10-15T09:00:00Z", end: "2026-10-15T09:00:01Z", day: false },
+    ],
+    [
+      "instant with a zero fraction, a whole second",
+      kind("datetime"),
+      "2026-10-15T09:00:00.000Z",
       { start: "2026-10-15T09:00:00Z", end: "2026-10-15T09:00:00Z", day: false },
     ],
+    [
+      "the last day, ending after every stored time",
+      kind("datetime"),
+      "9999-12-31",
+      { start: "9999-12-31T07:00:00Z", end: "9999-12-31T24:00:00Z", day: true },
+    ],
+    [
+      "an instant past the year 9999, after every stored time",
+      kind("datetime"),
+      "9999-12-31T23:59:59-01:00",
+      { start: "9999-12-31T24:00:00Z", end: "9999-12-31T24:00:00Z", day: false },
+    ],
+    ["a date in the year 50", kind("date"), "0050-03-01", "0050-03-01"],
   ])("reads %s", (_name, field, value, want) => {
     expect(decode(field, value, mst)).toEqual({ ok: true, value: want });
   });

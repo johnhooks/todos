@@ -52,6 +52,13 @@ describe("Zone", () => {
     expect(() => new Zone("Mars/Olympus_Mons")).toThrow(RangeError);
   });
 
+  it("finds the next day in the first century and after the last day", () => {
+    expect(nextDay("0050-02-28")).toBe("0050-03-01");
+    expect(nextDay("9999-12-31")).toBe("10000-01-01");
+    expect(new Zone("UTC").startOfDay("0050-03-01")).toBe("0050-03-01T00:00:00Z");
+    expect(new Zone("UTC").startOfDay("10000-01-01")).toBe("9999-12-31T24:00:00Z");
+  });
+
   it("finds the next day across months and years", () => {
     expect(nextDay("2026-02-28")).toBe("2026-03-01");
     expect(nextDay("2028-02-28")).toBe("2028-02-29");

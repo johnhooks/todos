@@ -1,10 +1,26 @@
-import type { ListSql } from "../../query/infrastructure/list-sql";
+import type { ListSql, SqlSort } from "../../query/infrastructure/list-sql";
 import { asciiLower, deletedField, searchIn, texts } from "../../query/infrastructure/sql-clauses";
 import { priorityNumber } from "../domain/priority";
 import type { Priority } from "../types";
 
 const hasLabel =
   "SELECT 1 FROM issue_labels il JOIN labels l ON l.id = il.label_id WHERE il.issue_id = i.id AND l.name IN";
+
+// issueSorts are the issue list's sorts; the detail orders sub-issues by the
+// default one, so both read in the same order.
+export const issueSorts = {
+  priority: {
+    expr: "i.priority",
+    empty: "i.priority = 0",
+    then: ["i.due_on IS NULL", "i.due_on", "i.created_at"],
+  },
+  due_on: { expr: "i.due_on", empty: "i.due_on IS NULL" },
+  created_at: { expr: "i.created_at" },
+  updated_at: { expr: "i.updated_at" },
+  closed_at: { expr: "i.closed_at", empty: "i.closed_at IS NULL" },
+  title: { expr: "i.title COLLATE NOCASE" },
+  id: { expr: "i.id" },
+} as const satisfies Record<string, SqlSort>;
 
 // issueListSql is the SQL half of issueList. It is built per read because
 // snoozed compares with today in the zone.
@@ -53,19 +69,7 @@ export function issueListSql(today: string): ListSql {
       },
       deleted: deletedField("i"),
     },
-    sorts: {
-      priority: {
-        expr: "i.priority",
-        empty: "i.priority = 0",
-        then: ["i.due_on IS NULL", "i.due_on", "i.created_at"],
-      },
-      due_on: { expr: "i.due_on", empty: "i.due_on IS NULL" },
-      created_at: { expr: "i.created_at" },
-      updated_at: { expr: "i.updated_at" },
-      closed_at: { expr: "i.closed_at", empty: "i.closed_at IS NULL" },
-      title: { expr: "i.title COLLATE NOCASE" },
-      id: { expr: "i.id" },
-    },
+    sorts: issueSorts,
     id: "i.id",
     search: searchIn(["i.title", "i.notes"]),
   };

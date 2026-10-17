@@ -112,6 +112,30 @@ describe("compileSql", () => {
       ["2026-10-15T09:00:00Z", ["open", "waiting"]],
     ],
     [
+      "before an instant within a second, up to the next second",
+      { filters: [where("closed_at", "before", "2026-10-15T09:00:00.5Z")] },
+      `(i.closed_at < ${at(0)} AND ${status(1)})`,
+      ["2026-10-15T09:00:01Z", ["open", "waiting"]],
+    ],
+    [
+      "on or after an instant within a second, from the next second",
+      { filters: [where("closed_at", "afterInc", "2026-10-15T09:00:00.5Z")] },
+      `(i.closed_at >= ${at(0)} AND ${status(1)})`,
+      ["2026-10-15T09:00:01Z", ["open", "waiting"]],
+    ],
+    [
+      "after an instant within a second, past this second",
+      { filters: [where("closed_at", "after", "2026-10-15T09:00:00.5Z")] },
+      `(i.closed_at > ${at(0)} AND ${status(1)})`,
+      ["2026-10-15T09:00:00Z", ["open", "waiting"]],
+    ],
+    [
+      "on or before an instant within a second, up to this second",
+      { filters: [where("closed_at", "beforeInc", "2026-10-15T09:00:00.5Z")] },
+      `(i.closed_at <= ${at(0)} AND ${status(1)})`,
+      ["2026-10-15T09:00:00Z", ["open", "waiting"]],
+    ],
+    [
       "a date after",
       { filters: [where("due_on", "after", "2026-10-20")] },
       `(i.due_on > ${at(0)} AND ${status(1)})`,

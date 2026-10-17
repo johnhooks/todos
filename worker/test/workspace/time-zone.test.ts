@@ -4,6 +4,16 @@ import { buildContainer } from "../../src/workspace/container";
 import { inStorage } from "../support/storage";
 import { withWorkspace } from "../support/workspace";
 
+describe("health", () => {
+  it("reads the schema version from the database each time", async () => {
+    await withWorkspace((ws, _log, storage) => {
+      expect(ws.health()).toEqual({ ok: true, value: { schema_version: 1 } });
+      storage.sql.exec("UPDATE schema_version SET version = 7");
+      expect(ws.health()).toEqual({ ok: true, value: { schema_version: 7 } });
+    });
+  });
+});
+
 describe("the TIME_ZONE setting", () => {
   it("is UTC when empty", async () => {
     await inStorage((storage) => {

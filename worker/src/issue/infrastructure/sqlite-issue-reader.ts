@@ -1,18 +1,18 @@
 import { pageOf } from "../../query/domain/page";
-import { compileSql } from "../../query/infrastructure/compile-sql";
+import { compileSql, orderBy } from "../../query/infrastructure/compile-sql";
 import type { AppliedView, Page } from "../../query/types";
 import type { Sql } from "../../shared/infrastructure/sql";
 import type { IssueId } from "../../shared/types";
 import type { IssueReader } from "../domain/contracts/issue-reader";
 import type { CommentView, IssueDetailView, IssueSummaryView } from "../types";
-import { issueListSql } from "./issue-list-sql";
+import { issueListSql, issueSorts } from "./issue-list-sql";
 import { type IssueRow, issueState } from "./rows";
 
 interface SummaryRow extends IssueRow {
   project: string | null;
   labels: string;
-  sub_issue_count: number;
-  sub_issue_closed_count: number;
+  // [total, closed], from one pass over the sub-issues.
+  sub_counts: string;
 }
 
 // Counts and labels leave out deleted sub-issues, as every count does.
@@ -21,16 +21,11 @@ const summary = `
     (SELECT json_group_array(name) FROM (
        SELECT l.name FROM issue_labels il JOIN labels l ON l.id = il.label_id
        WHERE il.issue_id = i.id ORDER BY l.name)) AS labels,
-    (SELECT count(*) FROM issues c
-       WHERE c.parent_id = i.id AND c.deleted_at IS NULL) AS sub_issue_count,
-    (SELECT count(*) FROM issues c
-       WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND c.status IN ('done', 'dropped')) AS sub_issue_closed_count
+    (SELECT json_array(count(*), coalesce(sum(c.status IN ('done', 'dropped')), 0)) FROM issues c
+       WHERE c.parent_id = i.id AND c.deleted_at IS NULL) AS sub_counts
   FROM issues i LEFT JOIN projects p ON p.id = i.project_id`;
 
-// The default order: urgent first and no priority last, then dated before
-// undated, then oldest first.
-const defaultOrder = `
-  ORDER BY CASE i.priority WHEN 0 THEN 5 ELSE i.priority END, i.due_on IS NULL, i.due_on, i.created_at, i.id`;
+const subIssueOrder = `ORDER BY ${orderBy(issueSorts.priority, "asc", "i.id")}`;
 
 export class SqliteIssueReader implements IssueReader {
   readonly #sql: Sql;
@@ -52,7 +47,7 @@ export class SqliteIssueReader implements IssueReader {
     // A live issue leaves out its deleted sub-issues; a deleted one shows them,
     // since they went with it.
     const subs = this.#sql.all<SummaryRow>(
-      `${summary} WHERE i.parent_id = ? AND (i.deleted_at IS NULL OR ? IS NOT NULL) ${defaultOrder}`,
+      `${summary} WHERE i.parent_id = ? AND (i.deleted_at IS NULL OR ? IS NOT NULL) ${subIssueOrder}`,
       id,
       issue.deleted_at,
     );
@@ -87,6 +82,7 @@ export class SqliteIssueReader implements IssueReader {
 
 function toSummary(r: SummaryRow): IssueSummaryView {
   const s = issueState(r);
+  const [total, closed] = JSON.parse(r.sub_counts) as [number, number];
   return {
     id: s.id,
     parent_id: s.parentId,
@@ -101,8 +97,8 @@ function toSummary(r: SummaryRow): IssueSummaryView {
     snoozed_until: s.snoozedUntil,
     source: s.source,
     labels: JSON.parse(r.labels) as string[],
-    sub_issue_count: r.sub_issue_count,
-    sub_issue_closed_count: r.sub_issue_closed_count,
+    sub_issue_count: total,
+    sub_issue_closed_count: closed,
     created_at: s.createdAt,
     updated_at: s.updatedAt,
     closed_at: s.closedAt,

@@ -337,14 +337,23 @@ func (d Definition) column(field Field, op Operator, vals []any) (string, []any)
 }
 
 // moment compares a stored time with a day or an instant. A day runs from
-// Start to just before End.
+// Start to just before End. An instant within a second compares with the
+// whole second that keeps the comparison exact: 09:00:00 is before
+// 09:00:00.5, so before reads up to the next second and beforeInc up to this
+// one.
 func (d Definition) moment(col string, op Operator, m Moment) (string, []any) {
 	start, end := d.FormatTime(m.Start), d.FormatTime(m.End)
 	switch op {
 	case OpBefore:
-		return col + " < ?", []any{start}
+		if m.Day {
+			return col + " < ?", []any{start}
+		}
+		return col + " < ?", []any{end}
 	case OpAfterInc:
-		return col + " >= ?", []any{start}
+		if m.Day {
+			return col + " >= ?", []any{start}
+		}
+		return col + " >= ?", []any{end}
 	case OpAfter:
 		if m.Day {
 			return col + " >= ?", []any{end}

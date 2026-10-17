@@ -97,7 +97,7 @@ Where `list-query`, `todo-store`, `projects` and `labels` say case is ignored fo
 - **THEN** an issue labelled `Review` is returned
 
 ### Requirement: HTTP API
-The Worker SHALL serve `POST /api/issues`, `GET` and `PATCH /api/issues/:id`, `POST /api/issues/:id/comments`, `PUT` and `DELETE /api/issues/:id/labels/:name`, `GET /api/issues/:id/history`, and `POST /api/projects`, besides the lists below. Request and response bodies SHALL be JSON using the command line's snake_case field names. Nullable response fields SHALL use null when absent; empty notes and source SHALL use empty strings, and unset priority SHALL use `none`. In an issue patch, null SHALL clear `notes`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until` and `project_id`; it SHALL NOT clear required `title` or `status`. Omitted fields SHALL stay unchanged. Request bodies SHALL reject unknown or unsupported fields as invalid, naming the field, before applying any changes. In particular, `source` and `parent_id` are accepted on issue creation but are not supported edits yet. Label writes SHALL accept an optional JSON object containing `reason`; an absent body SHALL remain valid, and a supplied malformed body or invalid reason SHALL be rejected. A field of the wrong JSON type SHALL be rejected as invalid, naming it. A write SHALL answer with the record as it now reads, with status 201 when it created one, and SHALL record `api` as its entry point and the body's `reason`, if it has one.
+The Worker SHALL serve `POST /api/issues`, `GET` and `PATCH /api/issues/:id`, `POST /api/issues/:id/comments`, `PUT` and `DELETE /api/issues/:id/labels/:name`, `GET /api/issues/:id/history`, and `POST /api/projects`, besides the lists below. Request and response bodies SHALL be JSON using the command line's snake_case field names. Nullable response fields SHALL use null when absent; empty notes and source SHALL use empty strings, and unset priority SHALL use `none`. In an issue patch, null SHALL clear `notes`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until` and `project_id`; it SHALL NOT clear required `title` or `status`. Omitted fields SHALL stay unchanged. Request bodies SHALL reject unknown or unsupported fields as invalid, naming the field, before applying any changes. In particular, `source` and `parent_id` are accepted on issue creation but are not supported edits yet. Label writes SHALL accept an optional JSON object containing `reason`; an absent body SHALL remain valid, and a supplied malformed body or invalid reason SHALL be rejected. A field of the wrong JSON type SHALL be rejected as invalid, naming it. A path id SHALL be a whole number above 0 written in decimal digits; any other form, such as `0x10`, `1e1` or `01`, SHALL be rejected as invalid, naming `id`, never read as another id. `GET /api/issues/:id/history` SHALL take a view as the history list does, with `issue_id` `is` the issue added to its filters. A write SHALL answer with the record as it now reads, with status 201 when it created one, and SHALL record `api` as its entry point and the body's `reason`, if it has one.
 
 #### Scenario: Adding an issue
 - **WHEN** `POST /api/issues` is sent with `{"title":"  Write the plan ","priority":"high"}`
@@ -106,6 +106,14 @@ The Worker SHALL serve `POST /api/issues`, `GET` and `PATCH /api/issues/:id`, `P
 #### Scenario: Wrong JSON type
 - **WHEN** `POST /api/issues` is sent with `project_id` as the string `"1"`
 - **THEN** the response is status 400 with code `invalid` and field `project_id`
+
+#### Scenario: Path id in another form
+- **WHEN** issue 16 exists and `GET /api/issues/0x10` is requested
+- **THEN** the response is status 400 with code `invalid` and field `id`
+
+#### Scenario: Issue history through a view
+- **WHEN** an issue has two changesets and `GET /api/issues/:id/history` is asked with the view `{"sort":{"field":"at","direction":"desc"},"perPage":1}`
+- **THEN** the newer changeset is returned, with total 2 and 2 pages
 
 #### Scenario: Entry point recorded
 - **WHEN** an issue is patched over HTTP with `reason` `shipped`
@@ -128,7 +136,7 @@ The Worker SHALL serve `POST /api/issues`, `GET` and `PATCH /api/issues/:id`, `P
 - **THEN** the response is status 400 and labels and history remain unchanged
 
 ### Requirement: Lists take a view
-The Worker SHALL list issues, projects and history through a view that follows `list-query` in full: its shape, operators, fixed fields, default filters, sorting, paging, page result and limits. Each list SHALL have the fields, operators, value types, sorts and defaults given for it in `todo-store`, `projects` and `history`, except where the requirements below differ. Over HTTP a view SHALL be the `view` query parameter holding JSON, and the JSON text SHALL be read strictly, so a repeated key or a key in another case is rejected as invalid, naming it. Over RPC a view SHALL be an object; since a parsed object cannot show a repeated key, only its keys' case and its values' types are checked. Every list SHALL return `items`, `total`, `page`, `per_page`, `total_pages` and `view`, the view as applied.
+The Worker SHALL list issues, projects and history through a view that follows `list-query` in full: its shape, operators, fixed fields, default filters, sorting, paging, page result and limits. Each list SHALL have the fields, operators, value types, sorts and defaults given for it in `todo-store`, `projects` and `history`, except where the requirements below differ. Over HTTP a view SHALL be the `view` query parameter holding JSON, and the JSON text SHALL be read strictly, so a repeated key or a key in another case is rejected as invalid, naming it. A list route SHALL refuse any other query parameter, and `view` given more than once, as invalid, naming it, rather than ignore it. Over RPC a view SHALL be an object; since a parsed object cannot show a repeated key, only its keys' case and its values' types are checked. Every list SHALL return `items`, `total`, `page`, `per_page`, `total_pages` and `view`, the view as applied.
 
 #### Scenario: Two filters over HTTP
 - **WHEN** `GET /api/issues` is asked with a view holding filters `status` `is` `waiting` and `priority` `is` `high`
@@ -137,6 +145,10 @@ The Worker SHALL list issues, projects and history through a view that follows `
 #### Scenario: Repeated key over HTTP
 - **WHEN** `GET /api/issues` is asked with the view `{"perPage":2,"perPage":3}`
 - **THEN** the response is status 400 with code `invalid` and field `perPage`
+
+#### Scenario: Other query parameter
+- **WHEN** `GET /api/issues?status=done` is requested
+- **THEN** the response is status 400 with code `invalid` and field `status`
 
 #### Scenario: Key in another case over RPC
 - **WHEN** issues are listed over RPC with the view object `{"PERPAGE":1}`
@@ -179,3 +191,14 @@ The issue list SHALL NOT offer the `link` and `blocked` fields until the changes
 #### Scenario: Link filter
 - **WHEN** issues are listed with the filter `link` `is` `acme/repo#12`
 - **THEN** it is rejected as invalid, naming the first filter and `link`
+
+### Requirement: RPC inputs
+Each Workspace RPC method SHALL check its arguments on arrival, as the HTTP API checks request bodies: an argument or field of the wrong JSON type, and a key the method does not take, SHALL be rejected as invalid, naming the field in snake_case as the domain's own errors do, before anything changes.
+
+#### Scenario: Wrong type over RPC
+- **WHEN** an issue is added over RPC with `{"title":"x","waitingOn":3}`
+- **THEN** it is rejected as invalid, naming `waiting_on`, and no issue is stored
+
+#### Scenario: Unknown key over RPC
+- **WHEN** an issue is patched over RPC with `{"source":"y"}`
+- **THEN** it is rejected as invalid, naming `source`, and the issue is unchanged

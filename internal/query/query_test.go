@@ -112,6 +112,8 @@ func TestDecode(t *testing.T) {
 		{name: "instant", field: Field{Kind: DateTime}, in: "2026-10-15T09:00:00-07:00", want: Moment{
 			Start: time.Date(2026, 10, 15, 9, 0, 0, 0, mst), End: time.Date(2026, 10, 15, 9, 0, 0, 0, mst)}},
 		{name: "time without offset", field: Field{Kind: DateTime}, in: "2026-10-15T09:00:00", wantBad: true},
+		{name: "instant within a second", field: Field{Kind: DateTime}, in: "2026-10-15T09:00:00.5-07:00", want: Moment{
+			Start: time.Date(2026, 10, 15, 9, 0, 0, 0, mst), End: time.Date(2026, 10, 15, 9, 0, 1, 0, mst)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -359,6 +361,30 @@ func TestCompile(t *testing.T) {
 			view:      View{Filters: []Filter{Where("closed_at", OpAfterInc, "2026-10-15T09:00:00-07:00")}},
 			wantWhere: "i.closed_at >= ? AND i.status IN (?, ?)",
 			wantArgs:  []any{"2026-10-15T16:00:00Z", "open", "waiting"},
+		},
+		{
+			name:      "before an instant within a second, up to the next second",
+			view:      View{Filters: []Filter{Where("closed_at", OpBefore, "2026-10-15T09:00:00.5Z")}},
+			wantWhere: "i.closed_at < ? AND i.status IN (?, ?)",
+			wantArgs:  []any{"2026-10-15T09:00:01Z", "open", "waiting"},
+		},
+		{
+			name:      "on or after an instant within a second, from the next second",
+			view:      View{Filters: []Filter{Where("closed_at", OpAfterInc, "2026-10-15T09:00:00.5Z")}},
+			wantWhere: "i.closed_at >= ? AND i.status IN (?, ?)",
+			wantArgs:  []any{"2026-10-15T09:00:01Z", "open", "waiting"},
+		},
+		{
+			name:      "after an instant within a second, past this second",
+			view:      View{Filters: []Filter{Where("closed_at", OpAfter, "2026-10-15T09:00:00.5Z")}},
+			wantWhere: "i.closed_at > ? AND i.status IN (?, ?)",
+			wantArgs:  []any{"2026-10-15T09:00:00Z", "open", "waiting"},
+		},
+		{
+			name:      "on or before an instant within a second, up to this second",
+			view:      View{Filters: []Filter{Where("closed_at", OpBeforeInc, "2026-10-15T09:00:00.5Z")}},
+			wantWhere: "i.closed_at <= ? AND i.status IN (?, ?)",
+			wantArgs:  []any{"2026-10-15T09:00:00Z", "open", "waiting"},
 		},
 		{
 			name:      "search",

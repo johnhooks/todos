@@ -129,3 +129,72 @@ describe("the Workspace RPC methods", () => {
     expect(listed).toMatchObject({ ok: true, value: { total: 1 } });
   });
 });
+
+describe("the Workspace RPC inputs", () => {
+  const stub = () => env.WORKSPACE.getByName(`inputs-${crypto.randomUUID()}`);
+  const refused = (field: string) => ({ ok: false, error: { code: "invalid", field } });
+
+  it("refuse a wrong type, naming the field in snake_case", async () => {
+    const ws = stub();
+    expect(await ws.addIssue({ title: 5 } as never)).toMatchObject(refused("title"));
+    expect(await ws.addIssue({ title: "x", waitingOn: 3 } as never)).toMatchObject(
+      refused("waiting_on"),
+    );
+    expect(await ws.addIssue({ title: "x", projectId: "1" } as never)).toMatchObject(
+      refused("project_id"),
+    );
+    expect(await ws.addIssue("x" as never)).toMatchObject(refused("input"));
+    expect(await ws.addProject({ name: 5 } as never)).toMatchObject(refused("name"));
+    expect(await ws.addProject({ name: "x", targetOn: 20261201 } as never)).toMatchObject(
+      refused("target_on"),
+    );
+  });
+
+  it("refuse an unknown or unsupported key", async () => {
+    const ws = stub();
+    expect(await ws.addIssue({ title: "x", titel: "y" } as never)).toMatchObject(refused("titel"));
+    const added = await ws.addIssue({ title: "x" });
+    if (!added.ok) throw new Error("expected the issue to be added");
+    expect(await ws.updateIssue(added.value.id, { source: "y" } as never)).toMatchObject(
+      refused("source"),
+    );
+    expect(await ws.updateIssue(added.value.id, { notes: 5 } as never)).toMatchObject(
+      refused("notes"),
+    );
+  });
+
+  it("check a comment body, a label name and where a write came from", async () => {
+    const ws = stub();
+    const added = await ws.addIssue({ title: "x" });
+    if (!added.ok) throw new Error("expected the issue to be added");
+    const id = added.value.id;
+    expect(await ws.addComment(id, 5 as never)).toMatchObject(refused("body"));
+    expect(await ws.addLabel(id, null as never)).toMatchObject(refused("label"));
+    expect(await ws.removeLabel(id, [] as never)).toMatchObject(refused("label"));
+    expect(await ws.addComment(id, "ok", { via: 5 } as never)).toMatchObject(refused("via"));
+    expect(await ws.addComment(id, "ok", "api" as never)).toMatchObject(refused("meta"));
+    expect(await ws.addComment(id, "ok", { reason: "checked" })).toMatchObject({ ok: true });
+  });
+});
+
+describe("an issue's history over RPC", () => {
+  it("takes a view, with the issue added to its filters", async () => {
+    const ws = env.WORKSPACE.getByName(`history-${crypto.randomUUID()}`);
+    const added = await ws.addIssue({ title: "x" });
+    if (!added.ok) throw new Error("expected the issue to be added");
+    await ws.updateIssue(added.value.id, { priority: "high" });
+    const page = await ws.listIssueHistory(added.value.id, {
+      sort: { field: "at", direction: "desc" },
+      perPage: 1,
+    });
+    expect(page).toMatchObject({
+      ok: true,
+      value: { total: 2, per_page: 1, items: [{ op: "update_issue" }] },
+    });
+    expect(await ws.listIssueHistory(0)).toMatchObject({ ok: false, error: { field: "id" } });
+    expect(await ws.listIssueHistory(999)).toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+  });
+});

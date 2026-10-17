@@ -65,7 +65,8 @@ export interface ListSpec {
 }
 
 // A datetime value: a whole day in the zone, from start to just before end,
-// or an instant, for which start and end are equal.
+// or an instant, for which start and end are the whole seconds at or before
+// and at or after it, equal unless it falls within a second.
 export interface Moment {
   readonly start: Timestamp;
   readonly end: Timestamp;

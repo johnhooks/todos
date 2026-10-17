@@ -30,7 +30,8 @@ var booleanValues = [...]bool{true, false}
 const dateFormat = "2006-01-02"
 
 // Moment is a decoded DateTime: a whole local day, or an instant, for which
-// Start and End are equal.
+// Start and End are the whole seconds at or before and at or after it, equal
+// unless it falls within a second.
 type Moment struct {
 	Start, End time.Time
 	Day        bool
@@ -86,7 +87,13 @@ func (f Field) decode(v any, loc *time.Location) (any, string) {
 				return Moment{Start: d, End: d.AddDate(0, 0, 1), Day: true}, ""
 			}
 			if t, err := time.Parse(time.RFC3339, s); err == nil {
-				return Moment{Start: t, End: t}, ""
+				// Stored times are whole seconds, so an instant within a
+				// second keeps the seconds on either side of it.
+				whole := t.Truncate(time.Second)
+				if whole.Equal(t) {
+					return Moment{Start: t, End: t}, ""
+				}
+				return Moment{Start: whole, End: whole.Add(time.Second)}, ""
 			}
 		}
 		return nil, "must be a date in YYYY-MM-DD form or an RFC 3339 time"

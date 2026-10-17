@@ -67,11 +67,13 @@ describe("multi-line text", () => {
 });
 
 describe("calendar dates", () => {
-  it("accepts a real date", () => {
+  it("accepts a real date, in any year from 0000", () => {
     expect(calendarDate("due_on", "Due date", "2028-02-29")).toBe("2028-02-29");
+    expect(calendarDate("due_on", "Due date", "0050-03-01")).toBe("0050-03-01");
+    expect(calendarDate("due_on", "Due date", "0000-02-29")).toBe("0000-02-29");
   });
 
-  it.each(["2026-02-30", "2026-13-01", "2026-1-01", "2026-10-14T09:00:00Z"])(
+  it.each(["2026-02-30", "2026-13-01", "2026-1-01", "2026-10-14T09:00:00Z", "0050-02-29"])(
     "rejects %s",
     (value) => {
       rejects(() => calendarDate("due_on", "Due date", value), "due_on", /real date/);

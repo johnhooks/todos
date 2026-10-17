@@ -333,6 +333,74 @@ describe("large page numbers", () => {
   });
 });
 
+describe("path ids", () => {
+  it("are decimal digits only, never read as another id", async () => {
+    await send("POST", "/api/issues", { title: "one" });
+    for (const id of [
+      "0x1",
+      "1e0",
+      "1.0",
+      "%201",
+      "01",
+      "0",
+      "-1",
+      "abc",
+      "99999999999999999999",
+    ]) {
+      expect(await send("GET", `/api/issues/${id}`)).toMatchObject({
+        status: 400,
+        body: { error: { code: "invalid", field: "id" } },
+      });
+    }
+    expect((await send("GET", "/api/issues/1")).status).toBe(200);
+  });
+});
+
+describe("query parameters on lists", () => {
+  it("refuse anything but one view", async () => {
+    expect(await send("GET", "/api/issues?status=done")).toMatchObject({
+      status: 400,
+      body: { error: { field: "status" } },
+    });
+    expect(await send("GET", `/api/projects?View=${encodeURIComponent("{}")}`)).toMatchObject({
+      status: 400,
+      body: { error: { field: "View" } },
+    });
+    expect(await send("GET", `/api/history?${q({})}&${q({ perPage: 1 })}`)).toMatchObject({
+      status: 400,
+      body: { error: { field: "view" } },
+    });
+  });
+});
+
+describe("an issue's history over HTTP", () => {
+  it("takes a view, newest first and one page at a time", async () => {
+    const { body } = await send("POST", "/api/issues", { title: "x" });
+    await send("PATCH", `/api/issues/${String(body.id)}`, { priority: "high" });
+    const page = await send(
+      "GET",
+      `/api/issues/${String(body.id)}/history?${q({ sort: { field: "at", direction: "desc" }, perPage: 1 })}`,
+    );
+    expect(page.body).toMatchObject({
+      total: 2,
+      per_page: 1,
+      total_pages: 2,
+      items: [{ op: "update_issue" }],
+    });
+  });
+
+  it("names a bad id as the id", async () => {
+    expect(await send("GET", "/api/issues/0/history")).toMatchObject({
+      status: 400,
+      body: { error: { field: "id" } },
+    });
+    expect(await send("GET", "/api/issues/1/history?page=2")).toMatchObject({
+      status: 400,
+      body: { error: { field: "page" } },
+    });
+  });
+});
+
 describe("views over HTTP", () => {
   afterEach(() => {
     vi.useRealTimers();

@@ -1,5 +1,5 @@
-import type { AppliedFilter, AppliedView, Decoded, Moment, Operator } from "../types";
-import type { CompiledSql, ListSql, SqlField } from "./list-sql";
+import type { AppliedFilter, AppliedView, Decoded, Direction, Moment, Operator } from "../types";
+import type { CompiledSql, ListSql, SqlField, SqlSort } from "./list-sql";
 import { SqlArgs } from "./sql-args";
 
 // compileSql turns an applied view into SQL for one list. Field and sort names
@@ -19,22 +19,27 @@ export function compileSql(applied: AppliedView, sql: ListSql): CompiledSql {
 
   const key = sql.sorts[applied.sort.field];
   if (key === undefined) throw new Error(`no SQL for the sort ${applied.sort.field}`);
-  const dir = applied.sort.direction === "desc" ? " DESC" : " ASC";
-  const order = [
-    ...(key.empty === undefined ? [] : [key.empty]),
-    key.expr + dir,
-    ...(key.then ?? []),
-    sql.id + dir,
-  ];
 
   return {
     where: allOf(clauses),
     args,
-    orderBy: order.join(", "),
+    orderBy: orderBy(key, applied.sort.direction, sql.id),
     limit: applied.limit,
     offset: applied.offset,
     skip: applied.beyond,
   };
+}
+
+// orderBy writes one sort: empty values last in either direction, then the
+// value, its fixed tiebreaks, and the id in the same direction.
+export function orderBy(key: SqlSort, direction: Direction, id: string): string {
+  const dir = direction === "desc" ? " DESC" : " ASC";
+  return [
+    ...(key.empty === undefined ? [] : [key.empty]),
+    key.expr + dir,
+    ...(key.then ?? []),
+    id + dir,
+  ].join(", ");
 }
 
 // allOf joins conditions as a balanced tree of ANDs. Durable Object SQLite
@@ -92,13 +97,15 @@ function column(col: string, op: Operator, values: readonly Decoded[], args: Sql
 }
 
 // moment compares a stored time with a day or an instant. A day runs from its
-// start to just before its end.
+// start to just before its end. An instant within a second compares with the
+// whole second that keeps the comparison exact: 09:00:00 is before 09:00:00.5,
+// so `before` reads up to the next second and `beforeInc` up to this one.
 function moment(col: string, op: Operator, m: Moment, args: SqlArgs): string {
   switch (op) {
     case "before":
-      return `${col} < ${args.value(m.start)}`;
+      return m.day ? `${col} < ${args.value(m.start)}` : `${col} < ${args.value(m.end)}`;
     case "afterInc":
-      return `${col} >= ${args.value(m.start)}`;
+      return m.day ? `${col} >= ${args.value(m.start)}` : `${col} >= ${args.value(m.end)}`;
     case "after":
       return m.day ? `${col} >= ${args.value(m.end)}` : `${col} > ${args.value(m.start)}`;
     case "beforeInc":

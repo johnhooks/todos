@@ -262,3 +262,41 @@ func TestIssuePaging(t *testing.T) {
 		}
 	})
 }
+
+func TestIssueViewTimesAtTheEdges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, c := newTestStore(t)
+	c.t = time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)
+	closed := mustAdd(t, s, NewIssue{Title: "closed at nine"})
+	mustUpdate(t, s, closed.ID, IssuePatch{Status: ptr(StatusDone)})
+	every := query.IsAny("status", Statuses())
+
+	tests := []struct {
+		name string
+		f    query.Filter
+		want []string
+	}{
+		// 09:00:00 is before 09:00:00.5 and not on or after it.
+		{name: "before an instant within a second", f: query.Where("closed_at", query.OpBefore, "2026-10-14T09:00:00.5Z"), want: []string{"closed at nine"}},
+		{name: "on or before it", f: query.Where("closed_at", query.OpBeforeInc, "2026-10-14T09:00:00.5Z"), want: []string{"closed at nine"}},
+		{name: "after it", f: query.Where("closed_at", query.OpAfter, "2026-10-14T09:00:00.5Z")},
+		{name: "on or after it", f: query.Where("closed_at", query.OpAfterInc, "2026-10-14T09:00:00.5Z")},
+		// The last day ends after every stored time, as does an instant past it.
+		{name: "before the last day", f: query.Where("closed_at", query.OpBefore, "9999-12-31"), want: []string{"closed at nine"}},
+		{name: "on or before the last day", f: query.Where("closed_at", query.OpBeforeInc, "9999-12-31"), want: []string{"closed at nine"}},
+		{name: "after the last day", f: query.Where("closed_at", query.OpAfter, "9999-12-31")},
+		{name: "before an instant past the last day", f: query.Where("closed_at", query.OpBefore, "9999-12-31T23:59:59-01:00"), want: []string{"closed at nine"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			page, err := s.ListIssues(ctx, query.View{Filters: []query.Filter{every, tt.f}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := titlesOf(page.Items); !slices.Equal(got, tt.want) {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
