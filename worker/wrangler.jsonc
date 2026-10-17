@@ -16,5 +16,8 @@
     // The IANA zone whose days date filters and snoozes use. An unknown name
     // fails every request until it is fixed.
     "TIME_ZONE": "UTC",
+    // The owner's home directory, under which a ~/ path link is read. Empty
+    // refuses ~/ paths; a relative path fails every request until fixed.
+    "HOME": "",
   },
 }

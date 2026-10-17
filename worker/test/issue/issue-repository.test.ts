@@ -9,7 +9,17 @@ describe("SqliteIssueRepository", () => {
   for (const [name, check] of Object.entries(issueRepositoryContract)) {
     it(name, () =>
       inStorage((storage) => {
-        check(new SqliteIssueRepository(new Sql(storage.sql)));
+        const sql = new Sql(storage.sql);
+        // Foreign keys hold, so the projects a case names exist.
+        for (const name of ["one", "two", "three"]) {
+          sql.run(
+            "INSERT INTO projects (name, created_at, updated_at) VALUES (?, ?, ?)",
+            name,
+            "2026-10-14T09:00:00Z",
+            "2026-10-14T09:00:00Z",
+          );
+        }
+        check(new SqliteIssueRepository(sql));
       }),
     );
   }

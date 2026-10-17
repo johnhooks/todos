@@ -18,7 +18,11 @@ async function send(method: string, path: string, body?: unknown): Promise<Sent>
     init.headers = { "content-type": "application/json" };
   }
   const res = await exports.default.fetch(`http://todos.test${path}`, init);
-  return { status: res.status, body: await res.json() };
+  const text = await res.text();
+  return {
+    status: res.status,
+    body: text === "" ? {} : (JSON.parse(text) as Record<string, unknown>),
+  };
 }
 
 // q writes a view as the ?view= parameter.
@@ -283,7 +287,7 @@ describe("write contract", () => {
   it("rejects unknown and unsupported body keys before applying any changes", async () => {
     const added = await send("POST", "/api/issues", { title: "Original" });
     const path = `/api/issues/${String(added.body.id)}`;
-    for (const field of ["parent_id", "source", "titel", "__proto__", "constructor"]) {
+    for (const field of ["links", "source", "titel", "__proto__", "constructor"]) {
       expect(await send("PATCH", path, { title: "Changed", [field]: "ignored?" })).toMatchObject({
         status: 400,
         body: { error: { code: "invalid", field } },
@@ -489,5 +493,244 @@ describe("views over HTTP", () => {
     expect((await send("GET", "/api/issues")).body.total).toBe(0);
     vi.setSystemTime(new Date("2026-10-15T05:00:00Z"));
     expect((await send("GET", "/api/issues")).body.total).toBe(1);
+  });
+});
+
+// The routes of port-store-parity: the HTTP scenarios, and one success and
+// one refusal per route.
+describe("issue routes", () => {
+  const add = async (body: Record<string, unknown> = {}) =>
+    (await send("POST", "/api/issues", { title: "x", ...body })).body;
+
+  it("move an issue to another parent with parent_id, and back to the top level with null", async () => {
+    const parent = await add({ title: "parent" });
+    const child = await add({ title: "child" });
+    const path = `/api/issues/${String(child.id)}`;
+    expect(await send("PATCH", path, { parent_id: parent.id })).toMatchObject({
+      status: 200,
+      body: { parent_id: parent.id },
+    });
+    expect((await send("GET", `/api/issues/${String(parent.id)}`)).body.sub_issues).toMatchObject([
+      { id: child.id },
+    ]);
+    expect(await send("PATCH", path, { parent_id: null })).toMatchObject({
+      status: 200,
+      body: { parent_id: null },
+    });
+    expect(await send("PATCH", path, { parent_id: child.id })).toMatchObject({
+      status: 400,
+      body: { error: { field: "parent_id" } },
+    });
+  });
+
+  it("take links with a new issue", async () => {
+    expect(
+      await send("POST", "/api/issues", {
+        title: "x",
+        links: ["https://github.com/acme/repo/pull/12", "~/notes"],
+      }),
+    ).toMatchObject({
+      status: 400,
+      body: { error: { code: "invalid", field: "url" } },
+    });
+    expect(
+      await send("POST", "/api/issues", {
+        title: "x",
+        links: ["https://github.com/acme/repo/pull/12"],
+      }),
+    ).toMatchObject({
+      status: 201,
+      body: { links: [{ ref: "acme/repo#12" }] },
+    });
+  });
+
+  it("delete, restore and purge an issue, recording the reason", async () => {
+    const { id } = await add();
+    const path = `/api/issues/${String(id)}`;
+    expect(await send("DELETE", path, { reason: "filed twice" })).toMatchObject({
+      status: 200,
+      body: { deleted_at: expect.stringMatching(timestamp) as unknown },
+    });
+    expect(await send("DELETE", path)).toMatchObject({ status: 409 });
+    expect(await send("POST", `${path}/restore`)).toMatchObject({
+      status: 200,
+      body: { deleted_at: null },
+    });
+    expect(await send("POST", `${path}/restore`)).toMatchObject({ status: 409 });
+    expect(await send("POST", `${path}/purge`)).toMatchObject({ status: 409 });
+    expect((await send("GET", `${path}/history`)).body.items).toMatchObject([
+      { op: "add_issue" },
+      { op: "delete_issue", via: "api", reason: "filed twice" },
+      { op: "restore_issue", via: "api", reason: null },
+    ]);
+    await send("DELETE", path);
+    expect(await send("POST", `${path}/purge`)).toEqual({ status: 204, body: {} });
+    expect(await send("GET", path)).toMatchObject({ status: 404 });
+    expect(await send("POST", `${path}/purge`, { reason: "a\nb" })).toMatchObject({
+      status: 400,
+      body: { error: { field: "reason" } },
+    });
+  });
+
+  it("add and remove a link, the link named in the body", async () => {
+    const { id } = await add();
+    const path = `/api/issues/${String(id)}/links`;
+    expect(await send("POST", path, { url: "https://github.com/Acme/Repo/pull/12" })).toMatchObject(
+      {
+        status: 201,
+        body: { links: [{ kind: "github_pr", ref: "acme/repo#12" }] },
+      },
+    );
+    expect(await send("POST", path, { url: "https://github.com/acme/repo/pull/12" })).toMatchObject(
+      { status: 409, body: { error: { field: "url" } } },
+    );
+    expect(await send("POST", path, { link: "x" })).toMatchObject({
+      status: 400,
+      body: { error: { field: "link" } },
+    });
+    expect(await send("DELETE", path, { link: "acme/repo#12", reason: "merged" })).toMatchObject({
+      status: 200,
+      body: { links: [] },
+    });
+    expect(await send("DELETE", path, { link: "acme/repo#12" })).toMatchObject({ status: 404 });
+    expect(await send("DELETE", path)).toMatchObject({
+      status: 400,
+      body: { error: { field: "body" } },
+    });
+  });
+
+  it("add and remove a relation, read from the first issue's side", async () => {
+    const a = await add({ title: "a" });
+    const b = await add({ title: "b" });
+    const path = `/api/issues/${String(a.id)}/relations`;
+    expect(await send("POST", path, { kind: "blocked_by", issue_id: b.id })).toMatchObject({
+      status: 201,
+      body: { relations: [{ kind: "blocked_by", issue_id: b.id, title: "b" }], blocked_by: [b.id] },
+    });
+    expect(await send("POST", path, { kind: "related", issue_id: b.id })).toMatchObject({
+      status: 409,
+    });
+    expect(await send("POST", path, { kind: "related" })).toMatchObject({
+      status: 400,
+      body: { error: { field: "issue_id" } },
+    });
+    expect(await send("POST", path, { kind: "related", issue_id: String(b.id) })).toMatchObject({
+      status: 400,
+      body: { error: { field: "issue_id" } },
+    });
+    expect(await send("DELETE", `${path}/${String(b.id)}`)).toMatchObject({
+      status: 200,
+      body: { relations: [] },
+    });
+    expect(await send("DELETE", `${path}/${String(b.id)}`)).toMatchObject({ status: 404 });
+    expect(await send("DELETE", `${path}/0x2`)).toMatchObject({
+      status: 400,
+      body: { error: { field: "other" } },
+    });
+  });
+});
+
+describe("comment routes", () => {
+  it("delete, restore and purge a comment, answering with its issue", async () => {
+    const { id } = (await send("POST", "/api/issues", { title: "x" })).body;
+    const added = await send("POST", `/api/issues/${String(id)}/comments`, { body: "note" });
+    const comment = String((added.body.comments as { id: number }[])[0]?.id);
+    expect(
+      await send("DELETE", `/api/comments/${comment}`, { reason: "wrong issue" }),
+    ).toMatchObject({ status: 200, body: { id, comments: [] } });
+    expect(await send("DELETE", `/api/comments/${comment}`)).toMatchObject({ status: 409 });
+    expect(await send("POST", `/api/comments/${comment}/restore`)).toMatchObject({
+      status: 200,
+      body: { comments: [{ body: "note" }] },
+    });
+    expect(await send("POST", `/api/comments/${comment}/purge`)).toMatchObject({ status: 409 });
+    await send("DELETE", `/api/comments/${comment}`);
+    expect(await send("POST", `/api/comments/${comment}/purge`)).toEqual({ status: 204, body: {} });
+    expect(await send("POST", `/api/comments/${comment}/restore`)).toMatchObject({ status: 404 });
+  });
+});
+
+describe("label and project routes", () => {
+  it("list labels with their open issue counts, and take no parameters", async () => {
+    const open = (await send("POST", "/api/issues", { title: "open" })).body;
+    const done = (await send("POST", "/api/issues", { title: "done", status: "done" })).body;
+    const gone = (await send("POST", "/api/issues", { title: "gone" })).body;
+    for (const issue of [open, done, gone])
+      await send("PUT", `/api/issues/${String(issue.id)}/labels/review`);
+    await send("DELETE", `/api/issues/${String(gone.id)}`);
+    expect(await send("GET", "/api/labels")).toEqual({
+      status: 200,
+      body: [{ name: "review", open_issues: 1 }],
+    });
+    expect(await send("GET", "/api/labels?view=%7B%7D")).toMatchObject({
+      status: 400,
+      body: { error: { field: "view" } },
+    });
+  });
+
+  it("get, find, update, delete, restore and purge a project", async () => {
+    const { id } = (await send("POST", "/api/projects", { name: "Launch" })).body;
+    const path = `/api/projects/${String(id)}`;
+    expect(await send("GET", path)).toMatchObject({
+      status: 200,
+      body: { name: "Launch", open_issues: 0 },
+    });
+    expect(await send("GET", "/api/projects/named/LAUNCH")).toMatchObject({
+      status: 200,
+      body: { id },
+    });
+    expect(await send("GET", "/api/projects/named/Lunch")).toMatchObject({ status: 404 });
+    expect(await send("PATCH", path, { status: "paused", reason: "on hold" })).toMatchObject({
+      status: 200,
+      body: { status: "paused" },
+    });
+    expect(await send("PATCH", path, { owner: "me" })).toMatchObject({
+      status: 400,
+      body: { error: { field: "owner" } },
+    });
+    expect(await send("DELETE", path)).toMatchObject({
+      status: 200,
+      body: { deleted_at: expect.stringMatching(timestamp) as unknown },
+    });
+    expect(await send("GET", "/api/projects/named/launch")).toMatchObject({
+      status: 200,
+      body: { id, deleted_at: expect.stringMatching(timestamp) as unknown },
+    });
+    expect(await send("PATCH", path, { status: "active" })).toMatchObject({ status: 409 });
+    expect(await send("POST", `${path}/restore`)).toMatchObject({
+      status: 200,
+      body: { deleted_at: null },
+    });
+    expect(await send("POST", `${path}/purge`)).toMatchObject({ status: 409 });
+    await send("DELETE", path);
+    expect(await send("POST", `${path}/purge`)).toEqual({ status: 204, body: {} });
+    expect(await send("GET", path)).toMatchObject({ status: 404 });
+    expect(await send("GET", "/api/projects/abc")).toMatchObject({
+      status: 400,
+      body: { error: { field: "id" } },
+    });
+  });
+});
+
+describe("other methods on the new routes", () => {
+  it.each([
+    ["GET", "/api/issues/1/restore"],
+    ["DELETE", "/api/issues/1/purge"],
+    ["GET", "/api/issues/1/links"],
+    ["PUT", "/api/issues/1/relations"],
+    ["GET", "/api/issues/1/relations/2"],
+    ["GET", "/api/comments/1"],
+    ["DELETE", "/api/comments/1/restore"],
+    ["GET", "/api/comments/1/purge"],
+    ["POST", "/api/labels"],
+    ["DELETE", "/api/projects/named/x"],
+    ["PUT", "/api/projects/1"],
+    ["GET", "/api/projects/1/restore"],
+    ["GET", "/api/projects/1/purge"],
+  ])("refuse %s %s with 405", async (method, path) => {
+    expect(await send(method, path)).toMatchObject({
+      status: 405,
+      body: { error: { code: "invalid" } },
+    });
   });
 });

@@ -103,6 +103,13 @@ export class Issue implements IssueState {
     }
   }
 
+  // assertDeleted guards a restore or purge, which only a deleted issue takes.
+  assertDeleted(): void {
+    if (!this.deleted) {
+      throw new ConflictError(`Issue ${this.id} is not deleted.`);
+    }
+  }
+
   // update returns the changed issue and what changed, or null when the patch
   // changes nothing, so the caller writes nothing.
   update(patch: IssuePatch, now: Timestamp): IssueChange | null {
@@ -116,6 +123,7 @@ export class Issue implements IssueState {
     if (patch.owedTo !== undefined) row.owedTo = patch.owedTo;
     if (patch.dueOn !== undefined) row.dueOn = patch.dueOn;
     if (patch.snoozedUntil !== undefined) row.snoozedUntil = patch.snoozedUntil;
+    if (patch.parentId !== undefined) row.parentId = patch.parentId;
     if (patch.projectId !== undefined) row.projectId = patch.projectId;
     const next = applyRules(
       this,

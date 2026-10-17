@@ -45,6 +45,9 @@ export class UpdateIssue {
       if (change === null) {
         return false;
       }
+      if (patch.parentId != null && patch.parentId !== issue.parentId) {
+        this.#checkParent(id, patch.parentId);
+      }
       if (patch.projectId != null && patch.projectId !== issue.projectId) {
         const project = this.#projects.find(patch.projectId);
         if (project === null) {
@@ -58,5 +61,25 @@ export class UpdateIssue {
       ]);
       return true;
     });
+  }
+
+  // #checkParent refuses a parent that is missing, deleted, or the issue
+  // itself or one of its sub-issues, which would make the issue its own
+  // ancestor.
+  #checkParent(id: IssueId, parentId: IssueId): void {
+    if (parentId === id) {
+      throw new InvalidError("parent_id", "An issue cannot be its own parent.");
+    }
+    const parent = this.#issues.find(parentId);
+    if (parent === null) {
+      throw new InvalidError("parent_id", `Parent issue ${parentId} does not exist.`);
+    }
+    parent.assertLive();
+    if (this.#issues.subtree(id).includes(parentId)) {
+      throw new InvalidError(
+        "parent_id",
+        `Issue ${parentId} is a sub-issue of issue ${id}, so it cannot be its parent.`,
+      );
+    }
   }
 }

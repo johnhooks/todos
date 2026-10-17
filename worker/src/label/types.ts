@@ -5,3 +5,9 @@ export interface Label {
   // The first spelling used, kept as the display name.
   readonly name: string;
 }
+
+export interface LabelView {
+  readonly name: string;
+  // Open and waiting live issues carrying it.
+  readonly open_issues: number;
+}

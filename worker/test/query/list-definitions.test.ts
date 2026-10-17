@@ -11,7 +11,7 @@ import type { ListSpec } from "../../src/query/types";
 // Each list is defined twice, its rules in the domain and its SQL beside them;
 // this keeps the halves naming the same fields and sorts.
 describe.each([
-  ["issues", issueList, issueListSql("2026-10-14")],
+  ["issues", issueList, issueListSql("2026-10-14", null)],
   ["projects", projectList, projectListSql],
   ["history", historyList, historyListSql],
 ] as [string, ListSpec, ListSql][])("the %s list", (_name, spec, sql) => {

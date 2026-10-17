@@ -1,4 +1,6 @@
 import type { FieldDiffs } from "../history/types";
+import type { LinkView } from "../link/types";
+import type { RelationView } from "../relation/types";
 import type { IssueId, ProjectId, Timestamp } from "../shared/types";
 import type { Issue } from "./domain/issue";
 
@@ -42,6 +44,8 @@ export interface NewIssue {
   readonly source?: string;
   readonly parentId?: IssueId | null;
   readonly projectId?: ProjectId | null;
+  // URLs or paths, linked in the same write.
+  readonly links?: readonly string[];
 }
 
 // An update changes only the fields it names; null clears a field.
@@ -54,6 +58,8 @@ export interface IssuePatch {
   readonly owedTo?: string | null;
   readonly dueOn?: string | null;
   readonly snoozedUntil?: string | null;
+  // Another parent, or null for none. Moving takes no project from the parent.
+  readonly parentId?: IssueId | null;
   readonly projectId?: ProjectId | null;
 }
 
@@ -76,6 +82,8 @@ export interface IssueSummaryView {
   readonly snoozed_until: string | null;
   readonly source: string;
   readonly labels: readonly string[];
+  // The live open or waiting issues blocking this one.
+  readonly blocked_by: readonly number[];
   readonly sub_issue_count: number;
   readonly sub_issue_closed_count: number;
   readonly created_at: string;
@@ -94,5 +102,7 @@ export interface IssueDetailView extends IssueSummaryView {
   readonly notes: string;
   readonly parent: IssueSummaryView | null;
   readonly sub_issues: readonly IssueSummaryView[];
+  readonly links: readonly LinkView[];
+  readonly relations: readonly RelationView[];
   readonly comments: readonly CommentView[];
 }

@@ -5,7 +5,6 @@ import type { Filter, View } from "../../src/query/types";
 import type { ProjectId } from "../../src/shared/types";
 import { inContainer, type Wired } from "../support/container";
 import { fails } from "../support/errors";
-import { markIssueDeleted, markProjectDeleted } from "../support/rows";
 
 const f = (field: string, operator: string, value: unknown): Filter => ({ field, operator, value });
 const names = (w: Wired, view: View = {}) =>
@@ -22,7 +21,9 @@ describe("listing projects", () => {
     add.execute({ name: "Alpha" });
     add.execute({ name: "Paused", status: "paused", targetOn: "2026-12-01" });
     add.execute({ name: "Done", status: "done" });
-    markProjectDeleted(w.sql, add.execute({ name: "Deleted", status: "dropped" }));
+    w.c
+      .get(projectTokens.deleteProject)
+      .execute(add.execute({ name: "Deleted", status: "dropped" }));
   };
 
   it("shows active and paused live projects, undated last, then by name ignoring ASCII case", async () => {
@@ -85,13 +86,13 @@ describe("listing projects", () => {
   });
 
   it("counts live open and closed issues", async () => {
-    await inContainer(({ c, sql }) => {
+    await inContainer(({ c }) => {
       const project = c.get(projectTokens.addProject).execute({ name: "Launch" });
       const add = c.get(issueTokens.addIssue);
       add.execute({ title: "open", projectId: project });
       add.execute({ title: "waiting", status: "waiting", waitingOn: "Sam", projectId: project });
       add.execute({ title: "done", status: "done", projectId: project });
-      markIssueDeleted(sql, add.execute({ title: "deleted", projectId: project }));
+      c.get(issueTokens.deleteIssue).execute(add.execute({ title: "deleted", projectId: project }));
       expect(c.get(projectTokens.reader).get(project)).toMatchObject({
         open_issues: 2,
         closed_issues: 1,
@@ -117,9 +118,10 @@ describe("listing projects", () => {
   });
 
   it("gets a deleted project by id and nothing for an unknown one", async () => {
-    await inContainer(({ c, sql }) => {
+    await inContainer(({ c, clock }) => {
       const id = c.get(projectTokens.addProject).execute({ name: "x" });
-      markProjectDeleted(sql, id);
+      clock.advance(3 * 3600);
+      c.get(projectTokens.deleteProject).execute(id);
       expect(c.get(projectTokens.reader).get(id)?.deleted_at).toBe("2026-10-14T12:00:00Z");
       expect(c.get(projectTokens.reader).get(404 as ProjectId)).toBeNull();
     });

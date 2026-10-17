@@ -35,6 +35,14 @@ export interface Change {
   readonly fields?: FieldDiffs;
 }
 
+// Erasure is what a purge erases the changes of: removed issues, also as a
+// relation's other end; one comment; or a project's own changes, which its
+// issues' changes are not.
+export type Erasure =
+  | { readonly issues: readonly IssueId[] }
+  | { readonly comment: CommentId }
+  | { readonly project: ProjectId };
+
 // Where a write came from, such as `mcp` and a session's directory, and why.
 // Both are stored on the write's changeset.
 export interface WriteMeta {

@@ -9,7 +9,11 @@ import { RecordingLogger } from "./recording-logger";
 // runs on the storage first, before the Workspace starts.
 export function withWorkspace<T>(
   fn: (ws: Workspace, log: RecordingLogger, storage: DurableObjectStorage) => T | Promise<T>,
-  options: { timeZone?: string; setUp?: (storage: DurableObjectStorage) => void } = {},
+  options: {
+    timeZone?: string;
+    home?: string;
+    setUp?: (storage: DurableObjectStorage) => void;
+  } = {},
 ): Promise<T> {
   const stub = env.WORKSPACE.getByName(`workspace-${crypto.randomUUID()}`);
   return runInDurableObject(stub, (_instance, state) => {
@@ -17,7 +21,7 @@ export function withWorkspace<T>(
     const log = new RecordingLogger();
     const ws = new Workspace(
       state,
-      { ...env, TIME_ZONE: options.timeZone ?? env.TIME_ZONE },
+      { ...env, TIME_ZONE: options.timeZone ?? env.TIME_ZONE, HOME: options.home ?? env.HOME },
       (c) => {
         c.singleton(sharedTokens.logger, () => log);
       },

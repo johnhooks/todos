@@ -1,12 +1,19 @@
-import { created } from "../../history/domain/change";
+import { created, diff } from "../../history/domain/change";
 import type { FieldDiffs, FieldValue } from "../../history/types";
 import { ConflictError } from "../../shared/domain/conflict-error";
 import { InvalidError } from "../../shared/domain/invalid-error";
 import { multiLine, singleLine } from "../../shared/domain/text";
 import { calendarDate } from "../../shared/domain/time";
 import type { ProjectId, Timestamp } from "../../shared/types";
-import type { NewProject, ProjectData, ProjectState, ProjectStatus } from "../types";
-import { parseProjectStatus } from "./project-status";
+import type {
+  NewProject,
+  ProjectChange,
+  ProjectData,
+  ProjectPatch,
+  ProjectState,
+  ProjectStatus,
+} from "../types";
+import { isClosedProject, parseProjectStatus } from "./project-status";
 
 export class Project implements ProjectState {
   declare private readonly nominal: never;
@@ -39,15 +46,14 @@ export class Project implements ProjectState {
 
   static draft(input: NewProject, now: Timestamp): ProjectData {
     const status = parseProjectStatus(input.status ?? "active");
-    const target = input.targetOn?.trim() ?? "";
     return {
       name: projectName(input.name),
       description: multiLine("description", "Description", input.description ?? "", false),
       status,
-      targetOn: target === "" ? null : calendarDate("target_on", "Target date", target),
+      targetOn: targetDate(input.targetOn),
       createdAt: now,
       updatedAt: now,
-      closedAt: status === "done" || status === "dropped" ? now : null,
+      closedAt: isClosedProject(status) ? now : null,
       deletedAt: null,
     };
   }
@@ -60,6 +66,43 @@ export class Project implements ProjectState {
     if (this.deleted) {
       throw new ConflictError(`Project ${this.id} is deleted.`);
     }
+  }
+
+  assertDeleted(): void {
+    if (!this.deleted) {
+      throw new ConflictError(`Project ${this.id} is not deleted.`);
+    }
+  }
+
+  // update returns the changed project and what changed, or null when the
+  // patch changes nothing. A field is checked only when it changes, so a
+  // project named before a rule can still be edited. Closing keeps the first
+  // closed time; reopening clears it.
+  update(patch: ProjectPatch, now: Timestamp): ProjectChange | null {
+    this.assertLive();
+    const next = this.state();
+    if (patch.name !== undefined && patch.name !== this.name) next.name = projectName(patch.name);
+    if (patch.description !== undefined && patch.description !== this.description) {
+      next.description = multiLine("description", "Description", patch.description, false);
+    }
+    if (patch.status !== undefined) next.status = parseProjectStatus(patch.status);
+    if (patch.targetOn !== undefined) next.targetOn = targetDate(patch.targetOn);
+    if (!isClosedProject(next.status)) next.closedAt = null;
+    else if (!isClosedProject(this.status)) next.closedAt = now;
+    const project = new Project({ ...next, updatedAt: now });
+    const fields = diff(this.fields(), project.fields());
+    return Object.keys(fields).length === 0 ? null : { project, fields };
+  }
+
+  // delete hides the project; its issues keep it until a purge.
+  delete(now: Timestamp): Project {
+    this.assertLive();
+    return new Project({ ...this.state(), deletedAt: now });
+  }
+
+  restore(): Project {
+    this.assertDeleted();
+    return new Project({ ...this.state(), deletedAt: null });
   }
 
   fields(): Record<string, FieldValue> {
@@ -75,6 +118,27 @@ export class Project implements ProjectState {
   createdFields(): FieldDiffs {
     return created(this.fields());
   }
+
+  private state(): Mutable<ProjectState> {
+    return {
+      id: this.id,
+      name: this.name,
+      description: this.description,
+      status: this.status,
+      targetOn: this.targetOn,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+      closedAt: this.closedAt,
+      deletedAt: this.deletedAt,
+    };
+  }
+}
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+function targetDate(value: string | null | undefined): string | null {
+  const target = value?.trim() ?? "";
+  return target === "" ? null : calendarDate("target_on", "Target date", target);
 }
 
 // A name of digits alone would be read as an id wherever a project can be

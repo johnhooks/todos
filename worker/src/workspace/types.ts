@@ -1,5 +1,5 @@
 import type { IssuePatch, NewIssue } from "../issue/types";
-import type { NewProject } from "../project/types";
+import type { NewProject, ProjectPatch } from "../project/types";
 import type { ErrorCode } from "../shared/types";
 
 export type { WriteMeta } from "../history/types";
@@ -12,6 +12,7 @@ type Wire<T> = { [K in keyof T]: K extends "parentId" | "projectId" ? number | n
 export type NewIssueRequest = Wire<NewIssue>;
 export type IssuePatchRequest = Wire<IssuePatch>;
 export type NewProjectRequest = NewProject;
+export type ProjectPatchRequest = ProjectPatch;
 
 export interface ErrorBody {
   readonly code: ErrorCode;

@@ -1,4 +1,4 @@
-import type { IssueId, ProjectId } from "../types";
+import type { CommentId, IssueId, ProjectId } from "../types";
 import { InvalidError } from "./invalid-error";
 
 function check(field: string, value: number): number {
@@ -11,3 +11,5 @@ function check(field: string, value: number): number {
 export const issueId = (value: number, field = "id"): IssueId => check(field, value) as IssueId;
 export const projectId = (value: number, field = "project_id"): ProjectId =>
   check(field, value) as ProjectId;
+export const commentId = (value: number, field = "id"): CommentId =>
+  check(field, value) as CommentId;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { projectTokens } from "../../src/project/tokens";
 import { inContainer } from "../support/container";
 import { fails } from "../support/errors";
-import { changesetCount, markProjectDeleted } from "../support/rows";
+import { changesetCount } from "../support/rows";
 
 describe("AddProject", () => {
   it("adds a project and records it with where it came from", async () => {
@@ -57,9 +57,9 @@ describe("AddProject", () => {
   });
 
   it("refuses the name of a deleted project until it is purged", async () => {
-    await inContainer(({ c, sql }) => {
+    await inContainer(({ c }) => {
       const add = c.get(projectTokens.addProject);
-      markProjectDeleted(sql, add.execute({ name: "Launch" }));
+      c.get(projectTokens.deleteProject).execute(add.execute({ name: "Launch" }));
       expect(fails(() => add.execute({ name: "launch" }))).toMatchObject({
         code: "conflict",
         message: 'A deleted project is named "Launch"; restore or purge it.',

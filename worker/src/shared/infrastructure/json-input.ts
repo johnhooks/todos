@@ -40,9 +40,24 @@ export function nullableId(body: Json, key: string, field = key): number | null 
   return v;
 }
 
+export function textList(body: Json, key: string, field = key): string[] | undefined {
+  const v = body[key];
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || !v.every((item) => typeof item === "string")) {
+    throw new InvalidError(field, `${field} must be a list of strings.`);
+  }
+  return v;
+}
+
 export function requiredText(body: Json, key: string, field = key): string {
   const v = text(body, key, field);
   if (v === undefined) throw new InvalidError(field, `${field} is required.`);
+  return v;
+}
+
+export function requiredId(body: Json, key: string, field = key): number {
+  const v = nullableId(body, key, field);
+  if (v == null) throw new InvalidError(field, `${field} is required.`);
   return v;
 }
 

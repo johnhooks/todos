@@ -9,4 +9,6 @@ export interface ProjectRepository {
   // deleted project keeps its name until it is purged.
   findByName(name: string): Project | null;
   add(data: ProjectData): Project;
+  save(project: Project): void;
+  purge(project: Project): void;
 }

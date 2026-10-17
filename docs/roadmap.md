@@ -83,6 +83,7 @@ plan and are rewritten in their own change.
 |---|---|---|
 | `add-worker-scaffold` | `worker/`: the `Workspace` Durable Object with the whole schema; issues, projects, labels, comments and history in hexagonal layers; a local HTTP API; Worker checks in `make check` | done |
 | `port-list-query` | Views for issues, projects and history as `list-query` describes; strict JSON for views; a `TIME_ZONE` setting for days | done |
+| `port-store-parity` | The rest of the Go store: links with a `HOME` setting for `~/` paths, relations and blocked issues, deleting, restoring and purging issues, comments and projects, moving issues between parents, project updates and lookups, the label list, and their RPC methods and HTTP routes | done |
 
 ### 4. MCP
 

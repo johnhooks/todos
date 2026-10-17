@@ -8,7 +8,7 @@ import type { Filter, View } from "../../src/query/types";
 import type { IssueId } from "../../src/shared/types";
 import { inContainer, type Wired } from "../support/container";
 import { fails } from "../support/errors";
-import { markIssueDeleted } from "../support/rows";
+
 import { ids, maxInt64, repeat } from "../support/test-list";
 
 const f = (field: string, operator: string, value: unknown): Filter => ({ field, operator, value });
@@ -106,18 +106,6 @@ describe("issue filters", () => {
     });
   });
 
-  it("refuses the link and blocked fields until links and relations are ported", async () => {
-    await inContainer((w) => {
-      for (const field of ["link", "blocked"]) {
-        const err = fails(() =>
-          list(w, { filters: [f(field, "is", field === "link" ? "acme/repo#12" : true)] }),
-        );
-        expect(err).toMatchObject({ code: "invalid", field: "filters[0]" });
-        expect(err.message).toContain(`"${field}" is not a field`);
-      }
-    });
-  });
-
   it("refuses an empty list value", async () => {
     await inContainer((w) => {
       expect(fails(() => list(w, { filters: [f("status", "isAny", [])] }))).toMatchObject({
@@ -194,8 +182,8 @@ describe("snoozed and deleted issues", () => {
         "snoozed",
       ]);
 
-      markIssueDeleted(w.sql, snoozed);
-      markIssueDeleted(w.sql, done);
+      w.c.get(issueTokens.deleteIssue).execute(snoozed);
+      w.c.get(issueTokens.deleteIssue).execute(done);
       const page = list(w, { filters: [f("deleted", "is", true)] });
       expect(page.items.map((i) => i.title)).toEqual(["snoozed", "done"]);
       expect(page.view.filters).toEqual([f("deleted", "is", true)]);

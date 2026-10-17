@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { linkTokens } from "../../src/link/tokens";
 import { sharedTokens } from "../../src/shared/tokens";
 import { buildContainer } from "../../src/workspace/container";
 import { inStorage } from "../support/storage";
@@ -46,6 +47,30 @@ describe("the TIME_ZONE setting", () => {
         expect(log.entries[0]?.context.exception).toBeInstanceOf(RangeError);
       },
       { timeZone: "Mars/Olympus_Mons" },
+    );
+  });
+});
+
+describe("the HOME setting", () => {
+  it("is unset when empty, and names the home directory otherwise", async () => {
+    await inStorage((storage) => {
+      expect(buildContainer(storage).get(linkTokens.home)).toBeNull();
+      expect(buildContainer(storage, "", "").get(linkTokens.home)).toBeNull();
+      expect(buildContainer(storage, "", "/Users/sam").get(linkTokens.home)).toBe("/Users/sam");
+    });
+  });
+
+  it("fails every request, its cause logged, when it is a relative path", async () => {
+    await withWorkspace(
+      (ws, log) => {
+        expect(ws.health()).toMatchObject({ ok: false, error: { code: "internal" } });
+        expect(log.entries[0]).toMatchObject({
+          level: "critical",
+          message: "workspace could not start",
+        });
+        expect(String(log.entries[0]?.context.exception)).toMatch(/HOME must be an absolute path/);
+      },
+      { home: "Users/sam" },
     );
   });
 });

@@ -5,7 +5,6 @@ import { labelTokens } from "../../src/label/tokens";
 import type { IssueId } from "../../src/shared/types";
 import { inContainer } from "../support/container";
 import { fails } from "../support/errors";
-import { markCommentDeleted, markIssueDeleted } from "../support/rows";
 
 describe("getting an issue", () => {
   it("carries its parent, live sub-issues with their counts, labels in order and live comments", async () => {
@@ -15,10 +14,14 @@ describe("getting an issue", () => {
       const id = add.execute({ title: "issue", parentId: parent });
       add.execute({ title: "open child", parentId: id });
       add.execute({ title: "done child", parentId: id, status: "done" });
-      markIssueDeleted(w.sql, add.execute({ title: "deleted child", parentId: id }));
+      w.c
+        .get(issueTokens.deleteIssue)
+        .execute(add.execute({ title: "deleted child", parentId: id }));
       w.c.get(labelTokens.addLabel).execute(id, "zeta");
       w.c.get(labelTokens.addLabel).execute(id, "alpha");
-      markCommentDeleted(w.sql, w.c.get(commentTokens.addComment).execute(id, "gone"));
+      w.c
+        .get(commentTokens.deleteComment)
+        .execute(w.c.get(commentTokens.addComment).execute(id, "gone"));
       w.c.get(commentTokens.addComment).execute(id, "kept");
 
       const issue = w.c.get(issueTokens.getIssue).execute(id);

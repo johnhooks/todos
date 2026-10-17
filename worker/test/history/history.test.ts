@@ -7,7 +7,7 @@ import type { Timestamp } from "../../src/shared/types";
 import type { Container } from "../../src/shared/infrastructure/container";
 import { inContainer } from "../support/container";
 import { fails } from "../support/errors";
-import { changesetCount, markIssueDeleted } from "../support/rows";
+import { changesetCount } from "../support/rows";
 
 const at = "2026-10-14T09:00:00Z" as Timestamp;
 
@@ -75,11 +75,11 @@ describe("reading an issue's history", () => {
     });
   });
 
-  it("is still readable for a deleted issue", async () => {
-    await inContainer(({ c, sql }) => {
+  it("is still readable for a deleted issue, the delete included", async () => {
+    await inContainer(({ c }) => {
       const id = c.get(issueTokens.addIssue).execute({ title: "a" });
-      markIssueDeleted(sql, id);
-      expect(ofIssue(c, id)).toHaveLength(1);
+      c.get(issueTokens.deleteIssue).execute(id);
+      expect(ofIssue(c, id).map((cs) => cs.op)).toEqual(["add_issue", "delete_issue"]);
     });
   });
 

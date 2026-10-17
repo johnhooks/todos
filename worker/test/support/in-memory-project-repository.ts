@@ -23,4 +23,22 @@ export class InMemoryProjectRepository implements ProjectRepository {
     this.#rows.set(state.id, state);
     return Project.fromState(state);
   }
+
+  save(project: Project): void {
+    this.#rows.set(project.id, {
+      id: project.id,
+      name: project.name,
+      description: project.description,
+      status: project.status,
+      targetOn: project.targetOn,
+      createdAt: project.createdAt,
+      updatedAt: project.updatedAt,
+      closedAt: project.closedAt,
+      deletedAt: project.deletedAt,
+    });
+  }
+
+  purge(project: Project): void {
+    this.#rows.delete(project.id);
+  }
 }

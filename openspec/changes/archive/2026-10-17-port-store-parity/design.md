@@ -30,7 +30,7 @@ Alternative: one `deletion/` package for every delete. It would reach into three
 
 ### The link parser, ported as functions
 `parseLink(input, home)` and `linkRef(input, home)` are pure functions in `link/domain`, ported line for line from `internal/links`, with Go's `TestParse` and `TestRef` cases and the `FuzzParse` seeds as their tests. Two parts cannot be copied:
-- **URLs:** recognising GitHub, Linear and Slack reads the host, path and `thread_ts` with JavaScript's `URL`. A plain `url` link's ref is the input text up to its fragment, not `URL.href`, since `href` lowercases the host, adds a trailing slash and re-encodes characters where Go's `url.String()` keeps them. `file://` paths are percent-decoded and cleaned with a small POSIX `clean`, as `filepath.Clean` does.
+- **URLs:** the scheme, authority, path and query are cut from the text as Go's `net/url` cuts them, with its checks on user info, host and port, and the path percent-decoded. JavaScript's `URL` is not used: it reads `https:///x` as host `x` and resolves `..` segments, where Go finds no host. A plain `url` link's ref is the input text up to its fragment with the scheme lowercased, not `URL.href`, since `href` also lowercases the host, adds a trailing slash and re-encodes characters where Go's `url.String()` keeps them. `file://` paths are percent-decoded and cleaned with a small POSIX `clean`, as `filepath.Clean` does.
 - **Home:** a `~/` path is joined to the `HOME` setting and cleaned. With no setting it is refused, with a message saying to give an absolute path.
 
 `HOME` is a `vars` entry like `TIME_ZONE`, bound in the container as a `HomeDir` value (the name, or null), so the parser stays pure and tests pass any home.
@@ -58,7 +58,7 @@ Routes follow the `worker` spec. Two choices it leaves open:
 
 ## Risks / Trade-offs
 
-- [JavaScript's `URL` parses some inputs differently from Go's `net/url`] → The parser's tests are Go's `TestParse`, `TestRef` and `FuzzParse` seeds; a case that differs fails there and is decided case by case.
+- [The port cuts URLs apart differently from Go's `net/url` in some case] → The parser's tests are Go's `TestParse`, `TestRef` and `FuzzParse` seeds; a case that differs fails there and is decided case by case.
 - [A plain URL's ref taken from the input text keeps characters Go would re-encode] → Refs only have to match within the Worker; the same URL typed back gives the same ref.
 - [A `HOME` set for one machine is wrong for another] → It names the owner's home on the machine their paths come from; with several, absolute paths still work everywhere.
 - [Purge is permanent] → It runs only on a record already deleted, as the specs require, and the HTTP route is a `POST` to `/purge`, never a `DELETE`.

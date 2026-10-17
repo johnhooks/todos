@@ -4,7 +4,7 @@ import { labelTokens } from "../../src/label/tokens";
 import type { IssueId } from "../../src/shared/types";
 import { inContainer, type Wired } from "../support/container";
 import { fails } from "../support/errors";
-import { changesetCount, markIssueDeleted } from "../support/rows";
+import { changesetCount } from "../support/rows";
 
 const labelChanges = (w: Wired) =>
   w.sql.all<{ kind: string; fields: string }>(
@@ -48,7 +48,7 @@ describe("adding a label", () => {
       expect(fails(() => add.execute(404 as IssueId, "x"))).toMatchObject({ code: "not_found" });
       const id = w.c.get(issueTokens.addIssue).execute({ title: "a" });
       expect(fails(() => add.execute(id, " "))).toMatchObject({ code: "invalid", field: "label" });
-      markIssueDeleted(w.sql, id);
+      w.c.get(issueTokens.deleteIssue).execute(id);
       expect(fails(() => add.execute(id, "x"))).toMatchObject({ code: "conflict" });
       expect(w.sql.all("SELECT name FROM labels")).toEqual([]);
     });
@@ -98,6 +98,35 @@ describe("removing a label", () => {
         code: "not_found",
         message: 'Label "nope" does not exist.',
       });
+    });
+  });
+});
+
+// The Go app's TestListLabelsCounts, with the Label counts scenario and the
+// label part of TestDeletedIssuesInReads.
+describe("listing labels", () => {
+  it("counts open and waiting live issues, ordered by name ignoring case", async () => {
+    await inContainer((w) => {
+      const add = w.c.get(issueTokens.addIssue);
+      const label = (id: IssueId, name: string) => w.c.get(labelTokens.addLabel).execute(id, name);
+      for (const input of [
+        { title: "a" },
+        { title: "b", status: "waiting", waitingOn: "QA" },
+        { title: "c", status: "done" },
+      ]) {
+        label(add.execute(input), "review");
+      }
+      const deleted = add.execute({ title: "deleted" });
+      label(deleted, "review");
+      w.c.get(issueTokens.deleteIssue).execute(deleted);
+      label(add.execute({ title: "d" }), "Alpha");
+      const unused = add.execute({ title: "e", status: "dropped" });
+      label(unused, "zed");
+      expect(w.c.get(labelTokens.listLabels).execute()).toEqual([
+        { name: "Alpha", open_issues: 1 },
+        { name: "review", open_issues: 2 },
+        { name: "zed", open_issues: 0 },
+      ]);
     });
   });
 });

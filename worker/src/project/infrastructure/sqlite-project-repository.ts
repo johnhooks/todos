@@ -47,6 +47,26 @@ export class SqliteProjectRepository implements ProjectRepository {
     );
     return Project.fromState({ ...d, id: id as ProjectId });
   }
+
+  save(p: Project): void {
+    this.#sql.run(
+      `UPDATE projects SET name = ?, description = ?, status = ?, target_on = ?, updated_at = ?,
+                           closed_at = ?, deleted_at = ?
+       WHERE id = ?`,
+      p.name,
+      p.description,
+      p.status,
+      p.targetOn,
+      p.updatedAt,
+      p.closedAt,
+      p.deletedAt,
+      p.id,
+    );
+  }
+
+  purge(p: Project): void {
+    this.#sql.run("DELETE FROM projects WHERE id = ?", p.id);
+  }
 }
 
 function toProject(r: ProjectRow | null): Project | null {

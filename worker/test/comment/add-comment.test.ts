@@ -4,7 +4,7 @@ import { issueTokens } from "../../src/issue/tokens";
 import type { IssueId } from "../../src/shared/types";
 import { inContainer } from "../support/container";
 import { fails } from "../support/errors";
-import { changesetCount, markCommentDeleted, markIssueDeleted } from "../support/rows";
+import { changesetCount } from "../support/rows";
 
 describe("adding a comment", () => {
   it("stores it, moves the issue's updated time and leaves its notes alone", async () => {
@@ -33,11 +33,11 @@ describe("adding a comment", () => {
   });
 
   it("leaves a deleted comment out when its issue is read", async () => {
-    await inContainer(({ c, sql }) => {
+    await inContainer(({ c }) => {
       const id = c.get(issueTokens.addIssue).execute({ title: "a" });
       const first = c.get(commentTokens.addComment).execute(id, "first");
       c.get(commentTokens.addComment).execute(id, "second");
-      markCommentDeleted(sql, first);
+      c.get(commentTokens.deleteComment).execute(first);
       expect(
         c
           .get(issueTokens.getIssue)
@@ -61,11 +61,11 @@ describe("adding a comment", () => {
   });
 
   it("refuses a missing issue and a deleted one", async () => {
-    await inContainer(({ c, sql }) => {
+    await inContainer(({ c }) => {
       const add = c.get(commentTokens.addComment);
       expect(fails(() => add.execute(404 as IssueId, "x"))).toMatchObject({ code: "not_found" });
       const id = c.get(issueTokens.addIssue).execute({ title: "a" });
-      markIssueDeleted(sql, id);
+      c.get(issueTokens.deleteIssue).execute(id);
       expect(fails(() => add.execute(id, "x"))).toMatchObject({ code: "conflict" });
     });
   });

@@ -13,8 +13,10 @@ import {
   nullableText,
   object,
   pick,
+  requiredId,
   requiredText,
   text,
+  textList,
 } from "../shared/infrastructure/json-input";
 import { pathId } from "./input";
 
@@ -55,6 +57,11 @@ function meta(body: Json): WriteMeta {
   return { via: "api", reason: nullableText(body, "reason") ?? null };
 }
 
+// A purge leaves nothing to read: 204 and no body.
+function purged(c: App, result: Outcome<null>): Response {
+  return result.ok ? c.body(null, 204) : respond(c, result);
+}
+
 function id(c: App, key = "id"): number {
   return pathId(c.req.param(key), key);
 }
@@ -72,6 +79,13 @@ function view(c: App): unknown {
   }
   const raw = c.req.query("view");
   return raw === undefined ? undefined : readViewJson(raw);
+}
+
+// noQuery refuses any query parameter on a list that takes no view.
+function noQuery(c: App): void {
+  for (const key of Object.keys(c.req.queries())) {
+    throw new InvalidError(key, `${key} is not a parameter this route takes.`);
+  }
 }
 
 const issueKeys = [
@@ -98,6 +112,7 @@ function issueFields(body: Json, patch = false) {
     dueOn: nullableText(body, "due_on"),
     snoozedUntil: nullableText(body, "snoozed_until"),
     projectId: nullableId(body, "project_id"),
+    parentId: nullableId(body, "parent_id"),
   });
 }
 
@@ -114,10 +129,10 @@ export function createApp(log: Logger): Hono<{ Bindings: Env }> {
   app.get("/api/issues", async (c) => respond(c, await workspace(c).listIssues(view(c))));
 
   app.post("/api/issues", async (c) => {
-    const body = await json(c, [...issueKeys, "source", "parent_id"]);
+    const body = await json(c, [...issueKeys, "parent_id", "source", "links"]);
     const input = {
       ...issueFields(body),
-      ...pick({ source: text(body, "source"), parentId: nullableId(body, "parent_id") }),
+      ...pick({ source: text(body, "source"), links: textList(body, "links") }),
       title: requiredText(body, "title"),
     };
     return respond(c, await workspace(c).addIssue(input, meta(body)), 201);
@@ -126,8 +141,25 @@ export function createApp(log: Logger): Hono<{ Bindings: Env }> {
   app.get("/api/issues/:id", async (c) => respond(c, await workspace(c).getIssue(id(c))));
 
   app.patch("/api/issues/:id", async (c) => {
-    const body = await json(c, issueKeys);
+    const body = await json(c, [...issueKeys, "parent_id"]);
     return respond(c, await workspace(c).updateIssue(id(c), issueFields(body, true), meta(body)));
+  });
+
+  app.delete("/api/issues/:id", async (c) => {
+    const body = await json(c, ["reason"], true);
+    return respond(c, await workspace(c).deleteIssue(id(c), meta(body)));
+  });
+
+  app.post("/api/issues/:id/restore", async (c) => {
+    const body = await json(c, ["reason"], true);
+    return respond(c, await workspace(c).restoreIssue(id(c), meta(body)));
+  });
+
+  // A POST, never a DELETE, so nothing that retries or prefetches a DELETE
+  // can remove a record for good.
+  app.post("/api/issues/:id/purge", async (c) => {
+    const body = await json(c, ["reason"], true);
+    return purged(c, await workspace(c).purgeIssue(id(c), meta(body)));
   });
 
   app.post("/api/issues/:id/comments", async (c) => {
@@ -149,12 +181,59 @@ export function createApp(log: Logger): Hono<{ Bindings: Env }> {
     return respond(c, await workspace(c).removeLabel(id(c), c.req.param("name"), meta(body)));
   });
 
-  // An issue's history is the history list with the view issue_id is :id.
   // An issue's history is the history list with issue_id is :id added to
   // the view it is given.
   app.get("/api/issues/:id/history", async (c) => {
     const issue = id(c);
     return respond(c, await workspace(c).listIssueHistory(issue, view(c)));
+  });
+
+  app.delete("/api/comments/:id", async (c) => {
+    const body = await json(c, ["reason"], true);
+    return respond(c, await workspace(c).deleteComment(id(c), meta(body)));
+  });
+
+  app.post("/api/comments/:id/restore", async (c) => {
+    const body = await json(c, ["reason"], true);
+    return respond(c, await workspace(c).restoreComment(id(c), meta(body)));
+  });
+
+  app.post("/api/comments/:id/purge", async (c) => {
+    const body = await json(c, ["reason"], true);
+    return purged(c, await workspace(c).purgeComment(id(c), meta(body)));
+  });
+
+  app.get("/api/labels", async (c) => {
+    noQuery(c);
+    return respond(c, await workspace(c).listLabels());
+  });
+
+  app.post("/api/issues/:id/links", async (c) => {
+    const body = await json(c, ["url", "reason"]);
+    return respond(
+      c,
+      await workspace(c).addLink(id(c), requiredText(body, "url"), meta(body)),
+      201,
+    );
+  });
+
+  // A link is named in the body: a ref holds / and #, which do not survive
+  // as a path segment.
+  app.delete("/api/issues/:id/links", async (c) => {
+    const body = await json(c, ["link", "reason"]);
+    return respond(c, await workspace(c).removeLink(id(c), requiredText(body, "link"), meta(body)));
+  });
+
+  app.post("/api/issues/:id/relations", async (c) => {
+    const body = await json(c, ["kind", "issue_id", "reason"]);
+    const kind = requiredText(body, "kind");
+    const other = requiredId(body, "issue_id");
+    return respond(c, await workspace(c).addRelation(id(c), kind, other, meta(body)), 201);
+  });
+
+  app.delete("/api/issues/:id/relations/:other", async (c) => {
+    const body = await json(c, ["reason"], true);
+    return respond(c, await workspace(c).removeRelation(id(c), id(c, "other"), meta(body)));
   });
 
   app.get("/api/projects", async (c) => respond(c, await workspace(c).listProjects(view(c))));
@@ -174,15 +253,60 @@ export function createApp(log: Logger): Hono<{ Bindings: Env }> {
     return respond(c, await workspace(c).addProject(input, meta(body)), 201);
   });
 
+  app.get("/api/projects/named/:name", async (c) =>
+    respond(c, await workspace(c).projectByName(c.req.param("name"))),
+  );
+
+  app.get("/api/projects/:id", async (c) => respond(c, await workspace(c).getProject(id(c))));
+
+  app.patch("/api/projects/:id", async (c) => {
+    const body = await json(c, ["name", "description", "status", "target_on", "reason"]);
+    const patch = pick({
+      name: text(body, "name"),
+      description: text(body, "description"),
+      status: text(body, "status"),
+      targetOn: nullableText(body, "target_on"),
+    });
+    return respond(c, await workspace(c).updateProject(id(c), patch, meta(body)));
+  });
+
+  app.delete("/api/projects/:id", async (c) => {
+    const body = await json(c, ["reason"], true);
+    return respond(c, await workspace(c).deleteProject(id(c), meta(body)));
+  });
+
+  app.post("/api/projects/:id/restore", async (c) => {
+    const body = await json(c, ["reason"], true);
+    return respond(c, await workspace(c).restoreProject(id(c), meta(body)));
+  });
+
+  app.post("/api/projects/:id/purge", async (c) => {
+    const body = await json(c, ["reason"], true);
+    return purged(c, await workspace(c).purgeProject(id(c), meta(body)));
+  });
+
   // A known path asked with another method.
   const paths = [
     "/healthz",
     "/api/issues",
     "/api/issues/:id",
+    "/api/issues/:id/restore",
+    "/api/issues/:id/purge",
     "/api/issues/:id/comments",
     "/api/issues/:id/labels/:name",
+    "/api/issues/:id/links",
+    "/api/issues/:id/relations",
+    "/api/issues/:id/relations/:other",
     "/api/issues/:id/history",
+    "/api/comments/:id",
+    "/api/comments/:id/restore",
+    "/api/comments/:id/purge",
+    "/api/labels",
     "/api/projects",
+    "/api/projects/named/:name",
+    "/api/projects/:id",
+    "/api/projects/:id/restore",
+    "/api/projects/:id/purge",
     "/api/history",
   ];
   for (const path of paths) {

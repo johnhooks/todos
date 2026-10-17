@@ -43,4 +43,11 @@ export class SqliteLabelRepository implements LabelRepository {
       ) > 0
     );
   }
+
+  purgeIssues(issueIds: readonly IssueId[]): void {
+    this.#sql.run(
+      `DELETE FROM issue_labels WHERE issue_id IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(issueIds),
+    );
+  }
 }

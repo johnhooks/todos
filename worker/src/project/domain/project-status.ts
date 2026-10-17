@@ -15,3 +15,7 @@ export function parseProjectStatus(value: string): ProjectStatus {
   }
   return found;
 }
+
+export function isClosedProject(status: ProjectStatus): boolean {
+  return status === "done" || status === "dropped";
+}

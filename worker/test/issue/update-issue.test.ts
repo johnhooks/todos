@@ -4,7 +4,7 @@ import { projectTokens } from "../../src/project/tokens";
 import type { IssueId, ProjectId } from "../../src/shared/types";
 import { inContainer } from "../support/container";
 import { fails } from "../support/errors";
-import { changesetCount, markIssueDeleted, markProjectDeleted } from "../support/rows";
+import { changesetCount } from "../support/rows";
 
 describe("AddIssue with storage", () => {
   it("refuses a project that does not exist", async () => {
@@ -82,23 +82,23 @@ describe("UpdateIssue", () => {
         field: "project_id",
       });
       const project = c.get(projectTokens.addProject).execute({ name: "Launch" });
-      markProjectDeleted(sql, project);
+      c.get(projectTokens.deleteProject).execute(project);
       expect(fails(() => update.execute(id, { projectId: project }))).toMatchObject({
         code: "conflict",
       });
-      expect(changesetCount(sql)).toBe(2);
+      expect(changesetCount(sql)).toBe(3);
     });
   });
 
   it("refuses a missing issue and a deleted one", async () => {
-    await inContainer(({ c, sql }) => {
+    await inContainer(({ c }) => {
       const update = c.get(issueTokens.updateIssue);
       expect(fails(() => update.execute(404 as IssueId, { title: "x" }))).toMatchObject({
         code: "not_found",
         message: "Issue 404 does not exist.",
       });
       const id = c.get(issueTokens.addIssue).execute({ title: "a" });
-      markIssueDeleted(sql, id);
+      c.get(issueTokens.deleteIssue).execute(id);
       expect(fails(() => update.execute(id, { title: "x" }))).toMatchObject({
         code: "conflict",
         message: `Issue ${id} is deleted.`,

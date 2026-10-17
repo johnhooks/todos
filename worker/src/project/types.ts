@@ -1,4 +1,6 @@
+import type { FieldDiffs } from "../history/types";
 import type { ProjectId, Timestamp } from "../shared/types";
+import type { Project } from "./domain/project";
 
 export type ProjectStatus = "active" | "paused" | "done" | "dropped";
 
@@ -22,6 +24,20 @@ export interface NewProject {
   readonly description?: string;
   readonly status?: string;
   readonly targetOn?: string | null;
+}
+
+// A project update changes only the fields it names; null or empty clears
+// the target date.
+export interface ProjectPatch {
+  readonly name?: string;
+  readonly description?: string;
+  readonly status?: string;
+  readonly targetOn?: string | null;
+}
+
+export interface ProjectChange {
+  readonly project: Project;
+  readonly fields: FieldDiffs;
 }
 
 export interface ProjectView {

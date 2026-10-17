@@ -1,7 +1,14 @@
+import { linkRef } from "../../link/domain/link-ref";
+import type { HomeDir } from "../../link/types";
 import type { ListSql, SqlSort } from "../../query/infrastructure/list-sql";
 import { asciiLower, deletedField, searchIn, texts } from "../../query/infrastructure/sql-clauses";
 import { priorityNumber } from "../domain/priority";
 import type { Priority } from "../types";
+
+// blockers selects the live open or waiting issues blocking i.
+export const blockers = `SELECT r.issue_id FROM issue_relations r JOIN issues b ON b.id = r.issue_id
+  WHERE r.related_id = i.id AND r.kind = 'blocks' AND b.deleted_at IS NULL
+    AND b.status IN ('open', 'waiting')`;
 
 const hasLabel =
   "SELECT 1 FROM issue_labels il JOIN labels l ON l.id = il.label_id WHERE il.issue_id = i.id AND l.name IN";
@@ -24,7 +31,7 @@ export const issueSorts = {
 
 // issueListSql is the SQL half of issueList. It is built per read because
 // snoozed compares with today in the zone.
-export function issueListSql(today: string): ListSql {
+export function issueListSql(today: string, home: HomeDir): ListSql {
   return {
     fields: {
       status: { column: "i.status" },
@@ -52,6 +59,12 @@ export function issueListSql(today: string): ListSql {
           return `(i.waiting_on = ${v} COLLATE NOCASE OR i.owed_to = ${v} COLLATE NOCASE)`;
         },
       },
+      // A link matches by its ref, read from the value as removing one reads it.
+      link: {
+        encode: (v) => linkRef(v, home),
+        where: (_op, values, args) =>
+          `EXISTS (SELECT 1 FROM links k WHERE k.issue_id = i.id AND k.ref = ${args.value(texts(values)[0] ?? "")})`,
+      },
       due_on: { column: "i.due_on" },
       created_at: { column: "i.created_at" },
       updated_at: { column: "i.updated_at" },
@@ -66,6 +79,10 @@ export function issueListSql(today: string): ListSql {
           );
           return `(${clauses.join(" OR ")})`;
         },
+      },
+      blocked: {
+        where: (_op, values) =>
+          values[0] === true ? `EXISTS (${blockers})` : `NOT EXISTS (${blockers})`,
       },
       deleted: deletedField("i"),
     },

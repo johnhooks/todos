@@ -24,7 +24,33 @@ CLI's `--view`, as JSON in the `view` parameter:
 `GET /api/issues?view={"filters":[{"field":"status","operator":"is","value":"waiting"}]}`,
 URL-encoded, and likewise `/api/projects` and `/api/history`. `TIME_ZONE` in
 `worker/wrangler.jsonc` names the IANA zone whose days date filters and snoozes
-use; it is UTC unless changed.
+use; it is UTC unless changed. `HOME` names the home directory a `~/` path link
+is read under, since the Worker has none of its own; while it is empty, give
+links as absolute paths.
+
+Its routes take and return JSON with the CLI's snake_case names. Every write
+takes an optional `reason`, and a purge, which needs the record deleted first,
+answers 204:
+
+```text
+GET  /api/issues  /api/projects  /api/history          lists, through ?view=
+POST /api/issues                                       title, ..., parent_id, source, links
+GET  PATCH DELETE /api/issues/:id                      PATCH takes parent_id
+POST /api/issues/:id/restore  /api/issues/:id/purge
+GET  /api/issues/:id/history                           ?view=
+POST /api/issues/:id/comments                          body
+DELETE /api/comments/:id
+POST /api/comments/:id/restore  /api/comments/:id/purge
+PUT  DELETE /api/issues/:id/labels/:name
+GET  /api/labels                                       with open_issues
+POST DELETE /api/issues/:id/links                      url to add, link (URL, path or ref) to remove
+POST /api/issues/:id/relations                         kind (blocks, blocked_by, related, duplicate_of), issue_id
+DELETE /api/issues/:id/relations/:other
+POST /api/projects                                     name, description, status, target_on
+GET  PATCH DELETE /api/projects/:id
+POST /api/projects/:id/restore  /api/projects/:id/purge
+GET  /api/projects/named/:name                         ignoring case, deleted or not
+```
 
 `make check` needs golangci-lint v2 built with Go 1.27 or later:
 `GOTOOLCHAIN=go1.27.2 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.

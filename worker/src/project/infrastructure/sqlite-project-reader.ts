@@ -39,6 +39,12 @@ export class SqliteProjectReader implements ProjectReader {
     return row === null ? null : toView(row);
   }
 
+  // name has NOCASE collation, so = ignores ASCII case.
+  byName(name: string): ProjectView | null {
+    const row = this.#sql.one<ViewRow>(`${select} WHERE p.name = ?`, name);
+    return row === null ? null : toView(row);
+  }
+
   list(view: AppliedView): Page<ProjectView> {
     const c = compileSql(view, projectListSql);
     const where = c.where === "" ? "" : `WHERE ${c.where}`;

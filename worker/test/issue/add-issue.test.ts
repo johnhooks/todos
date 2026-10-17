@@ -7,6 +7,7 @@ import type { IssueId } from "../../src/shared/types";
 import { FrozenClock } from "../support/frozen-clock";
 import { ImmediateTransaction } from "../support/immediate-transaction";
 import { InMemoryIssueRepository } from "../support/in-memory-issue-repository";
+import { InMemoryLinkRepository } from "../support/in-memory-link-repository";
 import { InMemoryProjectRepository } from "../support/in-memory-project-repository";
 import { RecordingHistory } from "../support/recording-history";
 
@@ -17,6 +18,7 @@ describe("AddIssue", () => {
   let projects: InMemoryProjectRepository;
   let history: RecordingHistory;
   let clock: FrozenClock;
+  let links: InMemoryLinkRepository;
   let add: AddIssue;
 
   beforeEach(() => {
@@ -24,7 +26,16 @@ describe("AddIssue", () => {
     projects = new InMemoryProjectRepository();
     history = new RecordingHistory();
     clock = new FrozenClock();
-    add = new AddIssue(issues, projects, history, new ImmediateTransaction(), clock);
+    links = new InMemoryLinkRepository();
+    add = new AddIssue(
+      issues,
+      projects,
+      history,
+      new ImmediateTransaction(),
+      clock,
+      links,
+      "/home/test",
+    );
   });
 
   it("records one changeset with every field set", () => {
@@ -68,7 +79,45 @@ describe("AddIssue", () => {
 
   it("rejects a deleted parent", () => {
     const parent = add.execute({ title: "parent" });
-    issues.markDeleted(parent, clock.now());
+    issues.markDeleted([parent], clock.now(), parent);
     expect(() => add.execute({ title: "x", parentId: parent })).toThrow(ConflictError);
+  });
+
+  it("links a new issue in the same changeset, after its own changes", () => {
+    const id = add.execute({
+      title: "Review",
+      links: ["https://github.com/acme/repo/pull/12", "~/notes/plan.md"],
+    });
+    expect(links.links.map((l) => [l.issueId, l.kind, l.ref])).toEqual([
+      [id, "github_pr", "acme/repo#12"],
+      [id, "file", "/home/test/notes/plan.md"],
+    ]);
+    expect(history.changesets[0]?.changes.map((c) => c.kind)).toEqual([
+      "issue_created",
+      "link_added",
+      "link_added",
+    ]);
+    expect(history.changesets[0]?.changes[1]?.fields).toEqual({
+      ref: [null, "acme/repo#12"],
+      url: [null, "https://github.com/acme/repo/pull/12"],
+    });
+  });
+
+  it("refuses a bad link or two links to one thing before storing anything", () => {
+    expect(() => add.execute({ title: "x", links: ["see the thing"] })).toThrow(
+      new InvalidError("url", 'Link "see the thing" is not a URL or an absolute path.'),
+    );
+    expect(() =>
+      add.execute({
+        title: "x",
+        links: [
+          "https://github.com/acme/repo/pull/12",
+          "https://github.com/Acme/Repo/pull/012/files",
+        ],
+      }),
+    ).toThrow(new ConflictError("Two links name acme/repo#12.", "url"));
+    expect(issues.find(1 as IssueId)).toBeNull();
+    expect(links.links).toEqual([]);
+    expect(history.changesets).toEqual([]);
   });
 });
