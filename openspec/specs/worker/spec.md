@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Cloudflare Worker the app is moving to: one Durable Object holding everything in SQLite, the store's rules ported from the Go version and where they differ, and the HTTP API in front of them.
+A Cloudflare Worker port of the store, parked as a reference since the app came back to Go: one Durable Object holding everything in SQLite, the store's rules ported from the Go version and where they differ, and the HTTP API in front of them. Its HTTP API and RPC inputs requirements are the contract the Go HTTP API starts from.
 
 ## Requirements
 

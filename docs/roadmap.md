@@ -12,27 +12,32 @@ came from, and shows whether it is waiting on someone else.
 
 Done when:
 
-- any Claude session, in any repo, can add an item in one call and read the list back;
+- any Claude session, in any repo and on any device, can add an item in one call and
+  read the list back;
 - each morning the list shows what is owed, to whom, and what is waiting on someone else.
 
 ## Decisions
 
-- Go, one binary: `todos`.
-- SQLite in a local file (`~/.local/share/todos/todos.db` by default); nothing personal
-  in the repo.
-- Built in layers: data, then CLI, then MCP, then web. Each layer uses only the ones
-  below it.
-- MCP over stdio: each Claude session starts `todos mcp`, so capture does not depend on
-  a background server.
+`docs/plans/mcp-server.md` records why the app moved to a hosted server, and why it came
+back to Go after a port to Cloudflare.
+
+- Go, one binary: `todos` is the command line, the HTTP server and the MCP server, over
+  one SQLite file.
+- Built in layers: data, then one service interface over it, then the ways in (the
+  command line, the HTTP API, MCP), then web. Each layer uses only the ones below it.
+- A server holds the database, so every device and agent reaches the same list, and the
+  command line works on a local file or against the server. Nothing but a health check
+  is reachable without signing in, through an authorization server built into the
+  binary and answering on `auth.johnhooks.dev`, with GitHub as the only way to sign in.
 - The list holds issues, modelled loosely on Linear: sub-issues, projects, labels,
   links, comments, priority and snooze. A task with steps is a parent issue with
   sub-issues; statuses do not cascade.
 - Every change is recorded as history in the database, in the same transaction, with
   where it came from and an optional reason. Diagnostics go to a log file beside the
   database.
-- Link state (merged, closed, new replies) is refreshed by Claude with the access it
-  already has; the app holds no Slack, Linear or GitHub credentials and never writes
-  to them.
+- Link state (merged, closed, new replies) is refreshed by agents with the access they
+  already have; whether the server also holds read-only GitHub and Linear tokens is
+  decided with where it runs. Nothing is ever written to Slack, Linear or GitHub.
 - Start simple. Look and feel are refined once the list is in daily use.
 
 ## Phases
@@ -66,18 +71,14 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `fix-view-limit-defaults` | A list's default filters do not count toward the view limits, so a view returned as applied can always be passed back | done |
 | `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | next |
 
-The CLI testing on 2026-10-15 found issues the four changes after `add-cli-links` fix.
-They come before `import-todo-md`, one at a time in the order listed:
-`add-cli-links`, `harden-views`, `fix-text-input`, `fix-names`, `polish-cli-errors`.
-`add-cli-links` and `polish-cli-errors` both change the cli spec's JSON output
-requirement, so the second to be archived merges the first's text.
+The import runs on the local command line, so the list is in daily use before the
+server exists; the database file moves to the server when it is deployed.
 
-### 3. Worker
+### 3. Worker (parked)
 
-The app moves to a Cloudflare Worker in TypeScript, with everything in one Durable
-Object's SQLite database; `docs/plans/mcp-server.md` says why. The Go app stays as the
-reference until the port matches its specs. The Decisions above still describe the Go
-plan and are rewritten in their own change.
+The store was ported to a Cloudflare Worker in TypeScript, then the app came back to
+Go. `worker/` stays as a reference and a fallback; its checks still run in
+`make check`, and nothing new is built there.
 
 | Change | Covers | Status |
 |---|---|---|
@@ -85,34 +86,40 @@ plan and are rewritten in their own change.
 | `port-list-query` | Views for issues, projects and history as `list-query` describes; strict JSON for views; a `TIME_ZONE` setting for days | done |
 | `port-store-parity` | The rest of the Go store: links with a `HOME` setting for `~/` paths, relations and blocked issues, deleting, restoring and purging issues, comments and projects, moving issues between parents, project updates and lookups, the label list, and their RPC methods and HTTP routes | done |
 
-### 4. MCP
+### 4. Server and MCP
+
+The command line, the HTTP API and MCP are three ways into one service over the store,
+so each behaves the same and none reaches the database another way.
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-mcp-server` | `todos mcp` over stdio; `list_todos` taking a view, `get_todo`; registration and the global capture rule documented | planned |
-| `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link` | planned |
-| `add-link-refresh` | `stale_links`, `record_link_state`, the `/todos-refresh` skill | planned |
+| `add-service-interface` | The store's operations behind one Go interface; the command line calls it instead of the store | planned |
+| `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the `worker` spec (error shape, input checks, path ids, views in `?view=`, health); an HTTP client, so the command line works against a server | planned |
+| `add-mcp-server` | MCP tools over the service with the Go MCP SDK, tried against Claude Code first: `list_todos` taking a view, `get_todo`; the global capture rule documented | planned |
+| `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link`; whether a write checks it changes the version the agent read | planned |
+| `add-auth` | Sign-in built in: `internal/auth` as an OAuth authorization server on `auth.johnhooks.dev` (GitHub login, client registration, PKCE, consent, signed tokens, refresh); the HTTP API and MCP accept only its tokens, for the one allowed user; the command line signs in | planned |
+| `deploy-server` | The first deploy, behind sign-in, where work allows: TLS, backups, keeping it running, its name | planned |
+| `add-link-refresh` | Link state kept current: `stale_links` and `record_link_state` for agents; whether the server also refreshes GitHub and Linear is decided with where it runs | planned |
 
 ### 5. Web
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-web-list` | htmx page: Open, Waiting by person, Done today; search through the view | planned |
+| `add-web-list` | Pages served by `todos serve` with htmx: Open, Waiting by person, Done today; search through the view | planned |
 | `add-web-actions` | Quick add with pasted URLs; done, wait, drop inline; notes with tickable checkboxes | planned |
 
 ## Later
 
 - Full-text search with word matching and ranking, behind the view's `search`.
 - Feed the day's history into an end-of-day summary.
-- Run `/todos-refresh` on a schedule.
 - Theming and a considered visual design.
-- Create the database file readable only by its owner, as the log already is.
 - Keep long titles from pushing the list's details off-screen.
 
 ## Out of scope
 
-Other users, sharing, sync between machines, mobile, notifications, writing to Slack,
-Linear or GitHub.
+Other users, sharing, sync, a mobile app, notifications, writing to Slack, Linear or
+GitHub. With one database there is nothing to sync, and claude.ai on a phone reaches the
+MCP server like any other client.
 
 ## Working rules
 
