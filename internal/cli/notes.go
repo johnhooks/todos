@@ -49,7 +49,7 @@ func (a *app) commentCmd() *cobra.Command {
 
 // labelCmd builds label and unlabel: each name is its own write, so one bad
 // name does not stop the rest, and the issue is printed as it ends up.
-func (a *app) labelCmd(name, short string, change func(s *store.Store, ctx context.Context, id int64, label string) error) *cobra.Command {
+func (a *app) labelCmd(name, short string, change func(s store.Service, ctx context.Context, id int64, label string) error) *cobra.Command {
 	return &cobra.Command{
 		Use:   name + " <id> <label>...",
 		Short: short,
@@ -127,7 +127,7 @@ func (a *app) labelsCmd() *cobra.Command {
 
 // linkCmd builds link and unlink. Like labelCmd, each link is its own write,
 // but it prints the links rather than the issue row, which shows none.
-func (a *app) linkCmd(use, short string, change func(s *store.Store, ctx context.Context, id int64, input string) (store.Link, error)) *cobra.Command {
+func (a *app) linkCmd(use, short string, change func(s store.Service, ctx context.Context, id int64, input string) (store.Link, error)) *cobra.Command {
 	return &cobra.Command{
 		Use:   use,
 		Short: short,

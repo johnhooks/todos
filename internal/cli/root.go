@@ -27,8 +27,10 @@ type app struct {
 	json   bool
 	reason string
 
-	dbPath   string
-	store    *store.Store
+	dbPath string
+	// store and close are set together by open, on first use.
+	store    store.Service
+	close    func() error
 	failures []failure
 }
 
@@ -54,9 +56,9 @@ func (a *app) run(ctx context.Context, args []string, version string) int {
 	if !helpErr {
 		cmd, err = root.ExecuteContextC(store.WithVia(ctx, "cli"))
 	}
-	if a.store != nil {
+	if a.close != nil {
 		// The command's result stands; a failed close is only worth a log line.
-		if err := a.store.Close(); err != nil {
+		if err := a.close(); err != nil {
 			logging.LoggerFromContext(ctx).Warn("could not close the database", "err", err)
 		}
 	}
@@ -210,15 +212,15 @@ func (a *app) newRoot(version string) *cobra.Command {
 		a.statusCmd("reopen", "Reopen issues", store.StatusOpen),
 		a.waitCmd(),
 		a.commentCmd(),
-		a.labelCmd("label", "Put labels on an issue", (*store.Store).AddLabel),
-		a.labelCmd("unlabel", "Take labels off an issue", (*store.Store).RemoveLabel),
+		a.labelCmd("label", "Put labels on an issue", store.Service.AddLabel),
+		a.labelCmd("unlabel", "Take labels off an issue", store.Service.RemoveLabel),
 		a.labelsCmd(),
 		a.relateCmd(),
 		a.unrelateCmd(),
-		a.linkCmd("link <id> <url>...", "Link an issue to URLs or paths", (*store.Store).AddLink),
-		a.linkCmd("unlink <id> <url-or-ref>...", "Remove links from an issue by URL, path or ref", (*store.Store).RemoveLink),
-		a.deleteCmd("rm", "Delete issues with their sub-issues", (*store.Store).DeleteIssue),
-		a.deleteCmd("restore", "Restore deleted issues", (*store.Store).RestoreIssue),
+		a.linkCmd("link <id> <url>...", "Link an issue to URLs or paths", store.Service.AddLink),
+		a.linkCmd("unlink <id> <url-or-ref>...", "Remove links from an issue by URL, path or ref", store.Service.RemoveLink),
+		a.deleteCmd("rm", "Delete issues with their sub-issues", store.Service.DeleteIssue),
+		a.deleteCmd("restore", "Restore deleted issues", store.Service.RestoreIssue),
 		a.purgeCmd(),
 		a.projectCmd(),
 	)
@@ -227,7 +229,7 @@ func (a *app) newRoot(version string) *cobra.Command {
 
 // open returns the store, opening it on first use so help and --version never
 // create a database.
-func (a *app) open(ctx context.Context) (*store.Store, error) {
+func (a *app) open(ctx context.Context) (store.Service, error) {
 	if a.store != nil {
 		return a.store, nil
 	}
@@ -240,6 +242,6 @@ func (a *app) open(ctx context.Context) (*store.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.store = s
+	a.store, a.close = s, s.Close
 	return s, nil
 }

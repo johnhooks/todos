@@ -21,7 +21,7 @@ func (a *app) statusCmd(name, short string, status store.Status) *cobra.Command 
 			if err != nil {
 				return err
 			}
-			return a.eachIssue(cmd.Context(), ids, func(s *store.Store, id int64) (store.Issue, error) {
+			return a.eachIssue(cmd.Context(), ids, func(s store.Service, id int64) (store.Issue, error) {
 				st := status
 				return s.UpdateIssue(cmd.Context(), id, store.IssuePatch{Status: &st})
 			})
@@ -63,7 +63,7 @@ func (a *app) waitCmd() *cobra.Command {
 
 // eachIssue runs change for each id and prints every changed issue, as an
 // array with --json. Failures are reported after, and make it exit 1.
-func (a *app) eachIssue(ctx context.Context, ids []int64, change func(s *store.Store, id int64) (store.Issue, error)) error {
+func (a *app) eachIssue(ctx context.Context, ids []int64, change func(s store.Service, id int64) (store.Issue, error)) error {
 	s, err := a.open(ctx)
 	if err != nil {
 		return err

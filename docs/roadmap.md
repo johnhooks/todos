@@ -69,10 +69,6 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `fix-names` | Unicode case folding for project and label names, search and person; numeric project names; lookup by name and by id agree | done |
 | `polish-cli-errors` | `--json` errors wherever the flag appears; help without side effects; one JSON error for several ids; plain messages; `relate` help; `project show` lists snoozed issues | done |
 | `fix-view-limit-defaults` | A list's default filters do not count toward the view limits, so a view returned as applied can always be passed back | done |
-| `import-todo-md` | `todos import TODO.md`; the app becomes the real list and `TODO.md` is retired | next |
-
-The import runs on the local command line, so the list is in daily use before the
-server exists; the database file moves to the server when it is deployed.
 
 ### 3. Worker (parked)
 
@@ -93,8 +89,8 @@ so each behaves the same and none reaches the database another way.
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-service-interface` | The store's operations behind one Go interface; the command line calls it instead of the store | planned |
-| `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the `worker` spec (error shape, input checks, path ids, views in `?view=`, health); an HTTP client, so the command line works against a server | planned |
+| `add-service-interface` | The store's operations behind one Go interface; the command line calls it instead of the store | done |
+| `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the `worker` spec (error shape, input checks, path ids, views in `?view=`, health); an HTTP client, so the command line works against a server | next |
 | `add-mcp-server` | MCP tools over the service with the Go MCP SDK, tried against Claude Code first: `list_todos` taking a view, `get_todo`; the global capture rule documented | planned |
 | `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link`; whether a write checks it changes the version the agent read | planned |
 | `add-auth` | Sign-in built in: `internal/auth` as an OAuth authorization server on `auth.johnhooks.dev` (GitHub login, client registration, PKCE, consent, signed tokens, refresh); the HTTP API and MCP accept only its tokens, for the one allowed user; the command line signs in | planned |

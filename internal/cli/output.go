@@ -200,16 +200,16 @@ type pageOut[O any] struct {
 // lister is one kind of record's list: how the store reads it, its JSON form,
 // its rows with a header, and its plural for messages.
 type lister[T, O any] struct {
-	list func(*store.Store, context.Context, query.View) (query.Page[T], error)
+	list func(store.Service, context.Context, query.View) (query.Page[T], error)
 	out  func([]T) []O
 	rows func(io.Writer, []T, bool)
 	noun string
 }
 
 var (
-	issueLister = lister[store.Issue, issueOut]{list: (*store.Store).ListIssues,
+	issueLister = lister[store.Issue, issueOut]{list: store.Service.ListIssues,
 		out: toIssues, rows: issueRows, noun: "issues"}
-	projectLister = lister[store.Project, projectOut]{list: (*store.Store).ListProjects,
+	projectLister = lister[store.Project, projectOut]{list: store.Service.ListProjects,
 		out: toProjects, rows: projectRows, noun: "projects"}
 )
 

@@ -63,8 +63,8 @@ func (a *app) projectCmd() *cobra.Command {
 	}
 	cmd.AddCommand(
 		a.projectAddCmd(), a.projectListCmd(), a.projectShowCmd(), a.projectEditCmd(),
-		a.projectDeleteCmd("rm", "Delete a project; its issues keep it until a purge", (*store.Store).DeleteProject),
-		a.projectDeleteCmd("restore", "Restore a deleted project", (*store.Store).RestoreProject),
+		a.projectDeleteCmd("rm", "Delete a project; its issues keep it until a purge", store.Service.DeleteProject),
+		a.projectDeleteCmd("restore", "Restore a deleted project", store.Service.RestoreProject),
 		a.projectPurgeCmd(),
 	)
 	return cmd
@@ -244,7 +244,7 @@ func (a *app) projectEditCmd() *cobra.Command {
 }
 
 // projectDeleteCmd builds project rm and restore.
-func (a *app) projectDeleteCmd(name, short string, change func(s *store.Store, ctx context.Context, id int64) error) *cobra.Command {
+func (a *app) projectDeleteCmd(name, short string, change func(s store.Service, ctx context.Context, id int64) error) *cobra.Command {
 	return &cobra.Command{
 		Use:   name + " <project>",
 		Short: short,
