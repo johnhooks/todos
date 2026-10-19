@@ -30,6 +30,19 @@ package whenever its code or a dependency changes, so a cached pass is a real
 pass. Do not clear it or pass `-count=1` to make sure; only to time a cold run
 or chase a flaky test.
 
+Before writing, changing or deleting a test, read `docs/testing.md`. These rules
+always apply:
+
+- Test behaviour through a package's surface, against real SQLite and our own
+  server. Fake only what we do not own (GitHub, Linear, sign-in), the clock, or a
+  failure the real thing cannot produce on demand.
+- Test each behaviour once, in the layer that owns it. The command line and the API
+  never test a store rule again.
+- A test must catch a regression nothing else catches. Break the code it guards to
+  check; fix or delete a test that still passes.
+- Coverage is not a goal. No tests of trivial getters, the standard library or a
+  dependency.
+
 ## Rules for agents
 
 - Add an item when John commits to a follow-up, or when a session leaves something he

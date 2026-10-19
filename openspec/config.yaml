@@ -11,13 +11,11 @@ schema: spec-driven
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  design:
+    - Follow docs/testing.md. A Tests section says which layer tests the change's behaviour, and adds no test of a behaviour another layer already tests.
+  tasks:
+    - Follow docs/testing.md. A verify step names the spec scenario or behaviour a test proves and points to an existing test where one already proves it. Add a test only for a behaviour no test catches, and never one for a trivial getter or a dependency's behaviour.
 
 # Per-operation guidance (optional)
 # Add advisory guidance for how apply and archive work should be conducted.
