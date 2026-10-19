@@ -62,6 +62,17 @@ func TestIssueScenarios(t *testing.T) {
 		}
 	})
 
+	t.Run("null status on creation", func(t *testing.T) {
+		before := a.do("GET", "/api/history", "").field("total")
+		r := a.do("POST", "/api/issues", `{"title":"x","status":null}`)
+		if r.status != 400 || r.field("error.field") != "status" || r.field("error.message") != "status cannot be null; leave it out for the default." {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+		if after := a.do("GET", "/api/history", "").field("total"); after != before {
+			t.Errorf("history total went from %v to %v", before, after)
+		}
+	})
+
 	t.Run("purging an issue", func(t *testing.T) {
 		id := a.add(`{"title":"doomed"}`)
 		path := "/api/issues/" + itoa(id)

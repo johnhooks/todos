@@ -22,15 +22,15 @@ The JSON HTTP API `todos serve` provides over the store, so the command line, MC
 - **THEN** it closes the database and exits 0
 
 ### Requirement: Local request protection
-Until sign-in exists, the server SHALL accept only a `Host` naming `localhost` or a literal loopback IP address, optionally with a port. Other hosts SHALL be rejected before any store operation, including on reads, regardless of forwarded headers. Unsafe cross-origin browser requests SHALL be rejected using Go's `http.CrossOriginProtection` checks on `Sec-Fetch-Site` and `Origin`. Requests without either browser header SHALL remain available to the CLI. Refusals SHALL use status 403 with the JSON error shape and code `invalid`, and SHALL be logged like other requests. These checks do not authenticate local processes.
+Until sign-in exists, the server SHALL accept only a `Host` naming `localhost` or a literal loopback IP address, optionally with a port. Other hosts SHALL be rejected before any store operation, including on reads, regardless of forwarded headers. Unsafe cross-origin browser requests SHALL be rejected using Go's `http.CrossOriginProtection` checks on `Sec-Fetch-Site` and `Origin`. Requests without either browser header SHALL remain available to the CLI. Refusals SHALL use status 403 with the JSON error shape and code `forbidden`, and SHALL be logged like other requests. These checks do not authenticate local processes.
 
 #### Scenario: Cross-origin write
 - **WHEN** a POST carries `Sec-Fetch-Site: cross-site` or an unmatched `Origin` without Fetch Metadata, including a text/plain JSON body or a purge with no body
-- **THEN** it is rejected with status 403 before any data or history changes
+- **THEN** it is rejected with status 403 and code `forbidden` before any data or history changes
 
 #### Scenario: Rebound host
 - **WHEN** a request reaches the server with `Host: untrusted.example`, even with `Sec-Fetch-Site: same-origin`
-- **THEN** it is rejected with status 403 before any data is read or written
+- **THEN** it is rejected with status 403 and code `forbidden` before any data is read or written
 
 #### Scenario: Local CLI
 - **WHEN** the CLI sends a request to a loopback host with no `Origin` or `Sec-Fetch-Site`
@@ -53,7 +53,7 @@ The server SHALL offer every operation of the store, each running that operation
 - projects: `GET` and `POST /api/projects`, `GET`, `PATCH` and `DELETE /api/projects/{id}`, `POST /api/projects/{id}/restore` and `/purge`, and `GET /api/projects/named/{name}`, finding a project by name as the store does;
 - history: `GET /api/history`.
 
-A path the server does not have SHALL answer status 404 with code `not_found`, and a path it has, asked with a method it does not take, status 405 with code `invalid` and an `Allow` header naming the methods it takes.
+A path the server does not have SHALL answer status 404 with code `not_found`, and a path it has, asked with a method it does not take, status 405 with code `method_not_allowed` and an `Allow` header naming the methods it takes.
 
 #### Scenario: Unknown path
 - **WHEN** `GET /nowhere` is requested
@@ -61,7 +61,7 @@ A path the server does not have SHALL answer status 404 with code `not_found`, a
 
 #### Scenario: Wrong method
 - **WHEN** `PUT /api/issues/1` or `POST /healthz` is requested
-- **THEN** the response is status 405 with code `invalid`, and `POST /api/labels` names `GET, HEAD` in its `Allow` header
+- **THEN** the response is status 405 with code `method_not_allowed`, and `POST /api/labels` names `GET, HEAD` in its `Allow` header
 
 #### Scenario: Store rules apply
 - **WHEN** `POST /api/issues` is sent with the title `" "`
@@ -72,7 +72,7 @@ A path the server does not have SHALL answer status 404 with code `not_found`, a
 - **THEN** issue 4 gains the label `team/backend`
 
 ### Requirement: Request bodies
-A request body SHALL be a JSON object using the command line's snake_case names: `title`, `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `parent_id` and `project_id` for an issue, with `source` and `links` only when adding one; `name`, `description`, `status` and `target_on` for a project. Every write SHALL also accept `reason` and `via`, and a write that takes nothing else SHALL accept an absent body. A key the route does not take, a key given twice, a value of the wrong JSON type, a body that is not valid JSON, and a body that is not an object, null included, SHALL be refused as invalid, naming the key, before anything changes. In a patch, an omitted key SHALL leave its field unchanged and null SHALL clear it: an issue's `notes`, `priority`, `waiting_on`, `owed_to`, `due_on` and `snoozed_until`, its `parent_id`, making it top level, and its `project_id`; a project's `description` and `target_on`. Null for a field that cannot be empty, such as `title`, `name` or `status`, SHALL be refused as invalid, naming it. A body larger than 1 MiB SHALL be refused with status 413 and code `invalid`.
+A request body SHALL be a JSON object using the command line's snake_case names: `title`, `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `parent_id` and `project_id` for an issue, with `source` and `links` only when adding one; `name`, `description`, `status` and `target_on` for a project. Every write SHALL also accept `reason` and `via`, and a write that takes nothing else SHALL accept an absent body. A key the route does not take, a key given twice, a value of the wrong JSON type, a body that is not valid JSON, and a body that is not an object, null included, SHALL be refused as invalid, naming the key, before anything changes. In a patch, an omitted key SHALL leave its field unchanged and null SHALL clear it: an issue's `notes`, `priority`, `waiting_on`, `owed_to`, `due_on` and `snoozed_until`, its `parent_id`, making it top level, and its `project_id`; a project's `description` and `target_on`. Null for a field that cannot be empty, such as `title`, `name` or `status`, SHALL be refused as invalid, naming it. A body larger than 1 MiB SHALL be refused with status 413 and code `too_large`.
 
 #### Scenario: Unsupported edit
 - **WHEN** an issue is patched with a new `title` and `source`
@@ -144,7 +144,7 @@ An id in a path SHALL be a whole number above 0 written in decimal digits that f
 - **THEN** the issue constraint is not added again, and the filter count and matching total remain unchanged, including when the returned view already holds 100 filters
 
 ### Requirement: Error shape
-Every error response SHALL have a JSON body `{"error":{"code":...,"message":...}}`, using the store's codes: `not_found` with status 404, `invalid` with 400, `conflict` with 409 and `internal` with 500. An `invalid` error about one field SHALL name it in `field`. An error about one filter of a view SHALL also give `filter`, holding the filter's `index` from 0 and the `detail` without its place, so a client that built the view from its own inputs can name the input instead. An internal error's message SHALL NOT include its cause; the cause SHALL be logged.
+Every error response SHALL have a JSON body `{"error":{"code":...,"message":...}}`, using the store's codes: `not_found` with status 404, `invalid` with 400, `conflict` with 409 and `internal` with 500; and for a refusal made before any store operation, the API's own: `forbidden` with 403, `method_not_allowed` with 405 and `too_large` with 413. Each code SHALL always answer with its one status. An `invalid` error about one field SHALL name it in `field`. An error about one filter of a view SHALL also give `filter`, holding the filter's `index` from 0 and the `detail` without its place, so a client that built the view from its own inputs can name the input instead. An internal error's message SHALL NOT include its cause; the cause SHALL be logged.
 
 #### Scenario: Error about a filter
 - **WHEN** `GET /api/issues` is asked with a view whose second filter is `priority` `is` `critical`

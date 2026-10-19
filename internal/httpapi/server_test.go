@@ -165,7 +165,7 @@ func TestErrors(t *testing.T) {
 	a := newAPI(t)
 	for path, method := range map[string]string{"/healthz": "POST", "/api/issues/1": "PUT"} {
 		r := a.do(method, path, "")
-		if r.status != http.StatusMethodNotAllowed || r.field("error.code") != "invalid" {
+		if r.status != http.StatusMethodNotAllowed || r.field("error.code") != "method_not_allowed" {
 			t.Errorf("%s %s answered %d %s, want 405 invalid", method, path, r.status, r.raw)
 		}
 		if allow := r.header.Get("Allow"); allow == "" || strings.Contains(allow, method) {
@@ -183,7 +183,7 @@ func TestErrors(t *testing.T) {
 	if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "title" || r.field("error.message") != "Title is required." {
 		t.Errorf("store rule: %d %s", r.status, r.raw)
 	}
-	if r := a.do("PATCH", "/api/issues/1", `{"notes":"`+strings.Repeat("a", maxBody)+`"}`); r.status != http.StatusRequestEntityTooLarge || r.field("error.code") != "invalid" {
+	if r := a.do("PATCH", "/api/issues/1", `{"notes":"`+strings.Repeat("a", maxBody)+`"}`); r.status != http.StatusRequestEntityTooLarge || r.field("error.code") != "too_large" {
 		t.Errorf("large body: %d", r.status)
 	}
 	r = a.do("GET", "/api/issues"+q(`{"filters":[{"field":"status","operator":"is","value":"open"},{"field":"priority","operator":"is","value":"critical"}]}`), "")
@@ -199,6 +199,70 @@ func TestErrors(t *testing.T) {
 // TestInvalidUTF8Answers checks that an answer stays JSON when a message
 // echoes invalid UTF-8 from the request, or a row stored before text was
 // checked holds it.
+// TestLocalRequestProtection checks the Host and cross-origin refusals, which
+// come before any store operation.
+func TestLocalRequestProtection(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	issues := func() int {
+		p, err := a.st.ListIssues(context.Background(), query.View{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Total
+	}
+	for _, tt := range []struct {
+		name, host, site, method string
+		want                     int
+	}{
+		{"cli", "127.0.0.1:8090", "", "POST", 201},
+		{"localhost", "localhost:8090", "", "POST", 201},
+		{"ipv6", "[::1]:8090", "", "POST", 201},
+		{"localhost without port", "localhost", "", "POST", 201},
+		{"malformed host", "localhost:bad", "", "POST", 403},
+		{"untrusted host write", "untrusted.example:8090", "same-origin", "POST", 403},
+		{"untrusted host read", "untrusted.example:8090", "same-origin", "GET", 403},
+		{"cross-site write", "127.0.0.1:8090", "cross-site", "POST", 403},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			before := issues()
+			r := httptest.NewRequest(tt.method, "http://127.0.0.1:8090/api/issues", strings.NewReader(`{"title":"probe"}`))
+			r.Host = tt.host
+			// Forwarded headers cannot override the Host check.
+			r.Header.Set("X-Forwarded-Host", "localhost:8090")
+			r.Header.Set("Sec-Fetch-Site", tt.site)
+			r.Header.Set("Content-Type", "text/plain")
+			w := httptest.NewRecorder()
+			a.srv.ServeHTTP(w, r)
+			if w.Code != tt.want {
+				t.Fatalf("status = %d %s, want %d", w.Code, w.Body, tt.want)
+			}
+			if tt.want == 403 && (!strings.Contains(w.Body.String(), `"code":"forbidden"`) || issues() != before) {
+				t.Errorf("refusal = %s, issues %d to %d", w.Body, before, issues())
+			}
+		})
+	}
+}
+
+// TestCrossOriginPurge checks a write with no body, from another origin known
+// only by its Origin header.
+func TestCrossOriginPurge(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.add(`{"title":"keep"}`)
+	a.do("DELETE", "/api/issues/"+itoa(id), "")
+	r := httptest.NewRequest("POST", "http://localhost:8090/api/issues/"+itoa(id)+"/purge", nil)
+	r.Header.Set("Origin", "https://untrusted.example")
+	w := httptest.NewRecorder()
+	a.srv.ServeHTTP(w, r)
+	if w.Code != 403 {
+		t.Errorf("purge status = %d, want 403", w.Code)
+	}
+	if _, err := a.st.GetIssue(context.Background(), id); err != nil {
+		t.Errorf("issue was purged: %v", err)
+	}
+}
+
 func TestInvalidUTF8Answers(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)

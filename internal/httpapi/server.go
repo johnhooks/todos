@@ -50,9 +50,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// takes is answered here, in the error shape.
 	_, route := s.mux.Handler(r)
 	if !localHost(r.Host) {
-		writeError(rec, http.StatusForbidden, errs.CodeInvalid, "Only a loopback Host is allowed until sign-in exists.", "host")
+		writeError(rec, codeForbidden, "Only a loopback Host is allowed until sign-in exists.", "host")
 	} else if err := s.crossOrigin.Check(r); err != nil {
-		writeError(rec, http.StatusForbidden, errs.CodeInvalid, "Cross-origin writes are not allowed.", "")
+		writeError(rec, codeForbidden, "Cross-origin writes are not allowed.", "")
 	} else if route == "" {
 		s.miss(rec, r)
 	} else {
@@ -94,10 +94,10 @@ func (s *Server) miss(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(allowed) > 0 {
 		w.Header().Set("Allow", strings.Join(allowed, ", "))
-		writeError(w, http.StatusMethodNotAllowed, errs.CodeInvalid, fmt.Sprintf("%s is not allowed on %s.", r.Method, r.URL.Path), "")
+		writeError(w, codeMethodNotAllowed, fmt.Sprintf("%s is not allowed on %s.", r.Method, r.URL.Path), "")
 		return
 	}
-	writeError(w, http.StatusNotFound, errs.CodeNotFound, fmt.Sprintf("Nothing is at %s.", r.URL.Path), "")
+	writeError(w, errs.CodeNotFound, fmt.Sprintf("Nothing is at %s.", r.URL.Path), "")
 }
 
 func (s *Server) handle(pattern string, h handler) {
@@ -233,11 +233,22 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, body any) {
 	_, _ = w.Write(append(data, '\n'))
 }
 
+// The API's own codes, for refusals made before any store operation, so that
+// each code answers with one status.
+const (
+	codeForbidden        = "forbidden"
+	codeMethodNotAllowed = "method_not_allowed"
+	codeTooLarge         = "too_large"
+)
+
 var statuses = map[string]int{
-	errs.CodeNotFound: http.StatusNotFound,
-	errs.CodeInvalid:  http.StatusBadRequest,
-	errs.CodeConflict: http.StatusConflict,
-	errs.CodeInternal: http.StatusInternalServerError,
+	errs.CodeNotFound:    http.StatusNotFound,
+	errs.CodeInvalid:     http.StatusBadRequest,
+	errs.CodeConflict:    http.StatusConflict,
+	errs.CodeInternal:    http.StatusInternalServerError,
+	codeForbidden:        http.StatusForbidden,
+	codeMethodNotAllowed: http.StatusMethodNotAllowed,
+	codeTooLarge:         http.StatusRequestEntityTooLarge,
 }
 
 // fail answers err in the error shape. An internal error's cause is logged and
@@ -245,9 +256,6 @@ var statuses = map[string]int{
 func fail(w http.ResponseWriter, r *http.Request, err error) {
 	code, msg := errs.Public(err)
 	status := statuses[code]
-	if errors.Is(err, errTooLarge) {
-		status = http.StatusRequestEntityTooLarge
-	}
 	if code == errs.CodeInternal {
 		logging.LoggerFromContext(r.Context()).LogAttrs(r.Context(), slog.LevelError, "request failed",
 			slog.String("route", r.Pattern), slog.Any("err", err))
@@ -275,8 +283,8 @@ type filterJSON struct {
 	Detail string `json:"detail"`
 }
 
-func writeError(w http.ResponseWriter, status int, code, msg, field string) {
-	writeErrorBody(w, status, errorBody{Code: code, Message: msg, Field: field})
+func writeError(w http.ResponseWriter, code, msg, field string) {
+	writeErrorBody(w, statuses[code], errorBody{Code: code, Message: msg, Field: field})
 }
 
 func writeErrorBody(w http.ResponseWriter, status int, body errorBody) {

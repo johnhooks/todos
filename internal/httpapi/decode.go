@@ -19,9 +19,6 @@ import (
 // maxBody bounds a request body; nothing the API takes comes near it.
 const maxBody = 1 << 20
 
-// errTooLarge marks a body over maxBody, which answers 413 rather than 400.
-var errTooLarge = errors.New("body too large")
-
 // decodeBody reads r's body into v. Unknown keys, a key given twice and a
 // value of the wrong type are refused, naming the key, as views are, so a
 // typo or a second value never slips through as a smaller change. An absent
@@ -31,7 +28,7 @@ func decodeBody(r *http.Request, v any, optional bool) error {
 	data, err := io.ReadAll(r.Body)
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
-		return errs.Wrap(errTooLarge, errs.CodeInvalid, fmt.Sprintf("The body is larger than %d bytes.", maxBody))
+		return errs.New(codeTooLarge, fmt.Sprintf("The body is larger than %d bytes.", maxBody))
 	}
 	if err != nil {
 		return errs.Unexpected(fmt.Errorf("could not read the body, %w", err))
@@ -204,8 +201,8 @@ type newIssueBody struct {
 // issue reads a new issue. Without project_id a sub-issue takes its
 // parent's project; null names none.
 func (b newIssueBody) issue() (store.NewIssue, error) {
-	if _, err := required(b.Status, "status"); err != nil {
-		return store.NewIssue{}, err
+	if b.Status.Null {
+		return store.NewIssue{}, errs.Field("status", "status cannot be null; leave it out for the default.")
 	}
 	in := store.NewIssue{
 		Title: b.Title, Notes: b.Notes, Status: store.Status(b.Status.Value), Priority: store.Priority(b.Priority),
@@ -265,8 +262,8 @@ type newProjectBody struct {
 }
 
 func (b newProjectBody) project() (store.NewProject, error) {
-	if _, err := required(b.Status, "status"); err != nil {
-		return store.NewProject{}, err
+	if b.Status.Null {
+		return store.NewProject{}, errs.Field("status", "status cannot be null; leave it out for the default.")
 	}
 	return store.NewProject{Name: b.Name, Description: b.Description, Status: store.ProjectStatus(b.Status.Value), TargetOn: b.TargetOn}, nil
 }
