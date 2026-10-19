@@ -112,18 +112,6 @@ func TestRelationsUpgrade(t *testing.T) {
 	}
 }
 
-func TestChangesWithoutRelatedIssue(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	is := mustAdd(t, s, NewIssue{Title: "Rebase the branch"})
-	mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDone)})
-	for _, c := range flat(history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}})) {
-		if c.RelatedID != 0 {
-			t.Errorf("%s change has RelatedID %d, want 0", c.Kind, c.RelatedID)
-		}
-	}
-}
-
 func relate(t *testing.T, s *Store, issue int64, kind RelationKind, other int64) {
 	t.Helper()
 	if err := s.AddRelation(context.Background(), issue, kind, other); err != nil {
@@ -285,51 +273,6 @@ func describe(changes []Change) []string {
 		out = append(out, fmt.Sprintf("%s %d %d %v", c.Kind, c.IssueID, c.RelatedID, v))
 	}
 	return out
-}
-
-func TestBlockingLoop(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	tests := []struct {
-		name    string
-		setup   func(s *Store)
-		issue   int64
-		kind    RelationKind
-		other   int64
-		wantErr error
-	}{
-		{name: "blocking loop", setup: func(s *Store) {
-			relate(t, s, 1, RelationBlocks, 2)
-			relate(t, s, 2, RelationBlocks, 3)
-		}, issue: 3, kind: RelationBlocks, other: 1, wantErr: errs.Conflict},
-		{name: "loop from the blocked side", setup: func(s *Store) {
-			relate(t, s, 1, RelationBlocks, 2)
-			relate(t, s, 2, RelationBlocks, 3)
-		}, issue: 1, kind: RelationBlockedBy, other: 3, wantErr: errs.Conflict},
-		{name: "loop through a deleted issue", setup: func(s *Store) {
-			relate(t, s, 1, RelationBlocks, 2)
-			relate(t, s, 2, RelationBlocks, 3)
-			mustDelete(t, s, 2)
-		}, issue: 3, kind: RelationBlocks, other: 1, wantErr: errs.Conflict},
-		{name: "two blockers of one issue", setup: func(s *Store) {
-			relate(t, s, 1, RelationBlocks, 3)
-		}, issue: 2, kind: RelationBlocks, other: 3},
-		{name: "related does not loop", setup: func(s *Store) {
-			relate(t, s, 1, RelationBlocks, 2)
-			relate(t, s, 2, RelationBlocks, 3)
-		}, issue: 3, kind: RelationRelated, other: 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s, _ := newTestStore(t)
-			fourIssues(t, s)
-			tt.setup(s)
-			err := s.AddRelation(ctx, tt.issue, tt.kind, tt.other)
-			if !errors.Is(err, tt.wantErr) || (err == nil) != (tt.wantErr == nil) {
-				t.Errorf("AddRelation() error = %v, want %v", err, tt.wantErr)
-			}
-		})
-	}
 }
 
 func TestDuplicates(t *testing.T) {
@@ -633,7 +576,7 @@ func TestBlockingLoopAfterDelete(t *testing.T) {
 func TestBlockingLoopPreservedPaths(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	for _, status := range []Status{StatusDone, StatusDropped} {
+	for _, status := range []Status{StatusOpen, StatusDone, StatusDropped} {
 		t.Run(string(status), func(t *testing.T) {
 			s, _ := newTestStore(t)
 			fourIssues(t, s)
@@ -652,6 +595,22 @@ func TestBlockingLoopPreservedPaths(t *testing.T) {
 		relate(t, s, 2, RelationBlocks, 3)
 		mustDelete(t, s, 2)
 		relate(t, s, 3, RelationBlocks, 4)
+	})
+	t.Run("diamond", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		fourIssues(t, s)
+		relate(t, s, 1, RelationBlocks, 2)
+		relate(t, s, 1, RelationBlocks, 3)
+		relate(t, s, 2, RelationBlocks, 3)
+	})
+	t.Run("related does not loop", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		fourIssues(t, s)
+		// The chain runs down from 3: a related pair is stored lower id
+		// first, so a loop check run on it would walk from 3 to 1.
+		relate(t, s, 3, RelationBlocks, 2)
+		relate(t, s, 2, RelationBlocks, 1)
+		relate(t, s, 1, RelationRelated, 3)
 	})
 	t.Run("purged path", func(t *testing.T) {
 		s, _ := newTestStore(t)

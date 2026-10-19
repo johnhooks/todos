@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -19,80 +20,12 @@ func titlesOf(issues []Issue) []string {
 	return out
 }
 
-func TestIssueViewFilters(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s, c := newTestStore(t)
-	proj := mustProject(t, s, "Billing")
-
-	both := mustAdd(t, s, NewIssue{Title: "both labels", Priority: PriorityHigh, ProjectID: ptr(proj.ID)})
-	review := mustAdd(t, s, NewIssue{Title: "review only"})
-	mustAdd(t, s, NewIssue{Title: "no labels"})
-	for _, l := range []struct {
-		id   int64
-		name string
-	}{{both.ID, "review"}, {both.ID, "billing"}, {review.ID, "review"}} {
-		if err := s.AddLabel(ctx, l.id, l.name); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Closed yesterday and closed today, at 09:00 UTC on the 14th.
-	c.t = time.Date(2026, 10, 13, 18, 0, 0, 0, time.UTC)
-	yesterday := mustAdd(t, s, NewIssue{Title: "closed yesterday"})
-	mustUpdate(t, s, yesterday.ID, IssuePatch{Status: ptr(StatusDone)})
-	c.t = time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)
-	today := mustAdd(t, s, NewIssue{Title: "closed today"})
-	mustUpdate(t, s, today.ID, IssuePatch{Status: ptr(StatusDropped)})
-
-	tests := []struct {
-		name string
-		view query.View
-		want []string
-	}{
-		{name: "no priority", view: query.View{Filters: []query.Filter{query.Is("priority", "none")}},
-			want: []string{"review only", "no labels"}},
-		{name: "priority excluded", view: query.View{Filters: []query.Filter{query.IsNone("priority", []string{"none"})}},
-			want: []string{"both labels"}},
-		{name: "no project", view: query.View{Filters: []query.Filter{query.Is("project_id", nil)}},
-			want: []string{"review only", "no labels"}},
-		{name: "any project", view: query.View{Filters: []query.Filter{query.IsNot("project_id", nil)}},
-			want: []string{"both labels"}},
-		{name: "labels all", view: query.View{Filters: []query.Filter{query.IsAll("labels", []string{"review", "billing"})}},
-			want: []string{"both labels"}},
-		{name: "labels any", view: query.View{Filters: []query.Filter{query.IsAny("labels", []string{"review", "billing"})}},
-			want: []string{"both labels", "review only"}},
-		{name: "labels none", view: query.View{Filters: []query.Filter{query.IsNone("labels", []string{"billing"})}},
-			want: []string{"review only", "no labels"}},
-		{name: "status excluded", view: query.View{Filters: []query.Filter{query.IsNot("status", "open")}},
-			want: []string{"closed yesterday", "closed today"}},
-		{name: "closed today", view: query.View{Filters: []query.Filter{
-			query.IsAny("status", Statuses()), query.Where("closed_at", query.OpOn, "2026-10-14")}},
-			want: []string{"closed today"}},
-		{name: "closed before today", view: query.View{Filters: []query.Filter{
-			query.IsAny("status", Statuses()), query.Where("closed_at", query.OpBefore, "2026-10-14")}},
-			want: []string{"closed yesterday"}},
-		{name: "never closed", view: query.View{Filters: []query.Filter{
-			query.IsAny("status", Statuses()), query.Is("closed_at", nil)}},
-			want: []string{"both labels", "review only", "no labels"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			page, err := s.ListIssues(ctx, tt.view)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := titlesOf(page.Items); !slices.Equal(got, tt.want) {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestIssueViewSnoozedAndDeleted(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	mustAdd(t, s, NewIssue{Title: "awake"})
+	mustAdd(t, s, NewIssue{Title: "wakes today", SnoozedUntil: "2026-10-14"}) // the test clock's date
 	snoozed := mustAdd(t, s, NewIssue{Title: "snoozed", SnoozedUntil: "2026-11-01"})
 	done := mustAdd(t, s, NewIssue{Title: "done", Status: StatusDone})
 
@@ -103,7 +36,7 @@ func TestIssueViewSnoozedAndDeleted(t *testing.T) {
 	}{
 		{name: "snoozed only", view: query.View{Filters: []query.Filter{query.Is("snoozed", true)}}, want: []string{"snoozed"}},
 		{name: "snoozed included", view: query.View{Filters: []query.Filter{query.IsAny("snoozed", []bool{true, false})}},
-			want: []string{"awake", "snoozed"}},
+			want: []string{"awake", "wakes today", "snoozed"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,6 +62,11 @@ func TestIssueViewSnoozedAndDeleted(t *testing.T) {
 		}
 		if got := titlesOf(page.Items); !slices.Equal(got, []string{"snoozed", "done"}) {
 			t.Errorf("got %q, want snoozed and done", got)
+		}
+		for _, is := range page.Items {
+			if is.DeletedAt.IsZero() {
+				t.Errorf("issue %d has no deleted time", is.ID)
+			}
 		}
 		if len(page.View.Filters) != 1 {
 			t.Errorf("applied filters = %+v, want no defaults beside deleted", page.View.Filters)
@@ -177,10 +115,13 @@ func TestIssuePaging(t *testing.T) {
 	ctx := context.Background()
 	s, c := newTestStore(t)
 	var all []int64
+	due := map[int64]string{}
 	for i := range 45 {
 		// Three due dates, so the sort has long runs of ties.
 		in := NewIssue{Title: "x", DueOn: []string{"2026-10-16", "2026-10-17", ""}[i%3]}
-		all = append(all, mustAdd(t, s, in).ID)
+		is := mustAdd(t, s, in)
+		all = append(all, is.ID)
+		due[is.ID] = in.DueOn
 		c.advance(time.Second)
 	}
 	byDue := &query.Sort{Field: "due_on", Direction: query.Asc}
@@ -246,10 +187,24 @@ func TestIssuePaging(t *testing.T) {
 				}
 				seen = append(seen, ids(page.Items)...)
 			}
-			got := slices.Clone(seen)
-			slices.Sort(got)
-			if len(seen) != 45 || !slices.Equal(got, all) {
-				t.Errorf("%s: pages held %d ids, want each of the 45 once", dir, len(seen))
+			// Ties go by id in the sort's direction, so a missing tie-break
+			// shows under desc; undated issues come last either way.
+			want := slices.Clone(all)
+			slices.SortFunc(want, func(a, b int64) int {
+				if (due[a] == "") != (due[b] == "") {
+					if due[a] == "" {
+						return 1
+					}
+					return -1
+				}
+				d := cmp.Or(cmp.Compare(due[a], due[b]), cmp.Compare(a, b))
+				if dir == query.Desc {
+					return -d
+				}
+				return d
+			})
+			if !slices.Equal(seen, want) {
+				t.Errorf("%s: pages held %v, want %v", dir, seen, want)
 			}
 		}
 	})

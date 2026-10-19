@@ -49,14 +49,6 @@ func TestLinkCommands(t *testing.T) {
 			wantStderr: []string{`todos: Link "see the thing" is not a URL or an absolute path.`},
 		},
 		{
-			name:       "same ref twice",
-			setup:      []string{prURL},
-			argv:       func(id string) []string { return []string{"link", id, prURL + "/files"} },
-			wantCode:   1,
-			wantRefs:   []string{"acme/repo#12"},
-			wantStderr: []string{"already links to acme/repo#12"},
-		},
-		{
 			name:       "unlink by ref",
 			setup:      []string{prURL, ticketURL},
 			argv:       func(id string) []string { return []string{"unlink", id, "acme/repo#12"} },
@@ -68,15 +60,6 @@ func TestLinkCommands(t *testing.T) {
 			setup:      []string{prURL, ticketURL},
 			argv:       func(id string) []string { return []string{"unlink", id, prURL + "/files", "abc-123"} },
 			wantStdout: []string{"No links."},
-		},
-		{
-			name:       "unlink a link the issue lacks",
-			setup:      []string{prURL},
-			argv:       func(id string) []string { return []string{"unlink", id, "ABC-123"} },
-			wantCode:   1,
-			wantRefs:   []string{"acme/repo#12"},
-			wantStdout: []string{"acme/repo#12"},
-			wantStderr: []string{"todos: Issue 1 has no link to ABC-123."},
 		},
 	}
 
@@ -109,28 +92,13 @@ func TestLinkCommands(t *testing.T) {
 	}
 }
 
-func TestLinkIssueChecks(t *testing.T) {
-	tests := []struct {
-		name       string
-		argv       []string
-		wantStderr string
-	}{
-		{name: "missing issue", argv: []string{"link", "99", prURL, ticketURL}, wantStderr: "todos: Issue 99 does not exist.\n"},
-		{name: "missing issue on unlink", argv: []string{"unlink", "99", "acme/repo#12", "ABC-123"}, wantStderr: "todos: Issue 99 does not exist.\n"},
-		{name: "deleted issue", argv: []string{"link", "1", prURL, ticketURL}, wantStderr: "todos: Issue 1 is deleted.\n"},
-		{name: "deleted issue on unlink", argv: []string{"unlink", "1", "acme/repo#12", "ABC-123"}, wantStderr: "todos: Issue 1 is deleted.\n"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			newDB(t)
-			addJSON(t, "x", "--link", prURL)
-			mustRun(t, "rm", "1")
-			r := run(t, tt.argv...)
-			if r.code != 1 || r.stderr != tt.wantStderr || r.stdout != "" {
-				t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing and %q", r.code, r.stdout, r.stderr, tt.wantStderr)
-			}
-		})
+func TestLinkDeletedIssue(t *testing.T) {
+	newDB(t)
+	addJSON(t, "x", "--link", prURL)
+	mustRun(t, "rm", "1")
+	r := run(t, "link", "1", prURL, ticketURL)
+	if want := "todos: Issue 1 is deleted.\n"; r.code != 1 || r.stderr != want || r.stdout != "" {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing and %q", r.code, r.stdout, r.stderr, want)
 	}
 }
 

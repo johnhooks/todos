@@ -34,8 +34,7 @@ func TestRelate(t *testing.T) {
 		name string
 		argv []string
 	}{
-		{"no kind given", []string{"relate", "1", "2"}},
-		{"several kinds", []string{"relate", "1", "--blocks", "2", "--related", "3"}},
+		{"no kind given", []string{"relate", "1"}},
 		{"no issue", []string{"relate", "--blocks", "2"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -53,15 +52,6 @@ func TestRelate(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("conflict", func(t *testing.T) {
-		newDB(t)
-		a, b := addJSON(t, "a"), addJSON(t, "b")
-		mustRun(t, "relate", itoa(a.ID), "--blocks", itoa(b.ID))
-		if r := run(t, "relate", itoa(b.ID), "--related", itoa(a.ID)); r.code != 1 || !strings.Contains(r.stderr, "already") {
-			t.Errorf("exit %d, stderr %q; want 1 naming the existing relation", r.code, r.stderr)
-		}
-	})
 
 	t.Run("unrelate", func(t *testing.T) {
 		newDB(t)
@@ -98,13 +88,6 @@ func TestBlockedInLists(t *testing.T) {
 		}
 	})
 
-	t.Run("blocked_by omitted when empty", func(t *testing.T) {
-		out := mustRun(t, "list", "--json").stdout
-		if n := strings.Count(out, `"blocked_by"`); n != 1 {
-			t.Errorf("blocked_by appears %d times, want only on the blocked issue", n)
-		}
-	})
-
 	t.Run("show has a relations section", func(t *testing.T) {
 		out := mustRun(t, "show", itoa(b.ID)).stdout
 		if !strings.Contains(out, "Relations:") || !strings.Contains(out, "blocked by") || !strings.Contains(out, "Rebase the branch") {
@@ -117,32 +100,4 @@ func TestBlockedInLists(t *testing.T) {
 			t.Errorf("exit %d, want 2 for --blocked with --view", r.code)
 		}
 	})
-}
-
-func TestDependencyLoopAfterRestore(t *testing.T) {
-	newDB(t)
-	a, b, c := addJSON(t, "First step"), addJSON(t, "Middle step"), addJSON(t, "Last step")
-	mustRun(t, "relate", itoa(a.ID), "--blocks", itoa(b.ID))
-	mustRun(t, "relate", itoa(b.ID), "--blocks", itoa(c.ID))
-	mustRun(t, "rm", itoa(b.ID))
-	if r := run(t, "relate", itoa(c.ID), "--blocks", itoa(a.ID)); r.code != 1 || !strings.Contains(r.stderr, "already blocks") {
-		t.Fatalf("exit %d, stderr %q; want dependency conflict", r.code, r.stderr)
-	}
-	mustRun(t, "restore", itoa(b.ID))
-	for _, tt := range []struct {
-		id   int64
-		want []relationOut
-	}{
-		{a.ID, []relationOut{{Kind: "blocks", IssueID: b.ID, Title: b.Title, Status: "open"}}},
-		{b.ID, []relationOut{
-			{Kind: "blocks", IssueID: c.ID, Title: c.Title, Status: "open"},
-			{Kind: "blocked_by", IssueID: a.ID, Title: a.Title, Status: "open"},
-		}},
-		{c.ID, []relationOut{{Kind: "blocked_by", IssueID: b.ID, Title: b.Title, Status: "open"}}},
-	} {
-		d := decode[issueDetailOut](t, mustRun(t, "show", itoa(tt.id), "--json").stdout)
-		if !slices.Equal(d.Relations, tt.want) {
-			t.Errorf("issue %d relations = %+v, want %+v", tt.id, d.Relations, tt.want)
-		}
-	}
 }

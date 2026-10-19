@@ -427,43 +427,6 @@ func checkParent(ctx context.Context, tx *sql.Tx, id, parentID int64) error {
 	return nil
 }
 
-type Comment struct {
-	ID        int64
-	IssueID   int64
-	Body      string
-	CreatedAt time.Time
-}
-
-func (s *Store) AddComment(ctx context.Context, issueID int64, body string) (Comment, error) {
-	var c Comment
-	err := s.write(ctx, "add_comment", func(tx *sql.Tx, now string) (bool, error) {
-		var err error
-		if body, err = multiLine("body", "Comment", body, false); err != nil {
-			return false, err
-		}
-		if invisible(body) {
-			return false, errs.Field("body", "A comment cannot be empty.")
-		}
-		if _, err := liveIssue(ctx, tx, issueID); err != nil {
-			return false, err
-		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO comments (issue_id, body, created_at) VALUES (?, ?, ?)`, issueID, body, now)
-		if err != nil {
-			return false, fmt.Errorf("could not insert comment, %w", err)
-		}
-		if err := touchIssue(ctx, tx, issueID, now); err != nil {
-			return false, err
-		}
-		id, err := res.LastInsertId()
-		if err != nil {
-			return false, err
-		}
-		c = Comment{ID: id, IssueID: issueID, Body: body, CreatedAt: parseTime(now)}
-		return true, record(ctx, tx, changeRow{kind: CommentAdded, issueID: issueID, commentID: id})
-	}, slog.Int64("issue", issueID), newID("comment", &c.ID))
-	return c, err
-}
-
 func touchIssue(ctx context.Context, tx *sql.Tx, id int64, now string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE issues SET updated_at = ? WHERE id = ?`, now, id); err != nil {
 		return fmt.Errorf("could not touch issue, %w", err)

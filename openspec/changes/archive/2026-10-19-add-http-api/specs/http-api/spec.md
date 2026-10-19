@@ -1,0 +1,148 @@
+## Purpose
+
+The JSON HTTP API `todos serve` provides over the store, so the command line, MCP and later the web page reach the same list on a server: its routes, bodies, views, errors and what it records.
+
+## ADDED Requirements
+
+### Requirement: Serving
+`todos serve` SHALL serve the HTTP API over the database named by `TODOS_DB`, or the default location when it is unset, whatever `TODOS_SERVER` names, on the address given by `--addr`, `127.0.0.1:8090` by default. Until sign-in exists, it SHALL refuse an address whose host is not a loopback address, as a usage error naming `--addr`, before opening the database. On an interrupt or a termination signal it SHALL stop taking requests, let those in flight finish for up to 10 seconds, close the database and exit 0.
+
+#### Scenario: Default address
+- **WHEN** `todos serve` is run
+- **THEN** it answers requests on `127.0.0.1:8090`
+
+#### Scenario: Address that is not loopback
+- **WHEN** `todos serve --addr 0.0.0.0:8090` is run
+- **THEN** it prints a usage error naming `--addr`, opens no database, and exits 2
+
+#### Scenario: Stopped by a signal
+- **WHEN** a running `todos serve` receives an interrupt
+- **THEN** it closes the database and exits 0
+
+### Requirement: Health endpoint
+`GET /healthz` SHALL answer status 200 with a JSON object holding `ok` set to `true` and the database's schema version, read from the database for each request. If the database cannot be read, it SHALL answer status 500 with the error shape.
+
+#### Scenario: Healthy
+- **WHEN** `GET /healthz` is requested and the database is at schema version 6
+- **THEN** the response is status 200 with body `{"ok":true,"schema_version":6}`
+
+### Requirement: Routes
+The server SHALL offer every operation of the store, each running that operation so its rules and messages apply unchanged:
+- issues: `GET` and `POST /api/issues`, `GET`, `PATCH` and `DELETE /api/issues/{id}`, `POST /api/issues/{id}/restore` and `/purge`, and `GET /api/issues/{id}/history`;
+- comments: `POST /api/issues/{id}/comments` with `body`, `DELETE /api/comments/{id}`, and `POST /api/comments/{id}/restore` and `/purge`;
+- labels: `PUT` and `DELETE /api/issues/{id}/labels/{name}`, and `GET /api/labels`;
+- links: `POST /api/issues/{id}/links` with `url`, and `DELETE /api/issues/{id}/links` with `link`, a URL, path or ref;
+- relations: `POST /api/issues/{id}/relations` with `kind`, one of `blocks`, `blocked_by`, `related` or `duplicate_of`, and `issue_id`, and `DELETE /api/issues/{id}/relations/{other}`;
+- projects: `GET` and `POST /api/projects`, `GET`, `PATCH` and `DELETE /api/projects/{id}`, `POST /api/projects/{id}/restore` and `/purge`, and `GET /api/projects/named/{name}`, finding a project by name as the store does;
+- history: `GET /api/history`.
+
+A path the server does not have SHALL answer status 404 with code `not_found`, and a path it has, asked with a method it does not take, status 405 with code `invalid` and an `Allow` header naming the methods it takes.
+
+#### Scenario: Unknown path
+- **WHEN** `GET /nowhere` is requested
+- **THEN** the response is status 404 with code `not_found` and a message naming the path
+
+#### Scenario: Wrong method
+- **WHEN** `PUT /api/issues/1` or `POST /healthz` is requested
+- **THEN** the response is status 405 with code `invalid`, and `POST /api/labels` names `GET, HEAD` in its `Allow` header
+
+#### Scenario: Store rules apply
+- **WHEN** `POST /api/issues` is sent with the title `" "`
+- **THEN** the response is status 400 with code `invalid`, field `title` and the store's message `Title is required.`
+
+#### Scenario: Label name with a slash
+- **WHEN** `PUT /api/issues/4/labels/team%2Fbackend` is requested
+- **THEN** issue 4 gains the label `team/backend`
+
+### Requirement: Request bodies
+A request body SHALL be a JSON object using the command line's snake_case names: `title`, `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `parent_id` and `project_id` for an issue, with `source` and `links` only when adding one; `name`, `description`, `status` and `target_on` for a project. Every write SHALL also accept `reason` and `via`, and a write that takes nothing else SHALL accept an absent body. A key the route does not take, a key given twice, a value of the wrong JSON type, a body that is not valid JSON, and a body that is not an object, null included, SHALL be refused as invalid, naming the key, before anything changes. In a patch, an omitted key SHALL leave its field unchanged and null SHALL clear it: an issue's `notes`, `priority`, `waiting_on`, `owed_to`, `due_on` and `snoozed_until`, its `parent_id`, making it top level, and its `project_id`; a project's `description` and `target_on`. Null for a field that cannot be empty, such as `title`, `name` or `status`, SHALL be refused as invalid, naming it. A body larger than 1 MiB SHALL be refused with status 413 and code `invalid`.
+
+#### Scenario: Unsupported edit
+- **WHEN** an issue is patched with a new `title` and `source`
+- **THEN** the response is status 400 with code `invalid` and field `source`, and neither the issue nor its history changes
+
+#### Scenario: Repeated key
+- **WHEN** `POST /api/issues` is sent with `{"title":"a","title":"b"}`
+- **THEN** the response is status 400 with code `invalid` and field `title`
+
+#### Scenario: Wrong JSON type
+- **WHEN** `POST /api/issues` is sent with `project_id` as the string `"1"`
+- **THEN** the response is status 400 with code `invalid` and field `project_id`
+
+#### Scenario: Clearing with null
+- **WHEN** an issue with notes, high priority and a parent is patched with `{"notes":null,"priority":null,"parent_id":null}`
+- **THEN** its notes are empty, its priority is `none`, it is top level, and its other fields are unchanged
+
+#### Scenario: Null for a required field
+- **WHEN** an issue is patched with `{"title":null}`
+- **THEN** the response is status 400 with code `invalid` and field `title`
+
+### Requirement: Responses
+A response body SHALL be JSON using the command line's snake_case names and SHALL carry every field of the record: null for an absent time or id, such as `closed_at`, `deleted_at`, `checked_at`, `parent_id` or `project_id`; an empty string for empty text; `none` for an unset priority; and an empty array for an empty list. Times SHALL be RFC 3339 in UTC, to the second. Text a row holds from before text was checked that is not valid UTF-8 SHALL be written with U+FFFD in place of each invalid byte, as the command line's `--json` writes it, so the row still reads. An issue read alone SHALL carry its parent, sub-issues, links, comments and relations. A list SHALL return `items`, `total`, `page`, `per_page`, `total_pages` and `view`, the view as applied. A write SHALL answer with the record it acted on: the comment for a comment write and the link for a link write, a removed link as it was; the issue, as it now reads, for an issue, label or relation write; and the project, as it now reads, for a project write; with status 201 when it created an issue, comment, link, relation or project. A purge SHALL answer status 204 with no body.
+
+#### Scenario: Adding an issue
+- **WHEN** `POST /api/issues` is sent with `{"title":"  Write the plan ","priority":"high"}`
+- **THEN** the response is status 201 with the issue titled `Write the plan`, status `open`, priority `high`, `parent_id` null and `labels` an empty array
+
+#### Scenario: Deleting a comment
+- **WHEN** `DELETE /api/comments/12` is requested for a comment on issue 4
+- **THEN** the response is status 200 with comment 12 and its body, and issue 4's comments no longer include it
+
+#### Scenario: Adding a link
+- **WHEN** `POST /api/issues/4/links` is sent with `{"url":"https://github.com/Acme/Repo/pull/12"}`
+- **THEN** the response is status 201 with the link, of kind `github_pr` and ref `acme/repo#12`
+
+#### Scenario: Purging an issue
+- **WHEN** a deleted issue is purged with `POST /api/issues/{id}/purge`
+- **THEN** the response is status 204 with no body, and `GET /api/issues/{id}` is status 404
+
+### Requirement: Path ids
+An id in a path SHALL be a whole number above 0 written in decimal digits that fits a 64-bit signed integer. Any other form, such as `0x10`, `1e1`, `01` or `-1`, SHALL be refused as invalid, naming `id`, or `other` for a relation's other issue, and never read as another id.
+
+#### Scenario: Id in another form
+- **WHEN** issue 16 exists and `GET /api/issues/0x10` is requested
+- **THEN** the response is status 400 with code `invalid` and field `id`
+
+### Requirement: Lists take a view
+`GET /api/issues`, `GET /api/projects`, `GET /api/history` and `GET /api/issues/{id}/history` SHALL take a view as the `view` query parameter holding JSON, read as the command line's `--view` is read, so a repeated key or a key in another case is refused as invalid, naming it. `GET /api/issues/{id}/history` SHALL add `issue_id` `is` the issue to the view's filters. A list route SHALL refuse any other query parameter, and `view` given more than once, as invalid, naming it. `GET /api/labels` SHALL refuse any query parameter.
+
+#### Scenario: Two filters
+- **WHEN** `GET /api/issues` is asked with a view holding filters `status` `is` `waiting` and `priority` `is` `high`
+- **THEN** only waiting issues of high priority are returned
+
+#### Scenario: Other query parameter
+- **WHEN** `GET /api/issues?status=done` is requested
+- **THEN** the response is status 400 with code `invalid` and field `status`
+
+#### Scenario: Issue history through a view
+- **WHEN** an issue has two changesets and `GET /api/issues/{id}/history` is asked with the view `{"sort":{"field":"at","direction":"desc"},"perPage":1}`
+- **THEN** the newer changeset is returned, with total 2 and 2 pages
+
+### Requirement: Error shape
+Every error response SHALL have a JSON body `{"error":{"code":...,"message":...}}`, using the store's codes: `not_found` with status 404, `invalid` with 400, `conflict` with 409 and `internal` with 500. An `invalid` error about one field SHALL name it in `field`. An error about one filter of a view SHALL also give `filter`, holding the filter's `index` from 0 and the `detail` without its place, so a client that built the view from its own inputs can name the input instead. An internal error's message SHALL NOT include its cause; the cause SHALL be logged.
+
+#### Scenario: Error about a filter
+- **WHEN** `GET /api/issues` is asked with a view whose second filter is `priority` `is` `critical`
+- **THEN** the response is status 400 with field `filters[1]`, a message starting `Filter 2:`, and `filter` holding index 1 and the detail alone
+
+#### Scenario: Internal failure
+- **WHEN** a request fails with an unexpected error
+- **THEN** the response is status 500 with code `internal`, its message does not contain the error's text, and the error is logged
+
+### Requirement: Entry point and reason
+A write SHALL record as its entry point the body's `via` when given, and `api` otherwise, and SHALL record the body's `reason` when given, each checked as `history` requires, so a bad value is refused as invalid, naming it, before anything changes.
+
+#### Scenario: Entry point recorded
+- **WHEN** an issue is patched over HTTP with `reason` `shipped` and no `via`
+- **THEN** its history holds a changeset with entry point `api` and reason `shipped`
+
+#### Scenario: Named entry point
+- **WHEN** an issue is added over HTTP with `via` `cli`
+- **THEN** its history records entry point `cli`
+
+### Requirement: Request log
+Each request SHALL be logged once when it finishes, in the log beside the database, with its method, the route it matched, its status and its duration. The log SHALL NOT hold a request's body, its query parameters, or a name or title from its path.
+
+#### Scenario: Logged request
+- **WHEN** `GET /api/projects/named/Launch` is answered
+- **THEN** the log holds one entry for route `GET /api/projects/named/{name}` with status 200, and no entry contains `Launch`

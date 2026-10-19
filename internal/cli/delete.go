@@ -10,7 +10,7 @@ import (
 )
 
 // deleteCmd builds rm and restore, which print each issue after the change.
-func (a *app) deleteCmd(name, short string, change func(s store.Service, ctx context.Context, id int64) error) *cobra.Command {
+func (a *app) deleteCmd(name, short string, change func(s store.Issues, ctx context.Context, id int64) error) *cobra.Command {
 	return &cobra.Command{
 		Use:   name + " <id>...",
 		Short: short,
@@ -20,7 +20,7 @@ func (a *app) deleteCmd(name, short string, change func(s store.Service, ctx con
 			if err != nil {
 				return err
 			}
-			return a.eachIssue(cmd.Context(), ids, func(s store.Service, id int64) (store.Issue, error) {
+			return a.eachIssue(cmd.Context(), ids, func(s store.Issues, id int64) (store.Issue, error) {
 				if err := change(s, cmd.Context(), id); err != nil {
 					return store.Issue{}, err
 				}

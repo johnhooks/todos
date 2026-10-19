@@ -165,6 +165,16 @@ func loadMigrations(fsys fs.FS) ([]migration, error) {
 	return steps, nil
 }
 
+// SchemaVersion reads the database's schema version, for a health check that
+// shows the database answers.
+func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
+	var v int
+	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+		return 0, errs.Unexpected(fmt.Errorf("could not read schema version, %w", err))
+	}
+	return v, nil
+}
+
 func (s *Store) migrate(ctx context.Context, steps []migration) (err error) {
 	var current int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {

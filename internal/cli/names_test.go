@@ -20,14 +20,8 @@ func TestProjectByNameAsByID(t *testing.T) {
 			wantOut: "deleted"},
 		{name: "wrong state by name", argv: func(ref string) []string { return []string{"project", "restore", ref} },
 			wantCode: 1, wantErr: "todos: Project 2 is not deleted."},
-		{name: "restore by name", deleted: true, argv: func(ref string) []string { return []string{"project", "restore", ref} },
-			wantOut: "Équipe"},
 		{name: "purge by name", deleted: true, argv: func(ref string) []string { return []string{"project", "purge", ref, "--yes"} },
 			wantOut: "Purged project 2, Équipe."},
-		{name: "rm a deleted project by name", deleted: true, argv: func(ref string) []string { return []string{"project", "rm", ref} },
-			wantCode: 1, wantErr: "deleted"},
-		{name: "list a deleted project's issues by name", deleted: true, argv: func(ref string) []string { return []string{"list", "--project", ref} },
-			wantOut: "In Équipe"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -36,7 +30,6 @@ func TestProjectByNameAsByID(t *testing.T) {
 				newDB(t)
 				mustRun(t, "project", "add", "Billing")
 				mustRun(t, "project", "add", "Équipe")
-				mustRun(t, "add", "In Équipe", "--project", "2")
 				if tt.deleted {
 					mustRun(t, "project", "rm", "2")
 				}

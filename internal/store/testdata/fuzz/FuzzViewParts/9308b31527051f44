@@ -1,0 +1,12 @@
+go test fuzz v1
+byte('\x00')
+byte('\x02')
+string("[\"done\"]")
+byte('\u0099')
+byte('\x00')
+string("A")
+byte('W')
+bool(true)
+int16(91)
+int16(32)
+string("\x90")

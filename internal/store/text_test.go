@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"todos/internal/errs"
+	"todos/internal/query"
 )
 
 func TestSingleLine(t *testing.T) {
@@ -204,5 +205,27 @@ func TestStoredValueCarriedOver(t *testing.T) {
 	// A new value is still checked.
 	if _, err := s.UpdateIssue(ctx, is.ID, IssuePatch{Title: ptr("b\x1b")}); !errors.Is(err, errs.Invalid) {
 		t.Errorf("new title error = %v, want invalid", err)
+	}
+}
+
+// TestStoredInvalidUTF8Replaced checks that a title stored before text was
+// checked can be replaced, its old value kept in history with U+FFFD.
+func TestStoredInvalidUTF8Replaced(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _ := newTestStore(t)
+	is := mustAdd(t, s, NewIssue{Title: "x"})
+	if _, err := s.db.ExecContext(ctx, `UPDATE issues SET title = ? WHERE id = ?`, "a\xffb", is.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateIssue(ctx, is.ID, IssuePatch{Title: ptr("fixed")}); err != nil {
+		t.Fatalf("replacing the title: %v", err)
+	}
+	page, err := s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}, Sort: &query.Sort{Field: "at", Direction: query.Desc}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := page.Items[0].Changes[0].Fields["title"]; got != (FieldDiff{Old: "a�b", New: "fixed"}) {
+		t.Errorf("title change = %+v", got)
 	}
 }

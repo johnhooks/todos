@@ -43,8 +43,8 @@ type View struct {
 	Search  string   `json:"search,omitempty"`
 	Filters []Filter `json:"filters,omitempty"`
 	Sort    *Sort    `json:"sort,omitempty"`
-	Page    int      `json:"page,omitempty"`
-	PerPage int      `json:"perPage,omitempty"`
+	Page    int      `json:"page,omitzero"`
+	PerPage int      `json:"perPage,omitzero"`
 }
 
 // Page is one page of a list, with the view as it was applied: defaults

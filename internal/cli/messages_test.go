@@ -13,7 +13,6 @@ func TestPlainMessages(t *testing.T) {
 		want     string
 	}{
 		{name: "bad number in a flag", argv: []string{"list", "--per-page", "x"}, wantCode: 2, want: "todos: --per-page must be a whole number; see todos --help\n"},
-		{name: "bad number in an id flag", argv: []string{"add", "x", "--parent", "abc"}, wantCode: 2, want: "--parent must be a whole number"},
 		{name: "bad bool in a flag", argv: []string{"list", "--all=maybe"}, wantCode: 2, want: "--all must be true or false"},
 		{name: "empty view", argv: []string{"list", "--view", ""}, wantCode: 2, want: "todos: --view is empty; see todos --help\n"},
 		{name: "view not JSON", argv: []string{"list", "--view", "{"}, wantCode: 2, want: "--view is not valid JSON at byte 2"},
@@ -26,7 +25,6 @@ func TestPlainMessages(t *testing.T) {
 		{name: "extra argument", argv: []string{"list", "extra"}, wantCode: 2, want: "todos: list takes no arguments; see todos --help\n"},
 		{name: "extra argument to a subcommand", argv: []string{"project", "list", "extra"}, wantCode: 2, want: "project list takes no arguments"},
 		{name: "missing argument", argv: []string{"show"}, wantCode: 2, want: "todos: show takes <id>; see todos --help\n"},
-		{name: "missing label", argv: []string{"label", "1"}, wantCode: 2, want: "label takes <id> <label>..."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

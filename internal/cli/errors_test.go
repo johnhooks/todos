@@ -1,18 +1,18 @@
 package cli
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"strings"
 	"testing"
 )
 
 // oneJSONObject fails unless s is exactly one JSON object on one line.
-func oneJSONObject(t *testing.T, s string) map[string]json.RawMessage {
+func oneJSONObject(t *testing.T, s string) map[string]jsontext.Value {
 	t.Helper()
 	if strings.Count(s, "\n") != 1 || !strings.HasSuffix(s, "\n") {
 		t.Fatalf("stderr is not one line: %q", s)
 	}
-	return decode[map[string]json.RawMessage](t, s)
+	return decode[map[string]jsontext.Value](t, s)
 }
 
 func TestJSONAnywhere(t *testing.T) {

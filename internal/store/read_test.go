@@ -64,11 +64,13 @@ func TestGetIssueWithEverything(t *testing.T) {
 	}
 }
 
-// listFixture builds a small list and returns its issues by name.
+// listFixture builds a small list on the 13th, the day before the one its
+// test reads on, and returns its issues by name.
 func listFixture(t *testing.T) (*Store, *clock, map[string]Issue) {
 	t.Helper()
 	ctx := context.Background()
 	s, c := newTestStore(t)
+	c.t = time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
 	proj := mustProject(t, s, "Billing migration")
 	m := map[string]Issue{}
 	add := func(name string, in NewIssue) {
@@ -134,19 +136,26 @@ func TestListIssueFilters(t *testing.T) {
 		{name: "sub-issues of one issue", view: view(query.Is("parent_id", m["Rebase the stacked PR"].ID)), want: []string{"Child of rebase"}},
 		{name: "top level only", view: query.View{Search: "rebase", Filters: []query.Filter{query.Is("parent_id", nil)}}, want: []string{"Reply on ABC-123", "Rebase the stacked PR"}},
 		{name: "project", view: view(query.Is("project_id", m["Ship 50% rollout"].ProjectID)), want: []string{"Ship 50% rollout"}},
+		{name: "no project", view: query.View{Search: "ship", Filters: []query.Filter{all, query.Is("project_id", nil)}}, want: []string{"Ship 50 percent"}},
+		{name: "any project", view: view(query.IsNot("project_id", nil)), want: []string{"Ship 50% rollout"}},
 		{name: "one label", view: view(query.IsAny("labels", []string{"REVIEW"})), want: []string{"Reply on ABC-123", "Rebase the stacked PR"}},
 		{name: "all labels", view: view(query.IsAll("labels", []string{"review", "git"})), want: []string{"Rebase the stacked PR"}},
+		{name: "any of two labels", view: view(query.IsAny("labels", []string{"git", "review"})), want: []string{"Reply on ABC-123", "Rebase the stacked PR"}},
+		{name: "none of the labels", view: query.View{Search: "rebase", Filters: []query.Filter{query.IsNone("labels", []string{"review"})}}, want: []string{"Child of rebase"}},
 		{name: "person matches waiting on", view: view(query.Is("person", "qa")), want: []string{"Confirm CI run"}},
 		{name: "person matches owed to", view: view(query.Is("person", "SAM")), want: []string{"Reply on ABC-123"}},
 		{name: "priorities", view: view(query.IsAny("priority", []string{"urgent", "high"})), want: []string{"Urgent", "Reply on ABC-123"}},
+		{name: "no priority", view: view(query.Is("priority", "none")), want: []string{"Confirm CI run", "Ship 50% rollout", "Rebase the stacked PR", "Wakes today", "Child of rebase"}},
+		{name: "priority excluded", view: view(query.IsNone("priority", []string{"none"})), want: []string{"Urgent", "Reply on ABC-123"}},
 		{name: "error on unknown priority filter", view: view(query.IsAny("priority", []string{"critical"})), wantErr: errs.Invalid},
 		{name: "already tracked by ref", view: view(query.Is("link", "acme/repo#12")), want: []string{"Reply on ABC-123"}},
 		{name: "already tracked by url", view: view(query.Is("link", "https://github.com/Acme/Repo/pull/12/files")), want: []string{"Reply on ABC-123"}},
-		{name: "typed github ref in another case", view: view(query.Is("link", "ACME/Repo#12")), want: []string{"Reply on ABC-123"}},
-		{name: "typed github ref with leading zeros", view: view(query.Is("link", "acme/repo#012")), want: []string{"Reply on ABC-123"}},
 		{name: "done today", view: view(query.Is("status", "done"), query.Where("closed_at", query.OpAfterInc, startOfToday.Format(time.RFC3339))), want: []string{"Ship 50 percent"}},
 		{name: "all done", view: view(query.Is("status", "done")), want: []string{"Ship 50 percent", "Old done"}},
-		{name: "snoozed included", view: query.View{Search: "snooze", Filters: []query.Filter{query.IsAny("snoozed", []bool{true, false})}}, want: []string{"Snoozed"}},
+		{name: "status excluded", view: view(query.IsNot("status", "open")), want: []string{"Confirm CI run", "Ship 50 percent", "Old done", "Dropped"}},
+		{name: "closed today", view: view(all, query.Where("closed_at", query.OpOn, "2026-10-14")), want: []string{"Ship 50 percent"}},
+		{name: "closed before today", view: view(all, query.Where("closed_at", query.OpBefore, "2026-10-14")), want: []string{"Old done", "Dropped"}},
+		{name: "never closed", view: query.View{Search: "ship", Filters: []query.Filter{all, query.Is("closed_at", nil)}}, want: []string{"Ship 50% rollout"}},
 		{name: "combination", view: query.View{Search: "re", Filters: []query.Filter{query.IsAny("labels", []string{"review"}), query.Is("priority", "high")}}, want: []string{"Reply on ABC-123"}},
 	}
 

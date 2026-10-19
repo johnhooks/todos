@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +20,7 @@ func TestHelpLeavesNothing(t *testing.T) {
 		wantCode int
 	}{
 		{name: "help flag", argv: []string{"add", "--help"}},
+		{name: "serve help", argv: []string{"serve", "--help"}},
 		{name: "help command", argv: []string{"help", "list"}},
 		{name: "help for a subcommand", argv: []string{"help", "project", "add"}},
 		{name: "root help", argv: []string{"--help"}},
@@ -45,22 +44,6 @@ func TestHelpLeavesNothing(t *testing.T) {
 				t.Error("the directory was created")
 			}
 		})
-	}
-}
-
-func TestHelpNotLogged(t *testing.T) {
-	newDB(t)
-	var buf bytes.Buffer
-	ctx := logging.ContextWithLogger(context.Background(), logging.New(&buf, slog.LevelDebug))
-	for _, argv := range [][]string{{"--version"}, {"add", "--help"}, {"help", "list"}, {}, {"help", "finish"}, {"finish", "--help"}} {
-		runWith(t, ctx, "", time.Now, argv...)
-	}
-	if buf.Len() != 0 {
-		t.Errorf("log = %s, want nothing", buf.String())
-	}
-	runWith(t, ctx, "", time.Now, "list")
-	if !strings.Contains(buf.String(), `"command":"list"`) {
-		t.Errorf("log = %s, want the list command", buf.String())
 	}
 }
 

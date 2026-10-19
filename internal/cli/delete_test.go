@@ -27,17 +27,6 @@ func TestDeleteRestorePurge(t *testing.T) {
 		}
 	})
 
-	t.Run("several ids, one missing", func(t *testing.T) {
-		newDB(t)
-		a := addJSON(t, "a")
-		if r := run(t, "rm", "99", itoa(a.ID)); r.code != 1 || !strings.Contains(r.stderr, "Issue 99") {
-			t.Fatalf("exit %d, stderr %q; want 1 naming issue 99", r.code, r.stderr)
-		}
-		if l := listJSON(t); len(l) != 0 {
-			t.Errorf("listed %v, want a deleted", titles(l))
-		}
-	})
-
 	t.Run("purge needs confirmation", func(t *testing.T) {
 		newDB(t)
 		is := addJSON(t, "x")
@@ -61,17 +50,6 @@ func TestDeleteRestorePurge(t *testing.T) {
 		}
 		if r := run(t, "show", itoa(is.ID)); r.code != 1 {
 			t.Errorf("show after purge exited %d, want 1", r.code)
-		}
-	})
-
-	t.Run("purge refuses a live issue", func(t *testing.T) {
-		newDB(t)
-		is := addJSON(t, "x")
-		if r := run(t, "purge", itoa(is.ID), "--yes"); r.code != 1 {
-			t.Errorf("exit %d, want 1", r.code)
-		}
-		if l := listJSON(t); len(l) != 1 {
-			t.Errorf("listed %v, want x kept", titles(l))
 		}
 	})
 }

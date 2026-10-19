@@ -1,0 +1,305 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"todos/internal/errs"
+	"todos/internal/logging"
+	"todos/internal/query"
+	"todos/internal/store"
+)
+
+// api is a server over a fresh store in a temporary file, with its log kept.
+type api struct {
+	t    *testing.T
+	path string
+	st   *store.Store
+	srv  *Server
+	log  *bytes.Buffer
+}
+
+func newAPI(t *testing.T) *api {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "todos.db")
+	st, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return &api{t: t, path: path, st: st, srv: NewServer(st, st.SchemaVersion), log: &bytes.Buffer{}}
+}
+
+// raw writes rows the way a database from before the text rules may hold
+// them, bypassing the store's checks.
+func (a *api) raw(stmts ...string) {
+	a.t.Helper()
+	db, err := sql.Open("sqlite", a.path)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for _, q := range stmts {
+		if _, err := db.Exec(q); err != nil {
+			a.t.Fatalf("%s: %v", q, err)
+		}
+	}
+}
+
+type reply struct {
+	status int
+	header http.Header
+	body   map[string]any
+	list   []any
+	raw    string
+}
+
+// field reads a nested value, such as "error.field" or "items".
+func (r reply) field(path string) any {
+	var v any = r.body
+	for _, key := range strings.Split(path, ".") {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil
+		}
+		v = m[key]
+	}
+	return v
+}
+
+func (a *api) do(method, path, body string) reply {
+	a.t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	ctx := logging.ContextWithLogger(req.Context(), logging.New(a.log, slog.LevelInfo))
+	rec := httptest.NewRecorder()
+	a.srv.ServeHTTP(rec, req.WithContext(ctx))
+	r := reply{status: rec.Code, header: rec.Header(), raw: rec.Body.String()}
+	if strings.HasPrefix(strings.TrimSpace(r.raw), "[") {
+		_ = jsonv2.Unmarshal(rec.Body.Bytes(), &r.list)
+	} else if r.raw != "" {
+		if err := jsonv2.Unmarshal(rec.Body.Bytes(), &r.body); err != nil {
+			a.t.Fatalf("%s %s answered %d with a body that is not JSON: %q", method, path, rec.Code, r.raw)
+		}
+	}
+	return r
+}
+
+// add makes an issue and returns its id.
+func (a *api) add(body string) int64 {
+	a.t.Helper()
+	r := a.do("POST", "/api/issues", body)
+	if r.status != http.StatusCreated {
+		a.t.Fatalf("adding %s answered %d: %s", body, r.status, r.raw)
+	}
+	return int64(r.body["id"].(float64))
+}
+
+func q(v string) string { return "?view=" + url.QueryEscape(v) }
+
+// route is one request and the answer it should get.
+type route struct {
+	method, path, body string
+	want               int
+	check              func(t *testing.T, r reply)
+}
+
+// checkRoutes sends each request in turn, so a later one sees what an earlier
+// one changed.
+func checkRoutes(t *testing.T, a *api, routes []route) {
+	t.Helper()
+	for _, tt := range routes {
+		r := a.do(tt.method, tt.path, tt.body)
+		if r.status != tt.want {
+			t.Errorf("%s %s answered %d, want %d: %s", tt.method, tt.path, r.status, tt.want, r.raw)
+			continue
+		}
+		if tt.check != nil {
+			tt.check(t, r)
+		}
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestRequests(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.add(`{"title":"one"}`)
+
+	t.Run("other query parameter and repeated view", func(t *testing.T) {
+		if r := a.do("GET", "/api/issues?status=done", ""); r.status != 400 || r.field("error.field") != "status" {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+		if r := a.do("GET", "/api/issues"+q(`{}`)+"&view=%7B%7D", ""); r.status != 400 || r.field("error.field") != "view" {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+		if r := a.do("GET", "/api/issues"+q(`{"perPage":2,"perPage":3}`), ""); r.status != 400 || r.field("error.field") != "perPage" {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+	})
+
+	t.Run("path ids", func(t *testing.T) {
+		if r := a.do("GET", "/api/issues/0x10", ""); r.status != 400 || r.field("error.field") != "id" {
+			t.Errorf("id: reply = %d %s", r.status, r.raw)
+		}
+		if r := a.do("DELETE", "/api/issues/1/relations/0x2", ""); r.status != 400 || r.field("error.field") != "other" {
+			t.Errorf("other: reply = %d %s", r.status, r.raw)
+		}
+	})
+}
+
+func TestErrors(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	for path, method := range map[string]string{"/healthz": "POST", "/api/issues/1": "PUT"} {
+		r := a.do(method, path, "")
+		if r.status != http.StatusMethodNotAllowed || r.field("error.code") != "invalid" {
+			t.Errorf("%s %s answered %d %s, want 405 invalid", method, path, r.status, r.raw)
+		}
+		if allow := r.header.Get("Allow"); allow == "" || strings.Contains(allow, method) {
+			t.Errorf("%s %s: Allow = %q", method, path, allow)
+		}
+	}
+	if allow := a.do("POST", "/api/labels", "").header.Get("Allow"); allow != "GET, HEAD" {
+		t.Errorf("Allow on /api/labels = %q, want GET, HEAD", allow)
+	}
+	if r := a.do("GET", "/nowhere", ""); r.status != 404 || r.field("error.code") != "not_found" ||
+		!strings.Contains(r.field("error.message").(string), "/nowhere") {
+		t.Errorf("unknown path: %d %s", r.status, r.raw)
+	}
+	r := a.do("POST", "/api/issues", `{"title":" "}`)
+	if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "title" || r.field("error.message") != "Title is required." {
+		t.Errorf("store rule: %d %s", r.status, r.raw)
+	}
+	if r := a.do("PATCH", "/api/issues/1", `{"notes":"`+strings.Repeat("a", maxBody)+`"}`); r.status != http.StatusRequestEntityTooLarge || r.field("error.code") != "invalid" {
+		t.Errorf("large body: %d", r.status)
+	}
+	r = a.do("GET", "/api/issues"+q(`{"filters":[{"field":"status","operator":"is","value":"open"},{"field":"priority","operator":"is","value":"critical"}]}`), "")
+	if r.status != 400 || r.field("error.field") != "filters[1]" || !strings.HasPrefix(r.field("error.message").(string), "Filter 2:") ||
+		r.field("error.filter.index").(float64) != 1 || strings.HasPrefix(r.field("error.filter.detail").(string), "Filter") {
+		t.Errorf("filter error: %d %s", r.status, r.raw)
+	}
+	if r := a.do("GET", "/nowhere", ""); r.field("error.filter") != nil {
+		t.Errorf("filter set on another error: %s", r.raw)
+	}
+}
+
+// TestInvalidUTF8Answers checks that an answer stays JSON when a message
+// echoes invalid UTF-8 from the request, or a row stored before text was
+// checked holds it.
+func TestInvalidUTF8Answers(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.add(`{"title":"x"}`)
+	a.raw(`UPDATE issues SET title = CAST(X'61FF62' AS TEXT) WHERE id = ` + itoa(id))
+	for _, tt := range []struct {
+		path string
+		want int
+	}{
+		{"/%ff", 404},
+		{"/api/issues?%ff=1", 400},
+		{"/api/labels?%ff=1", 400},
+		{"/api/issues/" + itoa(id), 200},
+		{"/api/issues", 200},
+	} {
+		if r := a.do("GET", tt.path, ""); r.status != tt.want {
+			t.Errorf("%s answered %d, want %d: %s", tt.path, r.status, tt.want, r.raw)
+		}
+	}
+	if r := a.do("GET", "/api/issues/"+itoa(id), ""); r.field("title") != "a\uFFFDb" {
+		t.Errorf("title = %q", r.field("title"))
+	}
+}
+
+// TestTooLargeClosesConnection checks that the server closes the connection
+// after refusing a body too large, rather than reading the rest of it.
+func TestTooLargeClosesConnection(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	srv := httptest.NewServer(a.srv)
+	t.Cleanup(srv.Close)
+	body := strings.NewReader(`{"notes":"` + strings.Repeat("a", maxBody) + `"}`)
+	req, err := http.NewRequest(http.MethodPatch, srv.URL+"/api/issues/1", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge || !resp.Close {
+		t.Errorf("answered %d with Connection: close %v, want 413 and true", resp.StatusCode, resp.Close)
+	}
+}
+
+func TestInternalFailure(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.srv = NewServer(brokenService{a.st}, func(context.Context) (int, error) {
+		return 0, errs.Unexpected(errors.New("disk on fire"))
+	})
+	for _, path := range []string{"/api/projects", "/healthz"} {
+		r := a.do("GET", path, "")
+		if r.status != 500 || r.field("error.code") != "internal" || strings.Contains(r.raw, "disk on fire") {
+			t.Errorf("%s: %d %s", path, r.status, r.raw)
+		}
+	}
+	if !strings.Contains(a.log.String(), "disk on fire") {
+		t.Errorf("cause not logged:\n%s", a.log.String())
+	}
+}
+
+// brokenService fails listing projects with an unexpected error.
+type brokenService struct{ store.Service }
+
+func (brokenService) ListProjects(context.Context, query.View) (query.Page[store.Project], error) {
+	return query.Page[store.Project]{}, errs.Unexpected(errors.New("disk on fire"))
+}
+
+func TestHealthAndRequestLog(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	want, err := a.st.SchemaVersion(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := a.do("GET", "/healthz", "")
+	if r.status != 200 || r.field("ok") != true || r.field("schema_version").(float64) != float64(want) {
+		t.Errorf("health = %d %s", r.status, r.raw)
+	}
+	a.do("POST", "/api/projects", `{"name":"Launch"}`)
+	a.log.Reset()
+	a.do("GET", "/api/projects/named/Launch", "")
+	var entries []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(a.log.String()), "\n") {
+		var e map[string]any
+		if err := jsonv2.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, e)
+		if strings.Contains(line, "Launch") {
+			t.Errorf("log line holds the name: %s", line)
+		}
+	}
+	var requests []map[string]any
+	for _, e := range entries {
+		if e["msg"] == "request" {
+			requests = append(requests, e)
+		}
+	}
+	if len(requests) != 1 || requests[0]["route"] != "GET /api/projects/named/{name}" || requests[0]["status"].(float64) != 200 {
+		t.Errorf("request entries = %v", requests)
+	}
+}

@@ -3,7 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"log/slog"
 	"os"
@@ -39,7 +39,7 @@ func logLines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 			continue
 		}
 		var line map[string]any
-		if err := json.Unmarshal([]byte(s), &line); err != nil {
+		if err := jsonv2.Unmarshal([]byte(s), &line); err != nil {
 			t.Fatalf("log line is not JSON: %q", s)
 		}
 		out = append(out, line)
@@ -303,7 +303,7 @@ func TestNoContentInLog(t *testing.T) {
 		"title-zebra", "notes-zebra", "waiting-zebra", "owed-zebra", "source-zebra",
 		"comment-zebra", "label-zebra", "acme/zebra#12", "project-zebra", "description-zebra",
 		"via-zebra", "reason-zebra", "renamed-zebra", "label-other-zebra",
-		"kind-zebra",
+		"kind-zebra", "link-zebra",
 	}
 	must := func(err error) {
 		t.Helper()
@@ -342,6 +342,10 @@ func TestNoContentInLog(t *testing.T) {
 	must(err)
 	_, err = s.AddLink(ctx, is.ID, "https://github.com/acme/zebra/pull/12")
 	reject(err)
+	_, err = s.AddLink(ctx, is.ID, "link-zebra")
+	reject(err)
+	_, err = s.AddIssue(ctx, NewIssue{Title: "x", Links: []string{"link-zebra"}})
+	reject(err)
 	other, err := s.AddIssue(ctx, NewIssue{Title: "title-zebra"})
 	must(err)
 	must(s.AddRelation(ctx, is.ID, RelationBlocks, other.ID))
@@ -371,13 +375,16 @@ func TestNoContentInLog(t *testing.T) {
 
 	_, err = s.RemoveLink(ctx, is.ID, l.Ref)
 	must(err)
-	must(s.DeleteComment(ctx, c.ID))
-	must(s.RestoreComment(ctx, c.ID))
+	_, err = s.DeleteComment(ctx, c.ID)
+	must(err)
+	_, err = s.RestoreComment(ctx, c.ID)
+	must(err)
 	must(s.DeleteIssue(ctx, is.ID))
 	_, err = s.UpdateIssue(ctx, is.ID, IssuePatch{Title: ptr("title-zebra")})
 	reject(err)
 	must(s.RestoreIssue(ctx, is.ID))
-	must(s.DeleteComment(ctx, c.ID))
+	_, err = s.DeleteComment(ctx, c.ID)
+	must(err)
 	must(s.PurgeComment(ctx, c.ID))
 	must(s.DeleteProject(ctx, p.ID))
 	_, err = s.ListProjects(ctx, query.View{Filters: []query.Filter{query.Is("deleted", true)}})

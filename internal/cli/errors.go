@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"todos/internal/errs"
+	"todos/internal/httpapi"
 	"todos/internal/store"
 )
 
@@ -75,9 +76,12 @@ type errorBody struct {
 func (a *app) storeError(err error) errorBody {
 	code, msg := errs.Public(err)
 	field := ""
-	if code != errs.CodeInternal {
+	switch {
+	case code != errs.CodeInternal:
 		field = errs.FieldOf(err)
-	} else {
+	case errors.Is(err, httpapi.ErrServer):
+		msg += " Details are in the server's log."
+	default:
 		msg += " Details are in " + a.logPath() + "."
 	}
 	return errorBody{Code: code, Message: msg, Field: field}
@@ -122,10 +126,10 @@ func (a *app) printFailures() {
 }
 
 func (a *app) printErrorJSON(first errorBody, all []errorBody) {
-	out, _ := json.Marshal(struct {
+	out, _ := jsonv2.Marshal(struct {
 		Error  errorBody   `json:"error"`
 		Errors []errorBody `json:"errors,omitempty"`
-	}{first, all})
+	}{first, all}, asBefore)
 	fmt.Fprintln(a.stderr, string(out))
 }
 

@@ -2,7 +2,8 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"strconv"
@@ -30,13 +31,13 @@ type issueOut struct {
 	DueOn               string     `json:"due_on,omitempty"`
 	SnoozedUntil        string     `json:"snoozed_until,omitempty"`
 	Source              string     `json:"source,omitempty"`
-	ParentID            int64      `json:"parent_id,omitempty"`
-	ProjectID           int64      `json:"project_id,omitempty"`
+	ParentID            int64      `json:"parent_id,omitzero"`
+	ProjectID           int64      `json:"project_id,omitzero"`
 	Project             string     `json:"project,omitempty"`
 	Labels              []string   `json:"labels,omitempty"`
 	BlockedBy           []int64    `json:"blocked_by,omitempty"`
-	SubIssueCount       int        `json:"sub_issue_count,omitempty"`
-	SubIssueClosedCount int        `json:"sub_issue_closed_count,omitempty"`
+	SubIssueCount       int        `json:"sub_issue_count,omitzero"`
+	SubIssueClosedCount int        `json:"sub_issue_closed_count,omitzero"`
 	CreatedAt           time.Time  `json:"created_at"`
 	UpdatedAt           time.Time  `json:"updated_at"`
 	ClosedAt            *time.Time `json:"closed_at,omitempty"`
@@ -138,10 +139,18 @@ func toComment(c store.Comment) commentOut {
 	return commentOut{ID: c.ID, IssueID: c.IssueID, Body: c.Body, CreatedAt: c.CreatedAt.UTC()}
 }
 
+// asBefore keeps the command line's JSON byte for byte as scripts have read
+// it: keys in order, <, >, &, U+2028 and U+2029 escaped, and invalid UTF-8,
+// which can reach a view from a flag, written as U+FFFD rather than refused.
+var asBefore = jsonv2.JoinOptions(jsonv2.Deterministic(true), jsontext.EscapeForHTML(true),
+	jsontext.EscapeForJS(true), jsontext.AllowInvalidUTF8(true))
+
 func (a *app) printJSON(v any) error {
-	enc := json.NewEncoder(a.stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	if err := jsonv2.MarshalWrite(a.stdout, v, asBefore, jsontext.WithIndent("  ")); err != nil {
+		return err
+	}
+	_, err := io.WriteString(a.stdout, "\n")
+	return err
 }
 
 // localTime is how text output shows a stored time.
@@ -198,7 +207,8 @@ type pageOut[O any] struct {
 }
 
 // lister is one kind of record's list: how the store reads it, its JSON form,
-// its rows with a header, and its plural for messages.
+// its rows with a header, and its plural for messages. list takes the whole
+// Service so that issue and project listers share one type.
 type lister[T, O any] struct {
 	list func(store.Service, context.Context, query.View) (query.Page[T], error)
 	out  func([]T) []O

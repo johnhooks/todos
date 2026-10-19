@@ -56,7 +56,7 @@ func (a *app) parseDate(flag, v string) (string, error) {
 // empty ref is 0, no project. A name is found among live and deleted
 // projects, so the command then answers for that project as it would for
 // its id; an id is passed on for the store to check.
-func projectID(ctx context.Context, s store.Service, ref string) (int64, error) {
+func projectID(ctx context.Context, s store.Projects, ref string) (int64, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return 0, nil

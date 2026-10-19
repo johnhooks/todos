@@ -3,8 +3,8 @@
 A personal list of follow-ups, modelled loosely on Linear: issues and
 sub-issues, projects, labels, links to pull requests, tickets and threads,
 comments, priority and snooze. One SQLite file, read and written through a
-single Go store, with a command line in front of it. An MCP server for
-Claude sessions and a web page come next; see `docs/roadmap.md`.
+single Go store, with a command line and an HTTP API in front of it. An MCP
+server for Claude sessions and a web page come next; see `docs/roadmap.md`.
 
 ```shell
 make build   # ./todos
@@ -97,5 +97,42 @@ The database lives at `~/.local/share/todos/todos.db`. Set `TODOS_DB` to use
 another file. The log, `todos.log`, is JSON lines in the same directory;
 `TODOS_LOG_LEVEL` sets its level (`debug`, `info`, `warn`, `error`; default
 `info`).
+
+## Serving the API
+
+`todos serve` serves the database over a JSON HTTP API, on `127.0.0.1:8090`
+unless `--addr` names another address. Until sign-in exists it listens only on
+this machine and refuses any other address. An interrupt stops it after the
+requests in flight finish.
+
+With `TODOS_SERVER` set, for example to `http://127.0.0.1:8090`, every other
+command sends its work to that server instead of opening a database file, with
+the same output and exit codes. It must be `https` unless the server is on
+this machine.
+
+The routes take and return JSON with the command line's snake_case names.
+Every write takes an optional `reason`, and `via` to name where it came from
+(`api` by default); a purge answers 204:
+
+```text
+GET  /healthz                                          ok and the schema version
+GET  /api/issues  /api/projects  /api/history          lists, through ?view=
+POST /api/issues                                       title, ..., parent_id, source, links
+GET  PATCH DELETE /api/issues/{id}                     null in a PATCH clears a field
+POST /api/issues/{id}/restore  /api/issues/{id}/purge
+GET  /api/issues/{id}/history                          ?view=
+POST /api/issues/{id}/comments                         body
+DELETE /api/comments/{id}
+POST /api/comments/{id}/restore  /api/comments/{id}/purge
+PUT  DELETE /api/issues/{id}/labels/{name}
+GET  /api/labels                                       with open_issues
+POST DELETE /api/issues/{id}/links                     url to add, link (URL, path or ref) to remove
+POST /api/issues/{id}/relations                        kind (blocks, blocked_by, related, duplicate_of), issue_id
+DELETE /api/issues/{id}/relations/{other}
+POST /api/projects                                     name, description, status, target_on
+GET  PATCH DELETE /api/projects/{id}
+POST /api/projects/{id}/restore  /api/projects/{id}/purge
+GET  /api/projects/named/{name}                        ignoring case, deleted or not
+```
 
 The module needs Go 1.27; an older `go` downloads that toolchain on its own.

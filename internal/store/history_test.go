@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -62,7 +63,7 @@ func latest(t *testing.T, s *Store, issueID int64) (Changeset, Change) {
 }
 
 func sameFields(got map[string]FieldDiff, want map[string]FieldDiff) bool {
-	return fmt.Sprint(got) == fmt.Sprint(want)
+	return reflect.DeepEqual(got, want)
 }
 
 // dump renders every row of table in id order, for comparing before and after.
@@ -313,19 +314,23 @@ func TestIssueChanges(t *testing.T) {
 		patch   IssuePatch
 		wantErr error
 	}{
-		{"unchanged update", IssuePatch{Title: ptr("a")}, nil},
+		{"unchanged update", IssuePatch{Title: ptr("a"), Notes: ptr("n"), Priority: ptr(PriorityHigh), Status: ptr(StatusOpen)}, nil},
 		{"rejected update", IssuePatch{Status: ptr(Status("blocked"))}, errs.Invalid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s, _ := newTestStore(t)
-			is := mustAdd(t, s, NewIssue{Title: "a"})
+			s, clk := newTestStore(t)
+			is := mustAdd(t, s, NewIssue{Title: "a", Notes: "n", Priority: PriorityHigh})
 			before := changesetCount(t, s)
+			clk.advance(time.Hour)
 			if _, err := s.UpdateIssue(ctx, is.ID, tt.patch); !errors.Is(err, tt.wantErr) {
 				t.Fatalf("UpdateIssue() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if n := changesetCount(t, s); n != before {
 				t.Errorf("changesets = %d, want %d", n, before)
+			}
+			if got := mustGet(t, s, is.ID).UpdatedAt; !got.Equal(is.UpdatedAt) {
+				t.Errorf("updated_at moved from %v to %v", is.UpdatedAt, got)
 			}
 		})
 	}
@@ -391,9 +396,10 @@ func TestAttachmentChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, c := latest(t, s, is.ID)
-			if c.Kind != tt.want.Kind || c.IssueID != is.ID || c.CommentID != tt.want.CommentID || !sameFields(c.Fields, tt.want.Fields) {
-				t.Errorf("change = %s issue %d comment %d %v, want %s issue %d comment %d %v",
-					c.Kind, c.IssueID, c.CommentID, c.Fields, tt.want.Kind, is.ID, tt.want.CommentID, tt.want.Fields)
+			want := tt.want
+			want.ID, want.IssueID = c.ID, is.ID
+			if !reflect.DeepEqual(c, want) {
+				t.Errorf("change = %+v, want %+v", c, want)
 			}
 		})
 	}
@@ -446,10 +452,10 @@ func TestDeleteRestoreChanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.DeleteComment(ctx, cm.ID); err != nil {
+		if _, err := s.DeleteComment(ctx, cm.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.RestoreComment(ctx, cm.ID); err != nil {
+		if _, err := s.RestoreComment(ctx, cm.ID); err != nil {
 			t.Fatal(err)
 		}
 		got := flat(history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}}))
@@ -550,7 +556,7 @@ func TestPurgeErasesHistory(t *testing.T) {
 		is := mustAdd(t, s, NewIssue{Title: "a"})
 		gone, _ := s.AddComment(ctx, is.ID, "gone")
 		kept, _ := s.AddComment(ctx, is.ID, "kept")
-		if err := s.DeleteComment(ctx, gone.ID); err != nil {
+		if _, err := s.DeleteComment(ctx, gone.ID); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.PurgeComment(ctx, gone.ID); err != nil {
@@ -617,7 +623,7 @@ func TestIdsNeverReused(t *testing.T) {
 		{"comment", func(t *testing.T, s *Store) (int64, int64) {
 			is := mustAdd(t, s, NewIssue{Title: "a"})
 			cm, _ := s.AddComment(ctx, is.ID, "newest")
-			if err := s.DeleteComment(ctx, cm.ID); err != nil {
+			if _, err := s.DeleteComment(ctx, cm.ID); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.PurgeComment(ctx, cm.ID); err != nil {
@@ -804,9 +810,11 @@ func TestHistoryPaging(t *testing.T) {
 	})
 
 	t.Run("on a day", func(t *testing.T) {
-		page, err := s.History(ctx, query.View{Filters: []query.Filter{query.Where("at", query.OpOn, "2026-10-13")}})
-		if err != nil || page.Total != 0 {
-			t.Errorf("history the day before: total %d, err %v; want none", page.Total, err)
+		for day, want := range map[string]int{"2026-10-13": 0, "2026-10-14": 32} {
+			page, err := s.History(ctx, query.View{Filters: []query.Filter{query.Where("at", query.OpOn, day)}})
+			if err != nil || page.Total != want {
+				t.Errorf("history on %s: total %d, err %v; want %d", day, page.Total, err, want)
+			}
 		}
 	})
 

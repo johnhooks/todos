@@ -1,14 +1,15 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"time"
 
 	"todos/internal/errs"
@@ -75,7 +76,6 @@ func WithVia(ctx context.Context, via string) context.Context {
 	return context.WithValue(ctx, ctxVia{}, via)
 }
 
-// WithReason attaches a one-line reason to a write's changeset.
 // CheckReason applies the rule every write applies to its reason, for a
 // caller that takes one reason for several writes and wants to reject it once.
 func CheckReason(reason string) error {
@@ -83,8 +83,21 @@ func CheckReason(reason string) error {
 	return err
 }
 
+// WithReason attaches a one-line reason to a write's changeset.
 func WithReason(ctx context.Context, reason string) context.Context {
 	return context.WithValue(ctx, ctxReason{}, reason)
+}
+
+// ViaOf and ReasonOf return what WithVia and WithReason put on ctx, unchecked,
+// so a Service that sends its writes elsewhere can pass them on.
+func ViaOf(ctx context.Context) string {
+	via, _ := ctx.Value(ctxVia{}).(string)
+	return via
+}
+
+func ReasonOf(ctx context.Context) string {
+	reason, _ := ctx.Value(ctxReason{}).(string)
+	return reason
 }
 
 // provenance returns the validated entry point and reason carried by ctx.
@@ -128,7 +141,9 @@ func record(ctx context.Context, tx *sql.Tx, c changeRow) error {
 	if c.fields == nil {
 		c.fields = map[string][2]any{}
 	}
-	fields, err := json.Marshal(c.fields)
+	// Invalid UTF-8 is written as U+FFFD: an old value can hold it from before
+	// text was checked, and refusing it would block the edit that fixes it.
+	fields, err := jsonv2.Marshal(c.fields, jsonv2.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 	if err != nil {
 		return fmt.Errorf("could not encode fields, %w", err)
 	}
@@ -354,26 +369,33 @@ func (s *Store) changesBatch(ctx context.Context, q string, args []any, out []Ch
 // decodeFields keeps whole numbers as int64 so ids compare with the store's
 // own types instead of arriving as float64.
 func decodeFields(raw string) (map[string]FieldDiff, error) {
-	dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
-	dec.UseNumber()
-	var pairs map[string][2]any
-	if err := dec.Decode(&pairs); err != nil {
+	var pairs map[string][2]jsontext.Value
+	if err := jsonv2.Unmarshal([]byte(raw), &pairs); err != nil {
 		return nil, err
 	}
 	out := make(map[string]FieldDiff, len(pairs))
 	for k, p := range pairs {
-		out[k] = FieldDiff{Old: number(p[0]), New: number(p[1])}
+		old, err := fieldValue(p[0])
+		if err != nil {
+			return nil, err
+		}
+		next, err := fieldValue(p[1])
+		if err != nil {
+			return nil, err
+		}
+		out[k] = FieldDiff{Old: old, New: next}
 	}
 	return out, nil
 }
 
-func number(v any) any {
-	if n, ok := v.(json.Number); ok {
-		if i, err := n.Int64(); err == nil {
-			return i
+func fieldValue(raw jsontext.Value) (any, error) {
+	if raw.Kind() == '0' {
+		if i, err := strconv.ParseInt(string(raw), 10, 64); err == nil {
+			return i, nil
 		}
-		f, _ := n.Float64()
-		return f
+		return strconv.ParseFloat(string(raw), 64)
 	}
-	return v
+	var v any
+	err := jsonv2.Unmarshal(raw, &v)
+	return v, err
 }

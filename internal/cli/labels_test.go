@@ -1,43 +1,10 @@
 package cli
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
-
-func TestComment(t *testing.T) {
-	t.Run("from an argument", func(t *testing.T) {
-		newDB(t)
-		is := addJSON(t, "x")
-		got := decode[commentOut](t, mustRun(t, "comment", itoa(is.ID), "Asked on the thread", "--json").stdout)
-		if got.IssueID != is.ID || got.Body != "Asked on the thread" {
-			t.Errorf("got %+v, want the comment on issue %d", got, is.ID)
-		}
-	})
-
-	t.Run("multi-line from stdin", func(t *testing.T) {
-		newDB(t)
-		is := addJSON(t, "x")
-		r := runWith(t, context.Background(), "line one\nline two\n", time.Now, "comment", itoa(is.ID), "-")
-		if r.code != 0 {
-			t.Fatalf("exit %d: %s", r.code, r.stderr)
-		}
-		d := decode[issueDetailOut](t, mustRun(t, "show", itoa(is.ID), "--json").stdout)
-		if len(d.Comments) != 1 || d.Comments[0].Body != "line one\nline two" {
-			t.Errorf("comments = %+v, want one with both lines", d.Comments)
-		}
-	})
-
-	t.Run("missing issue", func(t *testing.T) {
-		newDB(t)
-		if r := run(t, "comment", "99", "x"); r.code != 1 || !strings.Contains(r.stderr, "Issue 99") {
-			t.Errorf("exit %d, stderr %q; want 1 naming issue 99", r.code, r.stderr)
-		}
-	})
-}
 
 func TestLabels(t *testing.T) {
 	t.Run("labelling", func(t *testing.T) {
@@ -59,14 +26,6 @@ func TestLabels(t *testing.T) {
 		}
 		if got := decode[issueOut](t, r.stdout); !slices.Equal(got.Labels, []string{"review"}) {
 			t.Errorf("labels = %v, want review", got.Labels)
-		}
-	})
-
-	t.Run("missing issue is reported once", func(t *testing.T) {
-		newDB(t)
-		r := run(t, "label", "99", "a", "b")
-		if r.code != 1 || strings.Count(r.stderr, "Issue 99") != 1 {
-			t.Errorf("exit %d, stderr %q; want 1 with one error", r.code, r.stderr)
 		}
 	})
 

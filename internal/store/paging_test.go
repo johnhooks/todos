@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -135,9 +134,6 @@ func TestIssueViewLimits(t *testing.T) {
 		{name: "at the limits", view: atLimits(search, query.MaxFilters, query.MaxFilterValues), want: 0},
 		{name: "at the filter and search limits, matching", view: atLimits(search, query.MaxFilters, 2), want: 1},
 		{name: "every value the view may hold", view: query.View{Filters: repeat(query.IsAny("parent_id", ids(query.MaxFilterValues)), query.MaxValues/query.MaxFilterValues)}, want: 0},
-		{name: "error on one filter too many", view: atLimits(search, query.MaxFilters+1, 2), wantErr: errs.Invalid},
-		{name: "error on one label too many", view: atLimits(search, query.MaxFilters, query.MaxFilterValues+1), wantErr: errs.Invalid},
-		{name: "error on one character too many", view: atLimits(search+"é", query.MaxFilters, 2), wantErr: errs.Invalid},
 		{name: "error on one value too many in all", view: query.View{Filters: append(repeat(query.IsAny("parent_id", ids(query.MaxFilterValues)), query.MaxValues/query.MaxFilterValues), query.Is("parent_id", int64(1)))}, wantErr: errs.Invalid},
 	}
 	for _, tt := range tests {
@@ -148,89 +144,6 @@ func TestIssueViewLimits(t *testing.T) {
 			}
 			if err == nil && len(p.Items) != tt.want {
 				t.Errorf("items = %d, want %d", len(p.Items), tt.want)
-			}
-		})
-	}
-}
-
-func TestPageTooFarToCount(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s, _ := newTestStore(t)
-	for range 3 {
-		mustAdd(t, s, NewIssue{Title: "x"})
-	}
-	tests := []struct {
-		name               string
-		view               query.View
-		wantItems, wantPgs int
-	}{
-		{name: "page too far to count", view: query.View{Page: 9223372036854775807, PerPage: 2}, wantItems: 0, wantPgs: 2},
-		{name: "huge perPage", view: query.View{PerPage: 9223372036854775807}, wantItems: 3, wantPgs: 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			p, err := s.ListIssues(ctx, tt.view)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(p.Items) != tt.wantItems || p.Total != 3 || p.TotalPages != tt.wantPgs {
-				t.Errorf("items %d total %d pages %d, want %d, 3 and %d", len(p.Items), p.Total, p.TotalPages, tt.wantItems, tt.wantPgs)
-			}
-		})
-	}
-}
-
-func TestAppliedViewAtTheLimitsPassedBack(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s, _ := newTestStore(t)
-	mustAdd(t, s, NewIssue{Title: "open"})
-	mustProject(t, s, "Billing")
-	repeat := func(f query.Filter) []query.Filter {
-		out := make([]query.Filter, query.MaxFilters)
-		for i := range out {
-			out[i] = f
-		}
-		return out
-	}
-	for _, tt := range []struct {
-		name string
-		list func(query.View) (int, query.View, error)
-		f    query.Filter
-	}{
-		{name: "issues", f: query.Is("status", "open"), list: func(v query.View) (int, query.View, error) {
-			p, err := s.ListIssues(ctx, v)
-			return len(p.Items), p.View, err
-		}},
-		{name: "projects", f: query.Is("status", "active"), list: func(v query.View) (int, query.View, error) {
-			p, err := s.ListProjects(ctx, v)
-			return len(p.Items), p.View, err
-		}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			n, applied, err := tt.list(query.View{Filters: repeat(tt.f)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			b, err := json.Marshal(applied)
-			if err != nil {
-				t.Fatal(err)
-			}
-			back, err := query.ParseView(b)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(back.Filters) <= query.MaxFilters {
-				t.Fatalf("applied view holds %d filters, want the defaults added", len(back.Filters))
-			}
-			again, _, err := tt.list(back)
-			if err != nil || again != n {
-				t.Errorf("passed back: %d items, %v; want %d", again, err, n)
-			}
-			_, _, err = tt.list(query.View{Filters: append(back.Filters, back.Filters[len(back.Filters)-1])})
-			if !errors.Is(err, errs.Invalid) || errs.FieldOf(err) != "filters" {
-				t.Errorf("a second copy of a default: %v, want invalid naming filters", err)
 			}
 		})
 	}

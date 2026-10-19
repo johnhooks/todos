@@ -63,7 +63,7 @@ func (a *app) relateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return a.changeRelation(cmd.Context(), id, other, func(s store.Service) error {
+				return a.changeRelation(cmd.Context(), id, other, func(s store.Relations) error {
 					return s.AddRelation(cmd.Context(), id, f.kind, other)
 				})
 			}
@@ -86,7 +86,7 @@ func (a *app) unrelateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.changeRelation(cmd.Context(), ids[0], ids[1], func(s store.Service) error {
+			return a.changeRelation(cmd.Context(), ids[0], ids[1], func(s store.Relations) error {
 				return s.RemoveRelation(cmd.Context(), ids[0], ids[1])
 			})
 		},
@@ -94,7 +94,7 @@ func (a *app) unrelateCmd() *cobra.Command {
 }
 
 // changeRelation runs change and prints both issues as they end up.
-func (a *app) changeRelation(ctx context.Context, id, other int64, change func(s store.Service) error) error {
+func (a *app) changeRelation(ctx context.Context, id, other int64, change func(s store.Relations) error) error {
 	s, err := a.open(ctx)
 	if err != nil {
 		return err

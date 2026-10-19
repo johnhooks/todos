@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"log/slog"
 	"math/big"
@@ -117,7 +119,7 @@ func limitSeeds() []string {
 		{Search: strings.Repeat("é", query.MaxSearch+1)},
 		{Search: "a\x00b"},
 	} {
-		b, err := json.Marshal(v)
+		b, err := jsonv2.Marshal(v, jsonv2.Deterministic(true))
 		if err != nil {
 			panic(err)
 		}
@@ -171,6 +173,76 @@ func wantPages(total, perPage int) int64 {
 	}
 	n := new(big.Int).Add(big.NewInt(int64(total)), big.NewInt(int64(perPage)-1))
 	return n.Div(n, big.NewInt(int64(perPage))).Int64()
+}
+
+// checkView runs v through every list and holds each page to the checks
+// both view fuzzers share; raw names the view in messages.
+func checkView(t *testing.T, ctx context.Context, all []lister, v query.View, raw string) {
+	t.Helper()
+	for _, l := range all {
+		got, page, err := l.list(ctx, v)
+		if err != nil {
+			if rejected(err, l.notFound) {
+				continue
+			}
+			t.Fatalf("%s %s: unexpected error %v (code %s)", l.name, raw, err, errs.CodeOf(err))
+		}
+		if len(got) > page.Total {
+			t.Fatalf("%s %s: %d items but total %d", l.name, raw, len(got), page.Total)
+		}
+		if page.PerPage > 0 && len(got) > page.PerPage {
+			t.Fatalf("%s %s: %d items but perPage %d", l.name, raw, len(got), page.PerPage)
+		}
+		if page.Page < 1 {
+			t.Fatalf("%s %s: page %d is below 1", l.name, raw, page.Page)
+		}
+		if want := wantPages(page.Total, page.PerPage); int64(page.TotalPages) != want {
+			t.Fatalf("%s %s: total pages %d, want %d for total %d and perPage %d", l.name, raw, page.TotalPages, want, page.Total, page.PerPage)
+		}
+		if int64(page.Page) > int64(page.TotalPages) && len(got) != 0 {
+			t.Fatalf("%s %s: page %d of %d holds %d items, want none past the end", l.name, raw, page.Page, page.TotalPages, len(got))
+		}
+
+		// Every match on one page must agree with the page's total.
+		whole := v
+		whole.Page, whole.PerPage = 0, 0
+		allIDs, allPage, err := l.list(ctx, whole)
+		if err != nil {
+			t.Fatalf("%s %s: the same view unpaged fails: %v", l.name, raw, err)
+		}
+		if allPage.Total != page.Total || len(allIDs) != allPage.Total {
+			t.Fatalf("%s %s: paged total %d, unpaged total %d with %d items", l.name, raw, page.Total, allPage.Total, len(allIDs))
+		}
+		if len(got) > 0 && page.PerPage > 0 {
+			start := (int64(page.Page) - 1) * int64(page.PerPage)
+			if start < int64(len(allIDs)) && !slices.Equal(got, allIDs[start:min(start+int64(page.PerPage), int64(len(allIDs)))]) {
+				t.Fatalf("%s %s: page %d is %v, but that slice of the unpaged list is %v", l.name, raw, page.Page, got, allIDs)
+			}
+		}
+
+		// The applied view is shown to users to pass back with --view, so
+		// it must read back as the same view and give the same page. Invalid
+		// UTF-8 is written as U+FFFD, as the command line writes it.
+		b, err := jsonv2.Marshal(page.View, jsonv2.Deterministic(true), jsontext.AllowInvalidUTF8(true))
+		if err != nil {
+			t.Fatalf("%s %s: applied view does not marshal: %v", l.name, raw, err)
+		}
+		back, ok := decodeView(string(b))
+		if !ok {
+			t.Fatalf("%s %s: applied view %s does not decode", l.name, raw, b)
+		}
+		again, againPage, err := l.list(ctx, back)
+		if err != nil {
+			t.Fatalf("%s %s: applied view %s fails: %v", l.name, raw, b, err)
+		}
+		if !slices.Equal(again, got) || againPage.Total != page.Total {
+			t.Fatalf("%s %s: applied view %s gives %v of %d, first read %v of %d", l.name, raw, b, again, againPage.Total, got, page.Total)
+		}
+		b2, _ := jsonv2.Marshal(againPage.View, jsonv2.Deterministic(true), jsontext.AllowInvalidUTF8(true))
+		if string(b2) != string(b) {
+			t.Fatalf("%s %s: applied view changes on a second pass: %s then %s", l.name, raw, b, b2)
+		}
+	}
 }
 
 // FuzzViews feeds arbitrary JSON views to every list. A view is user input
@@ -232,69 +304,7 @@ func FuzzViews(f *testing.F) {
 			}
 			return
 		}
-		for _, l := range all {
-			got, page, err := l.list(ctx, v)
-			if err != nil {
-				if rejected(err, l.notFound) {
-					continue
-				}
-				t.Fatalf("%s %s: unexpected error %v (code %s)", l.name, raw, err, errs.CodeOf(err))
-			}
-			if len(got) > page.Total {
-				t.Fatalf("%s %s: %d items but total %d", l.name, raw, len(got), page.Total)
-			}
-			if page.PerPage > 0 && len(got) > page.PerPage {
-				t.Fatalf("%s %s: %d items but perPage %d", l.name, raw, len(got), page.PerPage)
-			}
-			if page.Page < 1 {
-				t.Fatalf("%s %s: page %d is below 1", l.name, raw, page.Page)
-			}
-			if want := wantPages(page.Total, page.PerPage); int64(page.TotalPages) != want {
-				t.Fatalf("%s %s: total pages %d, want %d for total %d and perPage %d", l.name, raw, page.TotalPages, want, page.Total, page.PerPage)
-			}
-			if int64(page.Page) > int64(page.TotalPages) && len(got) != 0 {
-				t.Fatalf("%s %s: page %d of %d holds %d items, want none past the end", l.name, raw, page.Page, page.TotalPages, len(got))
-			}
-
-			// Every match on one page must agree with the page's total.
-			whole := v
-			whole.Page, whole.PerPage = 0, 0
-			allIDs, allPage, err := l.list(ctx, whole)
-			if err != nil {
-				t.Fatalf("%s %s: the same view unpaged fails: %v", l.name, raw, err)
-			}
-			if allPage.Total != page.Total || len(allIDs) != allPage.Total {
-				t.Fatalf("%s %s: paged total %d, unpaged total %d with %d items", l.name, raw, page.Total, allPage.Total, len(allIDs))
-			}
-			if len(got) > 0 && page.PerPage > 0 {
-				start := (int64(page.Page) - 1) * int64(page.PerPage)
-				if start < int64(len(allIDs)) && !slices.Equal(got, allIDs[start:min(start+int64(page.PerPage), int64(len(allIDs)))]) {
-					t.Fatalf("%s %s: page %d is %v, but that slice of the unpaged list is %v", l.name, raw, page.Page, got, allIDs)
-				}
-			}
-
-			// The applied view is shown to users to pass back with --view, so
-			// it must read back as the same view and give the same page.
-			b, err := json.Marshal(page.View)
-			if err != nil {
-				t.Fatalf("%s %s: applied view does not marshal: %v", l.name, raw, err)
-			}
-			back, ok := decodeView(string(b))
-			if !ok {
-				t.Fatalf("%s %s: applied view %s does not decode", l.name, raw, b)
-			}
-			again, againPage, err := l.list(ctx, back)
-			if err != nil {
-				t.Fatalf("%s %s: applied view %s fails: %v", l.name, raw, b, err)
-			}
-			if !slices.Equal(again, got) || againPage.Total != page.Total {
-				t.Fatalf("%s %s: applied view %s gives %v of %d, first read %v of %d", l.name, raw, b, again, againPage.Total, got, page.Total)
-			}
-			b2, _ := json.Marshal(againPage.View)
-			if string(b2) != string(b) {
-				t.Fatalf("%s %s: applied view changes on a second pass: %s then %s", l.name, raw, b, b2)
-			}
-		}
+		checkView(t, ctx, all, v, raw)
 	})
 }
 
@@ -311,14 +321,25 @@ var (
 // fuzzValue reads val as JSON when it is JSON, so the fuzzer reaches lists,
 // numbers, booleans and null as well as strings.
 func fuzzValue(val string) any {
-	dec := json.NewDecoder(strings.NewReader(val))
-	dec.UseNumber()
 	var v any
-	if err := dec.Decode(&v); err == nil && !dec.More() {
+	if err := jsonv2.Unmarshal([]byte(val), &v, jsonv2.WithUnmarshalers(numbersKept)); err == nil {
 		return v
 	}
 	return val
 }
+
+// numbersKept reads a number as json.Number, as a view's JSON is read.
+var numbersKept = jsonv2.UnmarshalFromFunc(func(dec *jsontext.Decoder, v *any) error {
+	if dec.PeekKind() != '0' {
+		return errors.ErrUnsupported
+	}
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	*v = json.Number(tok.String())
+	return nil
+})
 
 // FuzzViewParts builds views from real field, operator and sort names, which
 // raw JSON mutation rarely reaches, and holds them to FuzzViews' checks.
@@ -344,42 +365,11 @@ func FuzzViewParts(f *testing.F) {
 				v.Sort.Direction = query.Desc
 			}
 		}
-		raw, err := json.Marshal(v)
+		// Only for messages, so invalid UTF-8 in a value is written as U+FFFD.
+		raw, err := jsonv2.Marshal(v, jsonv2.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, l := range all {
-			got, page, err := l.list(ctx, v)
-			if err != nil {
-				if rejected(err, l.notFound) {
-					continue
-				}
-				t.Fatalf("%s %s: unexpected error %v (code %s)", l.name, raw, err, errs.CodeOf(err))
-			}
-			if len(got) > page.Total || (page.PerPage > 0 && len(got) > page.PerPage) {
-				t.Fatalf("%s %s: %d items for total %d and perPage %d", l.name, raw, len(got), page.Total, page.PerPage)
-			}
-			if want := wantPages(page.Total, page.PerPage); int64(page.TotalPages) != want {
-				t.Fatalf("%s %s: total pages %d, want %d", l.name, raw, page.TotalPages, want)
-			}
-			if page.Page > page.TotalPages && len(got) != 0 {
-				t.Fatalf("%s %s: page %d of %d holds %d items", l.name, raw, page.Page, page.TotalPages, len(got))
-			}
-			whole := v
-			whole.Page, whole.PerPage = 0, 0
-			allIDs, allPage, err := l.list(ctx, whole)
-			if err != nil || allPage.Total != page.Total || len(allIDs) != allPage.Total {
-				t.Fatalf("%s %s: unpaged gives %d items of %d, %v; paged total %d", l.name, raw, len(allIDs), allPage.Total, err, page.Total)
-			}
-			b, _ := json.Marshal(page.View)
-			back, ok := decodeView(string(b))
-			if !ok {
-				t.Fatalf("%s %s: applied view %s does not decode", l.name, raw, b)
-			}
-			again, againPage, err := l.list(ctx, back)
-			if err != nil || !slices.Equal(again, got) || againPage.Total != page.Total {
-				t.Fatalf("%s %s: applied view %s gives %v of %d, %v; first read %v of %d", l.name, raw, b, again, againPage.Total, err, got, page.Total)
-			}
-		}
+		checkView(t, ctx, all, v, string(raw))
 	})
 }

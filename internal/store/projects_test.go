@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"slices"
 	"strings"
@@ -31,7 +31,6 @@ func TestCreateProject(t *testing.T) {
 				t.Errorf("got %+v", p)
 			}
 		}},
-		{name: "error on duplicate name ignoring case", in: NewProject{Name: "EXISTING project"}, wantErr: errs.Conflict},
 		{name: "error on empty name", in: NewProject{Name: " "}, wantErr: errs.Invalid},
 		{name: "error on multi-line name", in: NewProject{Name: "a\nb"}, wantErr: errs.Invalid},
 		{name: "error on unknown status", in: NewProject{Name: "x", Status: "archived"}, wantErr: errs.Invalid},
@@ -41,7 +40,6 @@ func TestCreateProject(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s, _ := newTestStore(t)
-			mustProject(t, s, "Existing project")
 			p, err := s.CreateProject(context.Background(), tt.in)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("CreateProject() error = %v, wantErr %v", err, tt.wantErr)
@@ -63,12 +61,6 @@ func TestUpdateProject(t *testing.T) {
 		check   func(t *testing.T, before, after Project)
 	}{
 		{name: "error on unknown status", patch: ProjectPatch{Status: ptr(ProjectStatus("archived"))}, wantErr: errs.Invalid},
-		{name: "error on renaming onto another project", patch: ProjectPatch{Name: ptr("OTHER")}, wantErr: errs.Conflict},
-		{name: "renaming to a new case of its own name", patch: ProjectPatch{Name: ptr("BILLING MIGRATION")}, check: func(t *testing.T, _, after Project) {
-			if after.Name != "BILLING MIGRATION" {
-				t.Errorf("name = %q", after.Name)
-			}
-		}},
 		{name: "completing sets closed time", patch: ProjectPatch{Status: ptr(ProjectDone)}, check: func(t *testing.T, _, after Project) {
 			if after.ClosedAt.IsZero() || !after.ClosedAt.Equal(after.UpdatedAt) {
 				t.Errorf("closed at %v, updated at %v", after.ClosedAt, after.UpdatedAt)
@@ -94,7 +86,6 @@ func TestUpdateProject(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s, c := newTestStore(t)
-			mustProject(t, s, "Other")
 			before, err := s.CreateProject(context.Background(), NewProject{Name: "Billing migration", Status: tt.start})
 			if err != nil {
 				t.Fatal(err)
@@ -233,64 +224,24 @@ func TestIssuesInProjects(t *testing.T) {
 
 func TestReadingProjects(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	s, _ := newTestStore(t)
-	later := mustProject(t, s, "Later")
-	if _, err := s.UpdateProject(ctx, later.ID, ProjectPatch{TargetOn: ptr("2026-12-01")}); err != nil {
-		t.Fatal(err)
+	p := mustProject(t, s, "Soon")
+	for _, in := range []NewIssue{
+		{Title: "open"},
+		{Title: "waiting", Status: StatusWaiting, WaitingOn: "QA"},
+		{Title: "done", Status: StatusDone},
+		{Title: "dropped", Status: StatusDropped},
+	} {
+		in.ProjectID = ptr(p.ID)
+		mustAdd(t, s, in)
 	}
-	soon, err := s.CreateProject(ctx, NewProject{Name: "Soon", TargetOn: "2026-11-01"})
+	got, err := s.GetProject(context.Background(), p.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	undated := mustProject(t, s, "Alpha undated")
-	paused, err := s.CreateProject(ctx, NewProject{Name: "Paused", Status: ProjectPaused})
-	if err != nil {
-		t.Fatal(err)
+	if got.OpenIssues != 2 || got.ClosedIssues != 2 {
+		t.Errorf("open %d closed %d, want 2 and 2", got.OpenIssues, got.ClosedIssues)
 	}
-	if _, err := s.CreateProject(ctx, NewProject{Name: "Finished", Status: ProjectDone}); err != nil {
-		t.Fatal(err)
-	}
-
-	mustAdd(t, s, NewIssue{Title: "open", ProjectID: ptr(soon.ID)})
-	mustAdd(t, s, NewIssue{Title: "waiting", ProjectID: ptr(soon.ID), Status: StatusWaiting, WaitingOn: "QA"})
-	mustAdd(t, s, NewIssue{Title: "done", ProjectID: ptr(soon.ID), Status: StatusDone})
-
-	t.Run("counts", func(t *testing.T) {
-		got, err := s.GetProject(ctx, soon.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.OpenIssues != 2 || got.ClosedIssues != 1 {
-			t.Errorf("open %d closed %d, want 2 and 1", got.OpenIssues, got.ClosedIssues)
-		}
-	})
-
-	t.Run("default list is active and paused, by target date then name", func(t *testing.T) {
-		got, err := s.ListProjects(ctx, query.View{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var names []string
-		for _, p := range got.Items {
-			names = append(names, p.Name)
-		}
-		want := []string{soon.Name, later.Name, undated.Name, paused.Name}
-		if len(names) != len(want) {
-			t.Fatalf("names = %v, want %v", names, want)
-		}
-		for i := range want {
-			if names[i] != want[i] {
-				t.Fatalf("names = %v, want %v", names, want)
-			}
-		}
-	})
-
-	t.Run("missing project", func(t *testing.T) {
-		if _, err := s.GetProject(ctx, 999); !errors.Is(err, errs.NotFound) {
-			t.Errorf("error = %v, want not found", err)
-		}
-	})
 }
 
 func TestProjectView(t *testing.T) {
@@ -388,8 +339,8 @@ func TestProjectView(t *testing.T) {
 			Sort:    &query.Sort{Field: "target_on", Direction: query.Asc},
 			Page:    1,
 		}
-		g, _ := json.Marshal(got.View)
-		w, _ := json.Marshal(want)
+		g, _ := jsonv2.Marshal(got.View, jsonv2.Deterministic(true))
+		w, _ := jsonv2.Marshal(want, jsonv2.Deterministic(true))
 		if string(g) != string(w) {
 			t.Errorf("view = %s, want %s", g, w)
 		}

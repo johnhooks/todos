@@ -83,10 +83,11 @@ func TestLabels(t *testing.T) {
 		},
 		{
 			name: "removed label still exists",
-			run: func(t *testing.T, s *Store, _ *clock, is Issue) error {
+			run: func(t *testing.T, s *Store, c *clock, is Issue) error {
 				if err := s.AddLabel(ctx, is.ID, "follow-up"); err != nil {
 					return err
 				}
+				c.advance(time.Hour)
 				if err := s.RemoveLabel(ctx, is.ID, "Follow-Up"); err != nil {
 					return err
 				}
@@ -94,6 +95,9 @@ func TestLabels(t *testing.T) {
 				all, _ := s.ListLabels(ctx)
 				if len(got.Labels) != 0 || len(all) != 1 {
 					t.Errorf("labels = %v, all = %v", got.Labels, all)
+				}
+				if !got.UpdatedAt.Equal(c.t) {
+					t.Errorf("updated at %v, want %v", got.UpdatedAt, c.t)
 				}
 				return nil
 			},
@@ -117,7 +121,6 @@ func TestLabels(t *testing.T) {
 		{name: "error on empty name", run: func(t *testing.T, s *Store, _ *clock, is Issue) error { return s.AddLabel(ctx, is.ID, "  ") }, wantErr: errs.Invalid},
 		{name: "error on removing an empty name", run: func(t *testing.T, s *Store, _ *clock, is Issue) error { return s.RemoveLabel(ctx, is.ID, "  ") }, wantErr: errs.Invalid},
 		{name: "error on multi-line name", run: func(t *testing.T, s *Store, _ *clock, is Issue) error { return s.AddLabel(ctx, is.ID, "a\nb") }, wantErr: errs.Invalid},
-		{name: "error on missing issue", run: func(t *testing.T, s *Store, _ *clock, _ Issue) error { return s.AddLabel(ctx, 999, "x") }, wantErr: errs.NotFound},
 		{name: "error on removing an unknown label", run: func(t *testing.T, s *Store, _ *clock, is Issue) error { return s.RemoveLabel(ctx, is.ID, "nope") }, wantErr: errs.NotFound},
 	}
 

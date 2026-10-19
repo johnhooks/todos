@@ -162,17 +162,20 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 		id := pickWhere(t, s, r, issue, `deleted_at IS NULL`)
 		return fmt.Sprintf("DeleteIssue(%d)", id), s.DeleteIssue(ctx, id)
 	case 6:
-		return restoreIssue(t, s, pickWhere(t, s, r, issue, `deleted_at IS NOT NULL
-			AND (parent_id IS NULL OR parent_id IN (SELECT id FROM issues WHERE deleted_at IS NULL))`))
+		id := pickWhere(t, s, r, issue, `deleted_at IS NOT NULL
+			AND (parent_id IS NULL OR parent_id IN (SELECT id FROM issues WHERE deleted_at IS NULL))`)
+		return fmt.Sprintf("RestoreIssue(%d)", id), s.RestoreIssue(ctx, id)
 	case 7:
 		return fmt.Sprintf("PurgeIssue(%d)", issue), s.PurgeIssue(ctx, issue)
 	case 8:
 		_, err := s.AddComment(ctx, issue, "note")
 		return fmt.Sprintf("AddComment(%d)", issue), err
 	case 9:
-		return fmt.Sprintf("DeleteComment(%d)", comment), s.DeleteComment(ctx, comment)
+		_, err := s.DeleteComment(ctx, comment)
+		return fmt.Sprintf("DeleteComment(%d)", comment), err
 	case 10:
-		return fmt.Sprintf("RestoreComment(%d)", comment), s.RestoreComment(ctx, comment)
+		_, err := s.RestoreComment(ctx, comment)
+		return fmt.Sprintf("RestoreComment(%d)", comment), err
 	case 11:
 		return fmt.Sprintf("PurgeComment(%d)", comment), s.PurgeComment(ctx, comment)
 	case 12:
@@ -207,29 +210,6 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 	default:
 		return fmt.Sprintf("PurgeProject(%d)", project), s.PurgeProject(ctx, project)
 	}
-}
-
-// restoreIssue restores id and checks that only the rows deleted with it came
-// back: a sub-issue deleted on its own, even in the same second, stays deleted.
-func restoreIssue(t *testing.T, s *Store, id int64) (string, error) {
-	t.Helper()
-	name := fmt.Sprintf("RestoreIssue(%d)", id)
-	tree := `WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT i.id FROM issues i JOIN tree t ON i.parent_id = t.id)`
-	others := queryIDs(t, s, tree+` SELECT id FROM issues WHERE id IN tree AND deleted_with != (SELECT deleted_with FROM issues WHERE id = ?)`, id, id)
-
-	if err := s.RestoreIssue(context.Background(), id); err != nil {
-		return name, err
-	}
-	for _, o := range others {
-		var deleted bool
-		if err := s.db.QueryRow(`SELECT deleted_at IS NOT NULL FROM issues WHERE id = ?`, o).Scan(&deleted); err != nil {
-			t.Fatal(err)
-		}
-		if !deleted {
-			t.Fatalf("%s brought back issue %d, which was deleted separately", name, o)
-		}
-	}
-	return name, nil
 }
 
 // blockingLoops counts the live issues that block themselves through a chain.

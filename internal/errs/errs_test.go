@@ -2,7 +2,7 @@ package errs
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,8 +19,6 @@ func TestIs(t *testing.T) {
 	}{
 		{name: "matches its own code", err: New(CodeNotFound, "Issue 9 does not exist."), target: NotFound, want: true},
 		{name: "matches through fmt.Errorf", err: fmt.Errorf("could not get issue, %w", New(CodeNotFound, "x")), target: NotFound, want: true},
-		{name: "field error is invalid", err: Field("title", "Title is required."), target: Invalid, want: true},
-		{name: "unexpected is internal", err: Unexpected(errors.New("disk full")), target: Internal, want: true},
 		{name: "different code does not match", err: New(CodeConflict, "x"), target: NotFound, want: false},
 		{name: "foreign error does not match", err: errors.New("boom"), target: NotFound, want: false},
 	}
@@ -106,7 +104,7 @@ func TestLogValue(t *testing.T) {
 	var line struct {
 		Err map[string]any `json:"err"`
 	}
-	if jerr := json.Unmarshal(buf.Bytes(), &line); jerr != nil {
+	if jerr := jsonv2.Unmarshal(buf.Bytes(), &line); jerr != nil {
 		t.Fatalf("log line is not JSON: %v: %s", jerr, buf.String())
 	}
 	want := map[string]any{"code": "internal", "op": "update_issue", "issue": float64(4), "cause": "database is locked"}

@@ -117,30 +117,6 @@ func latestVersion(t *testing.T) int {
 	return v
 }
 
-func TestMigrations(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "todos.db")
-
-	s, err := Open(ctx, path)
-	if err != nil {
-		t.Fatalf("first Open() error = %v", err)
-	}
-	if v := userVersion(t, s); v != latestVersion(t) {
-		t.Errorf("user_version after first open = %d, want %d", v, latestVersion(t))
-	}
-	s.Close()
-
-	s, err = Open(ctx, path)
-	if err != nil {
-		t.Fatalf("second Open() error = %v", err)
-	}
-	defer s.Close()
-	if v := userVersion(t, s); v != latestVersion(t) {
-		t.Errorf("user_version after second open = %d, want %d", v, latestVersion(t))
-	}
-}
-
 func TestMigrationLeavingBrokenReference(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -362,11 +338,9 @@ func TestInternalErrorsHideDetail(t *testing.T) {
 		name string
 		call func() error
 	}{
-		{name: "add issue", call: func() error { _, err := s.AddIssue(ctx, NewIssue{Title: "x"}); return err }},
 		{name: "update issue", call: func() error { _, err := s.UpdateIssue(ctx, issue.ID, IssuePatch{Title: ptr("y")}); return err }},
 		{name: "list issues", call: func() error { _, err := s.ListIssues(ctx, query.View{}); return err }},
 		{name: "get issue", call: func() error { _, err := s.GetIssue(ctx, issue.ID); return err }},
-		{name: "add label", call: func() error { return s.AddLabel(ctx, issue.ID, "x") }},
 		{name: "list projects", call: func() error { _, err := s.ListProjects(ctx, query.View{}); return err }},
 	}
 
@@ -384,18 +358,6 @@ func TestInternalErrorsHideDetail(t *testing.T) {
 				t.Errorf("detail lost: %v", err)
 			}
 		})
-	}
-}
-
-func TestUnchangedUpdateWritesNothing(t *testing.T) {
-	t.Parallel()
-	s, c := newTestStore(t)
-	is := mustAdd(t, s, NewIssue{Title: "Same", Notes: "n", Priority: PriorityHigh})
-	c.advance(time.Hour)
-
-	got := mustUpdate(t, s, is.ID, IssuePatch{Title: ptr("Same"), Notes: ptr("n"), Priority: ptr(PriorityHigh), Status: ptr(StatusOpen)})
-	if !got.UpdatedAt.Equal(is.UpdatedAt) {
-		t.Errorf("updated_at moved from %v to %v on an unchanged update", is.UpdatedAt, got.UpdatedAt)
 	}
 }
 

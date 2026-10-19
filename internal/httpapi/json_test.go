@@ -1,0 +1,179 @@
+package httpapi
+
+import (
+	jsonv2 "encoding/json/v2"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"todos/internal/links"
+	"todos/internal/query"
+	"todos/internal/store"
+)
+
+var (
+	t0 = time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)
+	t1 = time.Date(2026, 10, 15, 17, 30, 5, 0, time.UTC)
+)
+
+func fullIssue(id int64) store.Issue {
+	return store.Issue{
+		ID: id, ParentID: 2, ProjectID: 3, ProjectName: "Billing migration", Title: "Review acme/repo#12",
+		Notes: "- [ ] read", Status: store.StatusDone, Priority: store.PriorityHigh, WaitingOn: "Sam",
+		OwedTo: "Ana", DueOn: "2026-10-20", SnoozedUntil: "2026-10-16", Source: "acme/repo#12",
+		CreatedAt: t0, UpdatedAt: t1, ClosedAt: t1, DeletedAt: t1, Labels: []string{"review", "q4"},
+		BlockedBy: []int64{7, 9}, SubIssueCount: 3, SubIssueClosedCount: 1,
+	}
+}
+
+func fullLink() store.Link {
+	return store.Link{
+		ID: 5, IssueID: 1, Kind: links.GitHubPR, Ref: "acme/repo#12", URL: "https://github.com/acme/repo/pull/12",
+		Title: "Fix the thing", State: "merged", Detail: `{"reviews":2}`, CheckedAt: t1, CreatedAt: t0,
+	}
+}
+
+// noZero fails when a field of v, or of a struct it embeds, is left at its
+// zero value, so a field added to a store type cannot be skipped here and in
+// the conversions without notice.
+func noZero(t *testing.T, name string, v any) {
+	t.Helper()
+	rv := reflect.ValueOf(v)
+	for i := range rv.NumField() {
+		f, field := rv.Field(i), rv.Type().Field(i)
+		if field.Anonymous && f.Kind() == reflect.Struct {
+			noZero(t, name+"."+field.Name, f.Interface())
+			continue
+		}
+		if f.IsZero() {
+			t.Errorf("%s.%s is not set; fill it so the round trip checks it", name, field.Name)
+		}
+	}
+}
+
+// roundTrip sends v through its JSON type and back.
+func roundTrip[T, J any](t *testing.T, v T, to func(T) J, from func(J) T) T {
+	t.Helper()
+	data, err := jsonv2.Marshal(to(v), jsonv2.Deterministic(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var j J
+	if err := jsonv2.Unmarshal(data, &j); err != nil {
+		t.Fatal(err)
+	}
+	return from(j)
+}
+
+func TestRecordsSurviveTheirJSON(t *testing.T) {
+	t.Parallel()
+	parent := fullIssue(2)
+	detail := store.IssueDetail{
+		Issue: fullIssue(1), Parent: &parent, SubIssues: []store.Issue{fullIssue(4)},
+		Links:     []store.Link{fullLink()},
+		Comments:  []store.Comment{{ID: 6, IssueID: 1, Body: "PM wants the existing flow", CreatedAt: t0}},
+		Relations: []store.Relation{{Kind: store.RelationBlockedBy, IssueID: 7, Title: "Deploy", Status: store.StatusWaiting}},
+	}
+	project := store.Project{
+		ID: 3, Name: "Billing migration", Description: "Move every invoice.", Status: store.ProjectDone,
+		TargetOn: "2026-12-01", CreatedAt: t0, UpdatedAt: t1, ClosedAt: t1, DeletedAt: t1, OpenIssues: 2, ClosedIssues: 1,
+	}
+	changeset := store.Changeset{
+		ID: 8, At: t1, Op: "update_issue", Via: "cli", Reason: "shipped",
+		Changes: []store.Change{{
+			ID: 9, Kind: store.IssueUpdated, IssueID: 1, ProjectID: 3, CommentID: 6, RelatedID: 7,
+			Fields: map[string]store.FieldDiff{
+				"status":    {Old: "open", New: "done"},
+				"parent_id": {Old: int64(2), New: nil},
+				"closed_at": {Old: nil, New: "2026-10-15T17:30:05Z"},
+			},
+		}},
+	}
+	label := store.LabelCount{Name: "review", Open: 2}
+	page := query.Page[store.Issue]{
+		Items: []store.Issue{fullIssue(1)}, Total: 3, Page: 2, PerPage: 1, TotalPages: 3,
+		View: query.View{Search: "plan", Filters: []query.Filter{query.Is("status", "done")},
+			Sort: &query.Sort{Field: "priority", Direction: query.Asc}, Page: 2, PerPage: 1},
+	}
+
+	for name, v := range map[string]any{
+		"Issue": detail.Issue, "IssueDetail": detail, "Link": detail.Links[0], "Comment": detail.Comments[0],
+		"Relation": detail.Relations[0], "Project": project, "LabelCount": label, "Changeset": changeset,
+		"Change": changeset.Changes[0], "Page": page,
+	} {
+		noZero(t, name, v)
+	}
+
+	check := func(name string, got, want any) {
+		t.Helper()
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s changed in its JSON:\n got %+v\nwant %+v", name, got, want)
+		}
+	}
+	check("IssueDetail", roundTrip(t, detail, toDetail, issueDetailJSON.store), detail)
+	check("Project", roundTrip(t, project, toProject, projectJSON.store), project)
+	check("LabelCount", roundTrip(t, label, toLabel, labelJSON.store), label)
+	check("Changeset", roundTrip(t, changeset, toChangeset, changesetJSON.store), changeset)
+	check("Page", roundTrip(t, page,
+		func(p query.Page[store.Issue]) pageJSON[issueJSON] { return toPage(p, toIssue) },
+		func(p pageJSON[issueJSON]) query.Page[store.Issue] { return fromPage(p, issueJSON.store) }), page)
+
+	// A client that does not share these types reads records by these keys,
+	// and the round trip survives a renamed one.
+	issueKeys := "id parent_id project_id project title notes status priority waiting_on owed_to due_on snoozed_until " +
+		"source labels blocked_by sub_issue_count sub_issue_closed_count created_at updated_at closed_at deleted_at"
+	for name, tt := range map[string]struct {
+		v    any
+		keys string
+	}{
+		"issue and its detail": {toDetail(detail), issueKeys + " parent sub_issues links comments relations"},
+		"project":              {toProject(project), "id name description status target_on open_issues closed_issues created_at updated_at closed_at deleted_at"},
+		"comment":              {toComment(detail.Comments[0]), "id issue_id body created_at"},
+		"link":                 {toLink(detail.Links[0]), "id issue_id kind ref url title state detail checked_at created_at"},
+		"relation":             {toRelation(detail.Relations[0]), "kind issue_id title status"},
+		"changeset":            {toChangeset(changeset), "id at op via reason changes"},
+		"change":               {toChange(changeset.Changes[0]), "id kind issue_id project_id comment_id related_id fields"},
+	} {
+		data, err := jsonv2.Marshal(tt.v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := jsonv2.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
+		got, want := slices.Sorted(maps.Keys(m)), strings.Fields(tt.keys)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s keys = %v\nwant %v", name, got, want)
+		}
+	}
+}
+
+func TestEmptyFieldsInJSON(t *testing.T) {
+	t.Parallel()
+	is := store.Issue{ID: 1, Title: "a", Status: store.StatusOpen, Priority: store.PriorityNone, CreatedAt: t0, UpdatedAt: t0}
+	data, err := jsonv2.Marshal(toIssue(is), jsonv2.Deterministic(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := jsonv2.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{
+		"parent_id": nil, "project_id": nil, "closed_at": nil, "deleted_at": nil,
+		"notes": "", "project": "", "priority": "none", "labels": []any{}, "blocked_by": []any{},
+		"created_at": "2026-10-14T09:00:00Z",
+	} {
+		if !reflect.DeepEqual(got[key], want) {
+			t.Errorf("%s = %#v, want %#v", key, got[key], want)
+		}
+	}
+	if back := roundTrip(t, is, toIssue, issueJSON.store); !reflect.DeepEqual(back, is) {
+		t.Errorf("empty issue changed in its JSON:\n got %+v\nwant %+v", back, is)
+	}
+}

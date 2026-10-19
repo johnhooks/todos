@@ -23,7 +23,7 @@ back to Go after a port to Cloudflare.
 
 - Go, one binary: `todos` is the command line, the HTTP server and the MCP server, over
   one SQLite file.
-- Built in layers: data, then one service interface over it, then the ways in (the
+- Built in layers: data, then the service's interfaces over it, then the ways in (the
   command line, the HTTP API, MCP), then web. Each layer uses only the ones below it.
 - A server holds the database, so every device and agent reaches the same list, and the
   command line works on a local file or against the server. Nothing but a health check
@@ -90,7 +90,7 @@ so each behaves the same and none reaches the database another way.
 | Change | Covers | Status |
 |---|---|---|
 | `add-service-interface` | The store's operations behind one Go interface; the command line calls it instead of the store | done |
-| `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the `worker` spec (error shape, input checks, path ids, views in `?view=`, health); an HTTP client, so the command line works against a server | next |
+| `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the `worker` spec (error shape, input checks, path ids, views in `?view=`, health); an HTTP client, so the command line works against a server | done |
 | `add-mcp-server` | MCP tools over the service with the Go MCP SDK, tried against Claude Code first: `list_todos` taking a view, `get_todo`; the global capture rule documented | planned |
 | `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link`; whether a write checks it changes the version the agent read | planned |
 | `add-auth` | Sign-in built in: `internal/auth` as an OAuth authorization server on `auth.johnhooks.dev` (GitHub login, client registration, PKCE, consent, signed tokens, refresh); the HTTP API and MCP accept only its tokens, for the one allowed user; the command line signs in | planned |

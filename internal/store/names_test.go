@@ -271,7 +271,8 @@ func TestFoldedSearchAndSorts(t *testing.T) {
 	} {
 		mustAdd(t, s, in)
 	}
-	for _, name := range []string{"Équipe Paris", "beta", "Alpha"} {
+	// Cased against the search and the sort order, so neither passes unfolded.
+	for _, name := range []string{"équipe Paris", "Beta", "alpha"} {
 		mustProject(t, s, name)
 	}
 	issues := func(v query.View) []string {
@@ -311,10 +312,10 @@ func TestFoldedSearchAndSorts(t *testing.T) {
 		{name: "title sort", got: func() []string {
 			return issues(query.View{Sort: &query.Sort{Field: "title", Direction: query.Asc}})
 		}, want: "[alpha Beta Café meeting éclair Éclair]"},
-		{name: "project search with accents", got: func() []string { return projects(query.View{Search: "ÉQUIPE"}) }, want: "[Équipe Paris]"},
+		{name: "project search with accents", got: func() []string { return projects(query.View{Search: "ÉQUIPE"}) }, want: "[équipe Paris]"},
 		{name: "project name sort", got: func() []string {
 			return projects(query.View{Sort: &query.Sort{Field: "name", Direction: query.Asc}})
-		}, want: "[Alpha beta Équipe Paris]"},
+		}, want: "[alpha Beta équipe Paris]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

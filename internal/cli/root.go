@@ -6,12 +6,14 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"todos/internal/httpapi"
 	"todos/internal/logging"
 	"todos/internal/store"
 )
@@ -28,7 +30,7 @@ type app struct {
 	reason string
 
 	dbPath string
-	// store and close are set together by open, on first use.
+	// store is set by open on first use; close too when it opened a file.
 	store    store.Service
 	close    func() error
 	failures []failure
@@ -212,27 +214,43 @@ func (a *app) newRoot(version string) *cobra.Command {
 		a.statusCmd("reopen", "Reopen issues", store.StatusOpen),
 		a.waitCmd(),
 		a.commentCmd(),
-		a.labelCmd("label", "Put labels on an issue", store.Service.AddLabel),
-		a.labelCmd("unlabel", "Take labels off an issue", store.Service.RemoveLabel),
+		a.labelCmd("label", "Put labels on an issue", store.Labels.AddLabel),
+		a.labelCmd("unlabel", "Take labels off an issue", store.Labels.RemoveLabel),
 		a.labelsCmd(),
 		a.relateCmd(),
 		a.unrelateCmd(),
-		a.linkCmd("link <id> <url>...", "Link an issue to URLs or paths", store.Service.AddLink),
-		a.linkCmd("unlink <id> <url-or-ref>...", "Remove links from an issue by URL, path or ref", store.Service.RemoveLink),
-		a.deleteCmd("rm", "Delete issues with their sub-issues", store.Service.DeleteIssue),
-		a.deleteCmd("restore", "Restore deleted issues", store.Service.RestoreIssue),
+		a.linkCmd("link <id> <url>...", "Link an issue to URLs or paths", store.Links.AddLink),
+		a.linkCmd("unlink <id> <url-or-ref>...", "Remove links from an issue by URL, path or ref", store.Links.RemoveLink),
+		a.deleteCmd("rm", "Delete issues with their sub-issues", store.Issues.DeleteIssue),
+		a.deleteCmd("restore", "Restore deleted issues", store.Issues.RestoreIssue),
 		a.purgeCmd(),
 		a.projectCmd(),
+		a.serveCmd(),
 	)
 	return root
 }
 
 // open returns the store, opening it on first use so help and --version never
-// create a database.
+// create a database or contact a server. With TODOS_SERVER set it is a client
+// of that server; building one sends nothing.
 func (a *app) open(ctx context.Context) (store.Service, error) {
 	if a.store != nil {
 		return a.store, nil
 	}
+	if addr := os.Getenv("TODOS_SERVER"); addr != "" {
+		c, err := httpapi.NewClient(addr)
+		if err != nil {
+			return nil, err
+		}
+		a.store = c
+		return c, nil
+	}
+	return a.openStore(ctx)
+}
+
+// openStore opens the local database, which serve uses whatever else the
+// command line is pointed at.
+func (a *app) openStore(ctx context.Context) (*store.Store, error) {
 	path, err := store.Path()
 	if err != nil {
 		return nil, err

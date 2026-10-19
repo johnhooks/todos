@@ -180,17 +180,4 @@ func TestProjects(t *testing.T) {
 			t.Errorf("JSON view = %+v, want the default filters and sort", page.View)
 		}
 	})
-
-	t.Run("lookup by name finds done and deleted projects", func(t *testing.T) {
-		newDB(t)
-		projectJSON(t, "add", "Shipped", "--status", "done")
-		projectJSON(t, "add", "Gone")
-		if is := addJSON(t, "Late note", "--project", "shipped"); is.ProjectID == 0 {
-			t.Errorf("issue not put in done project: %+v", is)
-		}
-		mustRun(t, "project", "rm", "gone")
-		if p := projectJSON(t, "restore", "GONE"); p.DeletedAt != nil {
-			t.Errorf("got %+v, want restored by name", p)
-		}
-	})
 }

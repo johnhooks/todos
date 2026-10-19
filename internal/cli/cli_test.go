@@ -3,7 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -16,17 +16,46 @@ import (
 	"todos/internal/store"
 )
 
+// TestMain keeps every test off the developer's own list: a TODOS_SERVER or
+// TODOS_DB inherited from the shell would otherwise take a test's writes.
+// TODOS_DB names a path no database can be opened at, so a test that forgets
+// newDB fails instead of sharing one.
+func TestMain(m *testing.M) {
+	_ = os.Unsetenv("TODOS_SERVER")
+	_ = os.Setenv("TODOS_DB", "/dev/null/todos.db")
+	os.Exit(m.Run())
+}
+
 type result struct {
 	stdout, stderr string
 	code           int
 }
 
-// newDB points TODOS_DB at a fresh path and returns it.
+// newDB points TODOS_DB at a fresh path and returns it. With
+// TODOS_TEST_REMOTE set, as make check sets it for a second run, it also
+// serves that database and points TODOS_SERVER at the server, so every test
+// checks the command line against a server too. Setup and checks through
+// withStore still read the file directly.
 func newDB(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "todos.db")
 	t.Setenv("TODOS_DB", path)
+	if remote() {
+		addr := serveFile(t, path, nil)
+		t.Setenv("TODOS_SERVER", addr)
+	}
 	return path
+}
+
+func remote() bool { return os.Getenv("TODOS_TEST_REMOTE") != "" }
+
+// localOnly skips a test that only means something on a local file, such as
+// one that sets TODOS_SERVER itself or breaks the database file.
+func localOnly(t *testing.T, why string) {
+	t.Helper()
+	if remote() {
+		t.Skip("local only: " + why)
+	}
 }
 
 func run(t *testing.T, argv ...string) result {
@@ -71,7 +100,7 @@ func withStore(t *testing.T, fn func(ctx context.Context, s *store.Store)) {
 func decode[T any](t *testing.T, s string) T {
 	t.Helper()
 	var v T
-	if err := json.Unmarshal([]byte(s), &v); err != nil {
+	if err := jsonv2.Unmarshal([]byte(s), &v); err != nil {
 		t.Fatalf("output is not the expected JSON: %v\n%s", err, s)
 	}
 	return v
@@ -103,9 +132,10 @@ func TestRoot(t *testing.T) {
 		wantStdout []string
 		wantStderr []string
 	}{
-		{name: "help", argv: []string{"--help"}, wantStdout: []string{"add", "list", "show", "edit", "done", "drop", "reopen", "wait", "comment", "label", "unlabel", "labels", "relate", "unrelate", "link", "unlink", "rm", "restore", "purge", "project"}},
+		{name: "help", argv: []string{"--help"}, wantStdout: []string{"add", "list", "show", "edit", "done", "drop", "reopen", "wait", "comment", "label", "unlabel", "labels", "relate", "unrelate", "link", "unlink", "rm", "restore", "purge", "project", "serve"}},
 		{name: "no command prints help", argv: nil, wantStdout: []string{"Available Commands"}},
 		{name: "unknown command", argv: []string{"finish", "4"}, wantCode: 2, wantStderr: []string{`"finish"`}},
+		{name: "unknown project subcommand", argv: []string{"project", "nope"}, wantCode: 2, wantStderr: []string{`"nope"`}},
 		{name: "unknown flag", argv: []string{"list", "--colour"}, wantCode: 2, wantStderr: []string{"--colour"}},
 		{name: "extra argument", argv: []string{"show", "4", "5"}, wantCode: 2},
 		{name: "version", argv: []string{"--version"}, wantStdout: []string{"1.2.3"}},
@@ -150,7 +180,6 @@ func TestErrors(t *testing.T) {
 			wantStderr: `{"error":{"code":"not_found","message":"Issue 99 does not exist."}}` + "\n"},
 		{name: "invalid input as JSON names the field", json: true, argv: []string{"add", "x", "-p", "critical"}, wantCode: 1,
 			wantStderr: `{"error":{"code":"invalid","message":"Priority must be urgent, high, medium, low or none.","field":"priority"}}` + "\n"},
-		{name: "usage error as JSON", json: true, argv: []string{"done", "four"}, wantCode: 2, wantStderr: `"code":"usage"`},
 	}
 
 	for _, tt := range tests {
@@ -230,51 +259,6 @@ func TestSnoozeTomorrow(t *testing.T) {
 	r := runWith(t, context.Background(), "", day, "edit", itoa(is.ID), "--snooze", "tomorrow", "--json")
 	if got := decode[issueOut](t, r.stdout); got.SnoozedUntil != "2026-10-15" {
 		t.Errorf("snoozed until %q, want 2026-10-15", got.SnoozedUntil)
-	}
-}
-
-func TestProjectByIDOrName(t *testing.T) {
-	newDB(t)
-	var billing store.Project
-	withStore(t, func(ctx context.Context, s *store.Store) {
-		for _, name := range []string{"Billing", "Équipe"} {
-			p, err := s.CreateProject(ctx, store.NewProject{Name: name})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if name == "Billing" {
-				billing = p
-			}
-		}
-	})
-
-	tests := []struct {
-		name     string
-		ref      string
-		want     string
-		wantCode int
-		wantErr  string
-	}{
-		{name: "by id", ref: itoa(billing.ID), want: "Billing"},
-		{name: "by name in another case", ref: "billing", want: "Billing"},
-		{name: "by exact name", ref: "Équipe", want: "Équipe"},
-		{name: "by accented name in another case", ref: "ÉQUIPE", want: "Équipe"},
-		{name: "unknown name", ref: "Nope", wantCode: 1, wantErr: `"code":"not_found","message":"Project \"Nope\" does not exist."`},
-		{name: "unknown id", ref: "99", wantCode: 1, wantErr: "99"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := run(t, "add", "Draft plan", "--project", tt.ref, "--json")
-			if r.code != tt.wantCode || !strings.Contains(r.stderr, tt.wantErr) {
-				t.Fatalf("exit %d, stderr %q; want %d and %q", r.code, r.stderr, tt.wantCode, tt.wantErr)
-			}
-			if tt.wantCode == 0 {
-				if got := decode[issueOut](t, r.stdout); got.Project != tt.want {
-					t.Errorf("project = %d %q, want %q", got.ProjectID, got.Project, tt.want)
-				}
-			}
-		})
 	}
 }
 

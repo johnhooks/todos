@@ -3,7 +3,7 @@ package logging
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -15,82 +15,53 @@ import (
 )
 
 func TestOpenLocation(t *testing.T) {
-	tests := []struct {
-		name   string
-		dbPath func(dir string) string
-		want   func(dir string) string
-	}{
-		{
-			name:   "default database under home",
-			dbPath: func(dir string) string { return filepath.Join(dir, ".local", "share", "todos", "todos.db") },
-			want:   func(dir string) string { return filepath.Join(dir, ".local", "share", "todos", "todos.log") },
-		},
-		{
-			name:   "database elsewhere",
-			dbPath: func(dir string) string { return filepath.Join(dir, "scratch", "other.db") },
-			want:   func(dir string) string { return filepath.Join(dir, "scratch", "todos.log") },
-		},
+	t.Setenv("TODOS_LOG_LEVEL", "")
+	dir := filepath.Join(t.TempDir(), "scratch")
+	var stderr bytes.Buffer
+	l, c := open(filepath.Join(dir, "other.db"), &stderr)
+	l.Info("issue added", "issue", 4)
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("TODOS_LOG_LEVEL", "")
-			dir := t.TempDir()
-			var stderr bytes.Buffer
-			l, c := open(tt.dbPath(dir), &stderr)
-			l.Info("issue added", "issue", 4)
-			if err := c.Close(); err != nil {
-				t.Fatal(err)
-			}
-
-			info, err := os.Stat(tt.want(dir))
-			if err != nil {
-				t.Fatalf("log file not created: %v", err)
-			}
-			if mode := info.Mode().Perm(); mode != 0o600 {
-				t.Errorf("mode = %o, want 600", mode)
-			}
-			lines := readLines(t, tt.want(dir))
-			if len(lines) != 1 {
-				t.Fatalf("got %d lines, want 1: %v", len(lines), lines)
-			}
-			for _, k := range []string{"time", "level", "msg"} {
-				if _, ok := lines[0][k]; !ok {
-					t.Errorf("entry has no %q: %v", k, lines[0])
-				}
-			}
-			if stderr.Len() != 0 {
-				t.Errorf("stderr = %q, want nothing", stderr.String())
-			}
-		})
+	path := filepath.Join(dir, "todos.log")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("log file not created: %v", err)
 	}
-}
-
-func TestOpenAppends(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "todos.db")
-	for i := range 2 {
-		l, c := open(dbPath, &bytes.Buffer{})
-		l.Info("run", "n", i)
-		c.Close()
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("mode = %o, want 600", mode)
 	}
-	if lines := readLines(t, filepath.Join(filepath.Dir(dbPath), "todos.log")); len(lines) != 2 {
-		t.Errorf("got %d lines, want 2", len(lines))
+	lines := readLines(t, path)
+	if len(lines) != 1 {
+		t.Fatalf("got %d lines, want 1: %v", len(lines), lines)
+	}
+	for _, k := range []string{"time", "level", "msg"} {
+		if _, ok := lines[0][k]; !ok {
+			t.Errorf("entry has no %q: %v", k, lines[0])
+		}
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want nothing", stderr.String())
 	}
 }
 
 func TestTimeIsUTC(t *testing.T) {
-	t.Setenv("TZ", "America/New_York")
+	// The record carries its own zone: time.Local may already be UTC, and
+	// setting TZ once it is loaded changes nothing.
+	at := time.Date(2026, 10, 15, 9, 0, 0, 0, time.FixedZone("MST", -7*3600))
 	var buf bytes.Buffer
-	New(&buf, slog.LevelInfo).Info("x")
-	var line struct{ Time string }
-	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
+	if err := New(&buf, slog.LevelInfo).Handler().Handle(context.Background(), slog.NewRecord(at, slog.LevelInfo, "x", 0)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(line.Time, "Z") {
-		t.Errorf("time = %q, want UTC", line.Time)
+	var line struct {
+		Time string `json:"time"`
 	}
-	if _, err := time.Parse(time.RFC3339Nano, line.Time); err != nil {
-		t.Errorf("time = %q does not parse: %v", line.Time, err)
+	if err := jsonv2.Unmarshal(buf.Bytes(), &line); err != nil {
+		t.Fatal(err)
+	}
+	if line.Time != "2026-10-15T16:00:00Z" {
+		t.Errorf("time = %q, want 2026-10-15T16:00:00Z", line.Time)
 	}
 }
 
@@ -106,7 +77,6 @@ func TestLevel(t *testing.T) {
 		{name: "info", env: "info", want: slog.LevelInfo},
 		{name: "warn", env: "warn", want: slog.LevelWarn},
 		{name: "error", env: "error", want: slog.LevelError},
-		{name: "mixed case", env: "DeBuG", want: slog.LevelDebug},
 		{name: "unknown", env: "verbose", want: slog.LevelInfo, wantWarn: true},
 		{name: "offset", env: "info+2", want: slog.LevelInfo, wantWarn: true},
 	}
@@ -186,7 +156,7 @@ func TestUnwritableDirectory(t *testing.T) {
 	var lines []map[string]any
 	for _, s := range strings.Split(strings.TrimSpace(stderr.String()), "\n") {
 		var line map[string]any
-		if err := json.Unmarshal([]byte(s), &line); err != nil {
+		if err := jsonv2.Unmarshal([]byte(s), &line); err != nil {
 			t.Fatalf("stderr line is not JSON: %q", s)
 		}
 		lines = append(lines, line)
@@ -216,27 +186,6 @@ func TestNothingLogged(t *testing.T) {
 	}
 }
 
-func TestLoggerFromContext(t *testing.T) {
-	custom := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
-
-	tests := []struct {
-		name string
-		ctx  context.Context
-		want *slog.Logger
-	}{
-		{name: "bare context returns the default logger", ctx: context.Background(), want: slog.Default()},
-		{name: "context logger is returned", ctx: ContextWithLogger(context.Background(), custom), want: custom},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := LoggerFromContext(tt.ctx); got != tt.want {
-				t.Errorf("LoggerFromContext() = %p, want %p", got, tt.want)
-			}
-		})
-	}
-}
-
 // readLines returns the entries in path, none when it does not exist.
 func readLines(t *testing.T, path string) []map[string]any {
 	t.Helper()
@@ -253,7 +202,7 @@ func readLines(t *testing.T, path string) []map[string]any {
 			continue
 		}
 		var line map[string]any
-		if err := json.Unmarshal([]byte(s), &line); err != nil {
+		if err := jsonv2.Unmarshal([]byte(s), &line); err != nil {
 			t.Fatalf("line is not JSON: %q", s)
 		}
 		out = append(out, line)

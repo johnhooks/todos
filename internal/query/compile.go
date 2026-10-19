@@ -1,7 +1,8 @@
 package query
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math"
 	"slices"
@@ -205,8 +206,8 @@ func sameFilter(a, b Filter) bool {
 	if a.Field != b.Field || a.Operator != b.Operator {
 		return false
 	}
-	av, aerr := json.Marshal(a.Value)
-	bv, berr := json.Marshal(b.Value)
+	av, aerr := jsonv2.Marshal(a.Value, jsonv2.Deterministic(true), jsontext.AllowInvalidUTF8(true))
+	bv, berr := jsonv2.Marshal(b.Value, jsonv2.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 	return aerr == nil && berr == nil && string(av) == string(bv)
 }
 

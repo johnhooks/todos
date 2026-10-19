@@ -1,0 +1,318 @@
+package httpapi
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"reflect"
+	"strconv"
+	"strings"
+
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+
+	"todos/internal/errs"
+	"todos/internal/store"
+)
+
+// maxBody bounds a request body; nothing the API takes comes near it.
+const maxBody = 1 << 20
+
+// errTooLarge marks a body over maxBody, which answers 413 rather than 400.
+var errTooLarge = errors.New("body too large")
+
+// decodeBody reads r's body into v. Unknown keys, a key given twice and a
+// value of the wrong type are refused, naming the key, as views are, so a
+// typo or a second value never slips through as a smaller change. An absent
+// body is an empty object when optional. ServeHTTP limits the body to
+// maxBody.
+func decodeBody(r *http.Request, v any, optional bool) error {
+	data, err := io.ReadAll(r.Body)
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return errs.Wrap(errTooLarge, errs.CodeInvalid, fmt.Sprintf("The body is larger than %d bytes.", maxBody))
+	}
+	if err != nil {
+		return errs.Unexpected(fmt.Errorf("could not read the body, %w", err))
+	}
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" && optional {
+		return nil
+	}
+	// Unmarshal reads null as nothing to change, so it is refused here.
+	if trimmed == "" || trimmed == "null" {
+		return errs.Field("body", "The body must be a JSON object.")
+	}
+	return bodyError(jsonv2.Unmarshal(data, v, jsonv2.RejectUnknownMembers(true)))
+}
+
+func bodyError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var sem *jsonv2.SemanticError
+	var syn *jsontext.SyntacticError
+	switch {
+	case errors.As(err, &syn) && errors.Is(err, jsontext.ErrDuplicateName):
+		key, path := keyOf(syn.JSONPointer)
+		return errs.Field(key, fmt.Sprintf("The body gives %q more than once.", path))
+	case errors.As(err, &syn):
+		return errs.Field("body", fmt.Sprintf("The body is not valid JSON at byte %d.", syn.ByteOffset+1))
+	case errors.As(err, &sem) && errors.Is(err, jsonv2.ErrUnknownName):
+		key, _ := keyOf(sem.JSONPointer)
+		return errs.Field(key, fmt.Sprintf("%s is not a field this route takes.", key))
+	case errors.As(err, &sem):
+		key, path := keyOf(sem.JSONPointer)
+		if key == "" {
+			return errs.Field("body", "The body must be a JSON object.")
+		}
+		return errs.Field(key, fmt.Sprintf("%s must be %s.", path, kindName(sem.GoType)))
+	}
+	return errs.Field("body", "The body is not valid JSON.")
+}
+
+// keyOf returns the body key a JSON pointer starts at, and the pointer
+// written as a path, such as links[1].
+func keyOf(p jsontext.Pointer) (key, path string) {
+	var b strings.Builder
+	for tok := range p.Tokens() {
+		if key == "" {
+			key = tok
+			b.WriteString(tok)
+			continue
+		}
+		if _, err := strconv.Atoi(tok); err == nil {
+			b.WriteString("[" + tok + "]")
+			continue
+		}
+		b.WriteString("." + tok)
+	}
+	return key, b.String()
+}
+
+func kindName(t reflect.Type) string {
+	if t == nil {
+		return "another type"
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return "a string"
+	case reflect.Int, reflect.Int64:
+		return "a whole number"
+	case reflect.Slice:
+		return "a list"
+	case reflect.Struct, reflect.Pointer:
+		return "an object"
+	}
+	return "another type"
+}
+
+// optional is a body field that can be absent, null or a value. Patches need
+// all three: absent leaves a field alone and null clears it.
+type optional[T any] struct {
+	Set   bool
+	Null  bool
+	Value T
+}
+
+// MarshalJSONTo writes null for a cleared field. An absent one is left out by
+// the omitzero option every optional field carries.
+func (o optional[T]) MarshalJSONTo(enc *jsontext.Encoder) error {
+	if o.Null || !o.Set {
+		return enc.WriteToken(jsontext.Null)
+	}
+	return jsonv2.MarshalEncode(enc, o.Value)
+}
+
+func (o *optional[T]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	o.Set = true
+	if dec.PeekKind() == 'n' {
+		_, err := dec.ReadToken()
+		o.Null = true
+		return err
+	}
+	return jsonv2.UnmarshalDecode(dec, &o.Value)
+}
+
+// orClear returns a patch field: nil when absent, clear when null, and the
+// value otherwise.
+func (o optional[T]) orClear(clear T) *T {
+	switch {
+	case !o.Set:
+		return nil
+	case o.Null:
+		return &clear
+	}
+	return &o.Value
+}
+
+// some is a field set to v, for a client building a body.
+func some[T any](v T) optional[T] { return optional[T]{Set: true, Value: v} }
+
+// given is a patch field from a store patch: absent when nil.
+func given[T any](p *T) optional[T] {
+	if p == nil {
+		return optional[T]{}
+	}
+	return some(*p)
+}
+
+// required refuses null for a field that cannot be cleared, and returns the
+// field for a patch: nil when absent.
+func required[T any](o optional[T], key string) (*T, error) {
+	if o.Null {
+		return nil, errs.Field(key, fmt.Sprintf("%s cannot be null; it cannot be cleared.", key))
+	}
+	if !o.Set {
+		return nil, nil
+	}
+	return &o.Value, nil
+}
+
+// present returns a field a route needs, refusing it absent or null.
+func present[T any](o optional[T], key string) (T, error) {
+	if !o.Set || o.Null {
+		var zero T
+		return zero, errs.Field(key, fmt.Sprintf("%s is required.", key))
+	}
+	return o.Value, nil
+}
+
+// meta is where a write came from and why, which every write takes.
+type meta struct {
+	Via    optional[string] `json:"via,omitzero"`
+	Reason optional[string] `json:"reason,omitzero"`
+}
+
+type newIssueBody struct {
+	meta         `json:",inline"`
+	Title        string          `json:"title"`
+	Notes        string          `json:"notes,omitzero"`
+	Status       string          `json:"status,omitzero"`
+	Priority     string          `json:"priority,omitzero"`
+	WaitingOn    string          `json:"waiting_on,omitzero"`
+	OwedTo       string          `json:"owed_to,omitzero"`
+	DueOn        string          `json:"due_on,omitzero"`
+	SnoozedUntil string          `json:"snoozed_until,omitzero"`
+	Source       string          `json:"source,omitzero"`
+	ParentID     int64           `json:"parent_id,omitzero"`
+	ProjectID    optional[int64] `json:"project_id,omitzero"`
+	Links        []string        `json:"links,omitzero"`
+}
+
+// issue reads a new issue. Without project_id a sub-issue takes its
+// parent's project; null names none.
+func (b newIssueBody) issue() store.NewIssue {
+	in := store.NewIssue{
+		Title: b.Title, Notes: b.Notes, Status: store.Status(b.Status), Priority: store.Priority(b.Priority),
+		WaitingOn: b.WaitingOn, OwedTo: b.OwedTo, DueOn: b.DueOn, SnoozedUntil: b.SnoozedUntil,
+		Source: b.Source, ParentID: b.ParentID, Links: b.Links,
+	}
+	in.ProjectID = b.ProjectID.orClear(0)
+	return in
+}
+
+type issuePatchBody struct {
+	meta         `json:",inline"`
+	Title        optional[string] `json:"title,omitzero"`
+	Notes        optional[string] `json:"notes,omitzero"`
+	Status       optional[string] `json:"status,omitzero"`
+	Priority     optional[string] `json:"priority,omitzero"`
+	WaitingOn    optional[string] `json:"waiting_on,omitzero"`
+	OwedTo       optional[string] `json:"owed_to,omitzero"`
+	DueOn        optional[string] `json:"due_on,omitzero"`
+	SnoozedUntil optional[string] `json:"snoozed_until,omitzero"`
+	ParentID     optional[int64]  `json:"parent_id,omitzero"`
+	ProjectID    optional[int64]  `json:"project_id,omitzero"`
+}
+
+func (b issuePatchBody) patch() (store.IssuePatch, error) {
+	title, err := required(b.Title, "title")
+	if err != nil {
+		return store.IssuePatch{}, err
+	}
+	status, err := required(b.Status, "status")
+	if err != nil {
+		return store.IssuePatch{}, err
+	}
+	p := store.IssuePatch{
+		Title: title, Notes: b.Notes.orClear(""),
+		WaitingOn: b.WaitingOn.orClear(""), OwedTo: b.OwedTo.orClear(""),
+		DueOn: b.DueOn.orClear(""), SnoozedUntil: b.SnoozedUntil.orClear(""),
+		ParentID: b.ParentID.orClear(0), ProjectID: b.ProjectID.orClear(0),
+	}
+	if status != nil {
+		s := store.Status(*status)
+		p.Status = &s
+	}
+	if pri := b.Priority.orClear(string(store.PriorityNone)); pri != nil {
+		v := store.Priority(*pri)
+		p.Priority = &v
+	}
+	return p, nil
+}
+
+type newProjectBody struct {
+	meta        `json:",inline"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitzero"`
+	Status      string `json:"status,omitzero"`
+	TargetOn    string `json:"target_on,omitzero"`
+}
+
+func (b newProjectBody) project() store.NewProject {
+	return store.NewProject{Name: b.Name, Description: b.Description, Status: store.ProjectStatus(b.Status), TargetOn: b.TargetOn}
+}
+
+type projectPatchBody struct {
+	meta        `json:",inline"`
+	Name        optional[string] `json:"name,omitzero"`
+	Description optional[string] `json:"description,omitzero"`
+	Status      optional[string] `json:"status,omitzero"`
+	TargetOn    optional[string] `json:"target_on,omitzero"`
+}
+
+func (b projectPatchBody) patch() (store.ProjectPatch, error) {
+	name, err := required(b.Name, "name")
+	if err != nil {
+		return store.ProjectPatch{}, err
+	}
+	status, err := required(b.Status, "status")
+	if err != nil {
+		return store.ProjectPatch{}, err
+	}
+	p := store.ProjectPatch{Name: name, Description: b.Description.orClear(""), TargetOn: b.TargetOn.orClear("")}
+	if status != nil {
+		s := store.ProjectStatus(*status)
+		p.Status = &s
+	}
+	return p, nil
+}
+
+type commentBody struct {
+	meta `json:",inline"`
+	Body optional[string] `json:"body,omitzero"`
+}
+
+type addLinkBody struct {
+	meta `json:",inline"`
+	URL  optional[string] `json:"url,omitzero"`
+}
+
+type removeLinkBody struct {
+	meta `json:",inline"`
+	Link optional[string] `json:"link,omitzero"`
+}
+
+type relationBody struct {
+	meta    `json:",inline"`
+	Kind    optional[string] `json:"kind,omitzero"`
+	IssueID optional[int64]  `json:"issue_id,omitzero"`
+}
+
+// metaBody is the body of a write that takes nothing but where it came from
+// and why.
+type metaBody struct {
+	meta `json:",inline"`
+}

@@ -49,10 +49,12 @@ The port reached parity with the Go store (`worker/`, and the `worker` spec).
 
 - **Go, one binary: `todos`.** It is the command line, the HTTP server and the MCP
   server, over one SQLite file.
-- **One service, three ways in.** The store's operations sit behind one Go interface.
-  The command line, the HTTP API and MCP each call it; none reaches the database
-  another way. An HTTP client implements the same interface, so the command line
-  works on a local file or against the server, by configuration.
+- **One service, three ways in.** The store's operations sit behind Go interfaces, one
+  per kind of record (issues, comments, labels, links, relations, projects, history),
+  which `store.Service` brings together. The command line, the HTTP API and MCP each
+  call them; none reaches the database another way. An HTTP client implements them
+  all, so the command line works on a local file or against the server, by
+  configuration.
 - **The HTTP API is the full surface; MCP is a chosen subset.** Both run the same
   operations, so they behave the same. MCP tools are named and described for agents,
   and leave out what only a person should do, such as purging.

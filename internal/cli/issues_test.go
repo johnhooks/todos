@@ -2,7 +2,7 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"reflect"
 	"regexp"
 	"slices"
@@ -16,7 +16,7 @@ import (
 
 func TestJSONFields(t *testing.T) {
 	snake := regexp.MustCompile(`^[a-z][a-z_]*$`)
-	for _, v := range []any{issueOut{}, issueDetailOut{}, linkOut{}, commentOut{}} {
+	for _, v := range []any{issueOut{}, issueDetailOut{}, relationOut{}, linkOut{}, commentOut{}, projectOut{}, projectDetailOut{}, labelOut{}} {
 		typ := reflect.TypeOf(v)
 		for i := range typ.NumField() {
 			f := typ.Field(i)
@@ -30,7 +30,10 @@ func TestJSONFields(t *testing.T) {
 		}
 	}
 
-	b, err := json.Marshal(toIssue(store.Issue{ID: 1, Title: "x", Status: store.StatusOpen, Priority: store.PriorityNone}))
+	// A fixed zone, since the machine's own may be UTC and hide a missing conversion.
+	at := time.Date(2026, 10, 14, 9, 0, 0, 0, time.FixedZone("", -7*60*60))
+	is := store.Issue{ID: 1, Title: "x", Status: store.StatusOpen, Priority: store.PriorityNone, CreatedAt: at, UpdatedAt: at, ClosedAt: at}
+	b, err := jsonv2.Marshal(toIssue(is), jsonv2.Deterministic(true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +43,11 @@ func TestJSONFields(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	if want := []string{"created_at", "id", "status", "title", "updated_at"}; !slices.Equal(keys, want) {
+	if want := []string{"closed_at", "created_at", "id", "status", "title", "updated_at"}; !slices.Equal(keys, want) {
 		t.Errorf("keys = %v, want only %v", keys, want)
+	}
+	if got["created_at"] != "2026-10-14T16:00:00Z" || got["closed_at"] != "2026-10-14T16:00:00Z" {
+		t.Errorf("created_at %v, closed_at %v; want both 2026-10-14T16:00:00Z", got["created_at"], got["closed_at"])
 	}
 }
 
@@ -123,8 +129,8 @@ func TestReasonRecorded(t *testing.T) {
 
 func TestList(t *testing.T) {
 	newDB(t)
-	open := addJSON(t, "Open one", "--owed-to", "QA")
-	waiting := addJSON(t, "Waiting one", "--wait-on", "qa")
+	open := addJSON(t, "Open one", "--owed-to", "QA", "-p", "urgent", "--due", "2026-10-20", "--link", prURL)
+	waiting := addJSON(t, "Waiting one", "--wait-on", "qa", "-p", "high", "--parent", itoa(open.ID))
 	done := addJSON(t, "Done one")
 	snoozed := addJSON(t, "Snoozed one", "--snooze", "2099-01-01")
 	gone := addJSON(t, "Deleted one")
@@ -149,13 +155,21 @@ func TestList(t *testing.T) {
 		want []string
 	}{
 		{name: "default", want: []string{open.Title, waiting.Title}},
-		{name: "person", argv: []string{"--person", "qa"}, want: []string{open.Title, waiting.Title}},
+		// --all, so issues that are not QA's are there to leave out.
+		{name: "person", argv: []string{"--all", "--person", "qa"}, want: []string{open.Title, waiting.Title}},
 		{name: "done today", argv: []string{"--status", "done", "--closed-since", "today"}, want: []string{done.Title}},
+		{name: "nothing closed since tomorrow", argv: []string{"--status", "done", "--closed-since", "tomorrow"}, want: nil},
 		{name: "everything live", argv: []string{"--all"}, want: []string{open.Title, waiting.Title, done.Title, snoozed.Title}},
 		{name: "snoozed included", argv: []string{"--snoozed"}, want: []string{open.Title, waiting.Title, snoozed.Title}},
 		{name: "labels all required", argv: []string{"--label", "review", "--label", "billing"}, want: []string{open.Title}},
 		{name: "deleted", argv: []string{"--deleted"}, want: []string{gone.Title}},
 		{name: "text", argv: []string{"--text", "WAITING"}, want: []string{waiting.Title}},
+		{name: "due", argv: []string{"--due", "2026-10-20"}, want: []string{open.Title}},
+		{name: "parent", argv: []string{"--parent", itoa(open.ID)}, want: []string{waiting.Title}},
+		{name: "top", argv: []string{"--top"}, want: []string{open.Title}},
+		{name: "link", argv: []string{"--link", "acme/repo#12"}, want: []string{open.Title}},
+		// No priority sorts last either way, and by id the snoozed issue would lead.
+		{name: "desc alone reverses priority", argv: []string{"--snoozed", "--desc"}, want: []string{waiting.Title, open.Title, snoozed.Title}},
 	}
 
 	for _, tt := range tests {
@@ -201,7 +215,7 @@ func TestShow(t *testing.T) {
 
 	out := mustRun(t, "show", itoa(parent.ID)).stdout
 	for _, w := range []string{"Issue 1: Parent issue", "Status:", "open", "Some notes", "Sub-issues (0/2 closed)", "First child", "Second child",
-		"acme/repo#12", "A comment", "over two lines"} {
+		"acme/repo#12", "A comment", "\n    over two lines\n"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("show lacks %q:\n%s", w, out)
 		}
@@ -280,6 +294,38 @@ func TestEdit(t *testing.T) {
 	}
 }
 
+func TestEditFields(t *testing.T) {
+	newDB(t)
+	billing, launch := projectJSON(t, "add", "Billing"), projectJSON(t, "add", "Launch")
+	id := itoa(addJSON(t, "Draft plan", "--wait-on", "QA").ID)
+	show := func() issueOut {
+		t.Helper()
+		return decode[issueDetailOut](t, mustRun(t, "show", id, "--json").stdout).issueOut
+	}
+
+	// One edit per flag, so each must count as a change on its own.
+	for _, argv := range [][]string{
+		{"--title", "Reply on ABC-123"}, {"--notes", "-"}, {"--wait-on", "Sam"}, {"--owed-to", "QA"}, {"--project", itoa(launch.ID)},
+	} {
+		if r := runWith(t, context.Background(), "first line\nsecond line\n", time.Now, append([]string{"edit", id}, argv...)...); r.code != 0 {
+			t.Fatalf("edit %v exited %d: %s", argv, r.code, r.stderr)
+		}
+	}
+	got := show()
+	if got.Title != "Reply on ABC-123" || got.Notes != "first line\nsecond line" || got.WaitingOn != "Sam" || got.OwedTo != "QA" || got.ProjectID != launch.ID {
+		t.Errorf("got %+v, want every field edited", got)
+	}
+	mustRun(t, "edit", id, "--project", "billing")
+	if got := show(); got.ProjectID != billing.ID {
+		t.Errorf("project = %d, want %d by name", got.ProjectID, billing.ID)
+	}
+
+	mustRun(t, "project", "edit", "billing", "--name", "Billing v2")
+	if p := decode[projectDetailOut](t, mustRun(t, "project", "show", itoa(billing.ID), "--json").stdout); p.Name != "Billing v2" {
+		t.Errorf("project name = %q, want Billing v2", p.Name)
+	}
+}
+
 func TestStatusCommands(t *testing.T) {
 	t.Run("done", func(t *testing.T) {
 		newDB(t)
@@ -287,6 +333,15 @@ func TestStatusCommands(t *testing.T) {
 		got := decode[[]issueOut](t, mustRun(t, "done", itoa(is.ID), "--json").stdout)
 		if len(got) != 1 || got[0].Status != "done" || got[0].ClosedAt == nil {
 			t.Errorf("got %+v, want one done issue with a closed time", got)
+		}
+	})
+
+	t.Run("drop", func(t *testing.T) {
+		newDB(t)
+		is := addJSON(t, "x")
+		mustRun(t, "drop", itoa(is.ID))
+		if got := titles(listJSON(t, "--status", "dropped")); !slices.Equal(got, []string{"x"}) {
+			t.Errorf("dropped = %v, want x", got)
 		}
 	})
 

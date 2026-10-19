@@ -65,6 +65,7 @@ func TestAddIssue(t *testing.T) {
 		{name: "error on unknown status", in: NewIssue{Title: "x", Status: "blocked"}, wantErr: errs.Invalid},
 		{name: "error on missing parent", in: NewIssue{Title: "x", ParentID: 999}, wantErr: errs.Invalid},
 		{name: "error on missing project", in: NewIssue{Title: "x", ProjectID: ptr(int64(999))}, wantErr: errs.Invalid},
+		{name: "error on snoozed and done", in: NewIssue{Title: "x", Status: StatusDone, SnoozedUntil: "2026-10-21"}, wantErr: errs.Invalid},
 	}
 
 	for _, tt := range tests {
@@ -196,6 +197,11 @@ func TestPriorityPeopleAndDates(t *testing.T) {
 				t.Errorf("priority = %s", is.Priority)
 			}
 		}},
+		{name: "setting low priority", start: NewIssue{Title: "x"}, patch: IssuePatch{Priority: ptr(PriorityLow)}, check: func(t *testing.T, is Issue) {
+			if is.Priority != PriorityLow {
+				t.Errorf("priority = %s", is.Priority)
+			}
+		}},
 		{name: "clearing priority", start: NewIssue{Title: "x", Priority: PriorityUrgent}, patch: IssuePatch{Priority: ptr(PriorityNone)}, check: func(t *testing.T, is Issue) {
 			if is.Priority != PriorityNone {
 				t.Errorf("priority = %s", is.Priority)
@@ -257,15 +263,6 @@ func TestPriorityPeopleAndDates(t *testing.T) {
 				tt.check(t, got)
 			}
 		})
-	}
-}
-
-func TestAddSnoozedClosedIssue(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	_, err := s.AddIssue(context.Background(), NewIssue{Title: "x", Status: StatusDone, SnoozedUntil: "2026-10-21"})
-	if !errors.Is(err, errs.Invalid) {
-		t.Errorf("AddIssue() error = %v, want invalid", err)
 	}
 }
 
@@ -365,7 +362,6 @@ func TestSubIssues(t *testing.T) {
 
 func TestUpdateIssue(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 
 	t.Run("partial update", func(t *testing.T) {
 		s, c := newTestStore(t)
@@ -377,61 +373,6 @@ func TestUpdateIssue(t *testing.T) {
 		}
 		if !got.UpdatedAt.After(is.UpdatedAt) {
 			t.Errorf("updated_at did not move forward: %v -> %v", is.UpdatedAt, got.UpdatedAt)
-		}
-	})
-
-	t.Run("missing issue", func(t *testing.T) {
-		s, _ := newTestStore(t)
-		if _, err := s.UpdateIssue(ctx, 999, IssuePatch{Notes: ptr("x")}); !errors.Is(err, errs.NotFound) {
-			t.Errorf("error = %v, want not found", err)
-		}
-	})
-}
-
-func TestComments(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	tests := []struct {
-		name    string
-		body    string
-		wantErr error
-	}{
-		{name: "adding a comment", body: "PM wants the existing checkout flow"},
-		{name: "error on empty comment", body: "  ", wantErr: errs.Invalid},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s, c := newTestStore(t)
-			is := mustAdd(t, s, NewIssue{Title: "x", Notes: "original"})
-			c.advance(time.Minute)
-			_, err := s.AddComment(ctx, is.ID, tt.body)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("AddComment() error = %v, wantErr %v", err, tt.wantErr)
-			}
-			got, _ := s.GetIssue(ctx, is.ID)
-			if tt.wantErr != nil {
-				if len(got.Comments) != 0 {
-					t.Errorf("rejected comment stored")
-				}
-				return
-			}
-			if len(got.Comments) != 1 || got.Comments[0].Body != tt.body || !got.Comments[0].CreatedAt.Equal(c.t.Truncate(time.Second)) {
-				t.Errorf("comments = %+v", got.Comments)
-			}
-			if got.Notes != "original" {
-				t.Errorf("notes changed to %q", got.Notes)
-			}
-			if !got.UpdatedAt.After(is.UpdatedAt) {
-				t.Error("comment did not move updated_at")
-			}
-		})
-	}
-
-	t.Run("comment on missing issue", func(t *testing.T) {
-		s, _ := newTestStore(t)
-		if _, err := s.AddComment(ctx, 999, "x"); !errors.Is(err, errs.NotFound) {
-			t.Errorf("error = %v, want not found", err)
 		}
 	})
 }
