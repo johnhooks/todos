@@ -91,8 +91,8 @@ so each behaves the same and none reaches the database another way.
 |---|---|---|
 | `add-service-interface` | The store's operations behind one Go interface; the command line calls it instead of the store | done |
 | `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the `worker` spec (error shape, input checks, path ids, views in `?view=`, health); an HTTP client, so the command line works against a server | done |
-| `add-mcp-server` | MCP tools over the service with the Go MCP SDK, tried against Claude Code first: `list_todos` taking a view, `get_todo`; the global capture rule documented | planned |
-| `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link`; whether a write checks it changes the version the agent read | planned |
+| `add-mcp-server` | MCP at `/mcp` on `todos serve`, stateless, with the Go MCP SDK tried against Claude Code first: `list_todos` taking a view, `get_todo` with everything connected to the issue; results in the HTTP API's JSON | proposed |
+| `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link`; `update_todo` requires the `updated_at` it read and the store refuses a stale update; the capture rule in the server's instructions | proposed |
 | `add-auth` | Sign-in built in: `internal/auth` as an OAuth authorization server on `auth.johnhooks.dev` (GitHub login, client registration, PKCE, consent, signed tokens, refresh); the HTTP API and MCP accept only its tokens, for the one allowed user; the command line signs in | planned |
 | `deploy-server` | The first deploy, behind sign-in, where work allows: TLS, backups, keeping it running, its name | planned |
 | `add-link-refresh` | Link state kept current: `stale_links` and `record_link_state` for agents; whether the server also refreshes GitHub and Linear is decided with where it runs | planned |

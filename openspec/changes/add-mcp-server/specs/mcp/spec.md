@@ -1,0 +1,108 @@
+## Purpose
+
+The MCP server `todos serve` provides at `/mcp`, so any Claude session connected to it can read the list through the same service and rules as the command line and the HTTP API: its transport and protection, tools, arguments, results, errors, instructions and log.
+
+## ADDED Requirements
+
+### Requirement: Serving MCP
+`todos serve` SHALL serve MCP at `/mcp`, on the same address as the HTTP API, over the Streamable HTTP transport. Each POST SHALL be answered on its own, with no session: the server SHALL NOT issue an `Mcp-Session-Id`, and a tool call SHALL be answered without an earlier `initialize` on the same connection, so a client keeps working across a server restart. A GET or DELETE on `/mcp` SHALL answer status 405. A request to `/mcp` SHALL pass the HTTP API's local request protection, its 1 MiB body limit and its request log before MCP reads it.
+
+#### Scenario: Tool list
+- **WHEN** a client initializes and lists the tools at `/mcp`
+- **THEN** the server answers with exactly the tools `Tools` names, and no `Mcp-Session-Id` header
+
+#### Scenario: Call without a session
+- **WHEN** a `tools/call` for `get_todo` is sent to `/mcp` with no earlier `initialize`
+- **THEN** it is answered with the issue
+
+#### Scenario: Behind the server's protection
+- **WHEN** a POST to `/mcp` carries `Host: untrusted.example`, or `Sec-Fetch-Site: cross-site`
+- **THEN** it is rejected with status 403 and code `forbidden` before any tool runs
+
+### Requirement: Tools
+The server SHALL offer exactly two tools, `list_todos` and `get_todo`. Each SHALL have a description written for an agent, an input schema of type object, and annotations marking it read-only and as touching nothing outside the list.
+
+#### Scenario: Annotations
+- **WHEN** the tools are listed
+- **THEN** each has `readOnlyHint` true and `openWorldHint` false
+
+### Requirement: Tool arguments
+A tool's arguments SHALL be a JSON object holding only the keys its input schema names, each at most once, each with a value of the JSON type the schema gives. A key the tool does not take, a key given twice, a value of the wrong JSON type, and arguments that are not an object SHALL be refused as a tool error with code `invalid`, naming the key, before the store is called. Absent arguments SHALL count as an empty object.
+
+#### Scenario: Unknown argument
+- **WHEN** `list_todos` is called with `{"status":"open"}`
+- **THEN** it answers a tool error with code `invalid` and field `status`
+
+#### Scenario: Repeated argument
+- **WHEN** `get_todo` is called with `{"id":1,"id":2}`
+- **THEN** it answers a tool error with code `invalid` and field `id`
+
+#### Scenario: Argument of the wrong type
+- **WHEN** `get_todo` is called with `{"id":"4"}`
+- **THEN** it answers a tool error with code `invalid` and field `id`
+
+### Requirement: Listing issues
+`list_todos` SHALL take an optional `view`, a JSON object read exactly as `list-query` reads a view, so its keys, filters, sorting, paging and limits behave as they do for `--view` and the HTTP API. It SHALL return the issues the view selects with the same result `GET /api/issues` answers for that view: `items`, `total`, `page`, `per_page`, `total_pages` and the view as applied. Without a view it SHALL return the list's defaults. A `view` that is not an object, such as a string holding JSON, SHALL be refused as invalid, naming `view`. Its description SHALL name each field a view can filter issues on, with the operators each accepts, and each field it names SHALL be accepted in a filter.
+
+#### Scenario: Default list
+- **WHEN** `list_todos` is called with no arguments
+- **THEN** it returns the open and waiting issues that are neither snoozed nor deleted, and the view as applied holds those defaults as filters
+
+#### Scenario: Two filters
+- **WHEN** `list_todos` is called with a view holding filters `status` `is` `waiting` and `person` `is` `Sam`
+- **THEN** only waiting issues that wait on or are owed to Sam are returned
+
+#### Scenario: Error about a filter
+- **WHEN** `list_todos` is called with a view whose second filter is `priority` `is` `critical`
+- **THEN** it answers a tool error with code `invalid`, field `filters[1]`, and `filter` holding index 1 and the detail alone
+
+#### Scenario: View as a string
+- **WHEN** `list_todos` is called with `{"view":"{\"perPage\":1}"}`
+- **THEN** it answers a tool error with code `invalid` and field `view`
+
+#### Scenario: Fields named in the description
+- **WHEN** `list_todos` is called with a filter on each field its description names
+- **THEN** none is refused for its field
+
+### Requirement: Reading an issue
+`get_todo` SHALL take `id`, a whole number above 0, and SHALL return the issue with its parent, sub-issues, links, comments and relations, with the same result `GET /api/issues/{id}` answers. A missing `id`, or one that is 0, negative or not whole, SHALL be refused as invalid, naming `id`. An issue the store does not return SHALL answer the store's `not_found` error.
+
+#### Scenario: Issue with its connections
+- **WHEN** `get_todo` is called for issue 4, which has parent 2, one sub-issue, a link to `acme/repo#12`, one comment, and is blocked by issue 7
+- **THEN** the result carries the parent, the sub-issue, the link, the comment and a `blocked_by` relation to issue 7
+
+#### Scenario: Unknown issue
+- **WHEN** `get_todo` is called with `{"id":99}` and no issue 99 exists
+- **THEN** it answers a tool error with code `not_found` and the store's message
+
+#### Scenario: Id that is not a whole number above 0
+- **WHEN** `get_todo` is called with `{"id":0}` or `{"id":1.5}`
+- **THEN** it answers a tool error with code `invalid` and field `id`
+
+### Requirement: Tool results
+A tool's result SHALL be JSON in the HTTP API's names and forms, as its `Responses` requirement describes, given twice: as structured content, and as one text block holding the same JSON, for clients that read only text.
+
+#### Scenario: Same answer as the HTTP API
+- **WHEN** `get_todo` is called for issue 4, and `GET /api/issues/4` is requested
+- **THEN** the tool's structured content, its text parsed as JSON, and the API's body are equal
+
+### Requirement: Tool errors
+A refused or failed call SHALL answer a tool result marked as an error, not a protocol error, whose structured content and text hold the HTTP API's error shape: `{"error":{"code":...,"message":...}}` with `field` and `filter` as that shape gives them. An internal error's message SHALL NOT include its cause; the cause SHALL be logged with the tool's name.
+
+#### Scenario: Internal failure
+- **WHEN** `list_todos` fails because the database cannot be read
+- **THEN** it answers a tool error with code `internal`, its message does not contain the error's text, and the log holds the cause and `list_todos`
+
+### Requirement: Instructions
+The server SHALL send instructions when a client initializes, saying that the list holds the owner's follow-ups, that `list_todos` takes a view and starts from open and waiting issues, and that `get_todo` returns an issue with everything connected to it.
+
+#### Scenario: Instructions sent
+- **WHEN** a client initializes at `/mcp`
+- **THEN** the result holds instructions naming `list_todos` and `get_todo`
+
+### Requirement: Tool log
+Each tool call SHALL be logged once when it finishes, in the log beside the database, with the tool's name, its outcome, `ok` or the error code, and its duration. The log SHALL NOT hold a call's arguments or its result.
+
+#### Scenario: Logged call
+- **WHEN** `list_todos` is called with a view searching for `Launch`
+- **THEN** the log holds one entry for tool `list_todos` with outcome `ok`, and no entry contains `Launch`
