@@ -81,6 +81,7 @@ func (r reply) field(path string) any {
 func (a *api) do(method, path, body string) reply {
 	a.t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = "127.0.0.1:8090"
 	ctx := logging.ContextWithLogger(req.Context(), logging.New(a.log, slog.LevelInfo))
 	rec := httptest.NewRecorder()
 	a.srv.ServeHTTP(rec, req.WithContext(ctx))

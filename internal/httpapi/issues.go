@@ -31,8 +31,12 @@ func (s *Server) addIssue(r *http.Request) (int, any, error) {
 	if err := decodeBody(r, &b, false); err != nil {
 		return 0, nil, err
 	}
+	in, err := b.issue()
+	if err != nil {
+		return 0, nil, err
+	}
 	ctx := withMeta(r, b.meta)
-	is, err := s.svc.AddIssue(ctx, b.issue())
+	is, err := s.svc.AddIssue(ctx, in)
 	if err != nil {
 		return 0, nil, err
 	}

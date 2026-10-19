@@ -212,9 +212,12 @@ func segment(name string) string {
 
 func (c *Client) AddIssue(ctx context.Context, in store.NewIssue) (store.Issue, error) {
 	body := newIssueBody{
-		meta: metaOf(ctx), Title: in.Title, Notes: in.Notes, Status: string(in.Status), Priority: string(in.Priority),
+		meta: metaOf(ctx), Title: in.Title, Notes: in.Notes, Priority: string(in.Priority),
 		WaitingOn: in.WaitingOn, OwedTo: in.OwedTo, DueOn: in.DueOn, SnoozedUntil: in.SnoozedUntil,
 		Source: in.Source, ParentID: in.ParentID, Links: in.Links,
+	}
+	if in.Status != "" {
+		body.Status = some(string(in.Status))
 	}
 	// A nil project lets a sub-issue take its parent's; 0 names none.
 	if in.ProjectID != nil {
@@ -327,7 +330,10 @@ func (c *Client) RemoveRelation(ctx context.Context, a, b int64) error {
 }
 
 func (c *Client) CreateProject(ctx context.Context, in store.NewProject) (store.Project, error) {
-	body := newProjectBody{meta: metaOf(ctx), Name: in.Name, Description: in.Description, Status: string(in.Status), TargetOn: in.TargetOn}
+	body := newProjectBody{meta: metaOf(ctx), Name: in.Name, Description: in.Description, TargetOn: in.TargetOn}
+	if in.Status != "" {
+		body.Status = some(string(in.Status))
+	}
 	var j projectJSON
 	err := c.do(ctx, "create_project", http.MethodPost, "/api/projects", nil, body, &j)
 	return j.store(), err

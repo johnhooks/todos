@@ -187,30 +187,33 @@ type meta struct {
 
 type newIssueBody struct {
 	meta         `json:",inline"`
-	Title        string          `json:"title"`
-	Notes        string          `json:"notes,omitzero"`
-	Status       string          `json:"status,omitzero"`
-	Priority     string          `json:"priority,omitzero"`
-	WaitingOn    string          `json:"waiting_on,omitzero"`
-	OwedTo       string          `json:"owed_to,omitzero"`
-	DueOn        string          `json:"due_on,omitzero"`
-	SnoozedUntil string          `json:"snoozed_until,omitzero"`
-	Source       string          `json:"source,omitzero"`
-	ParentID     int64           `json:"parent_id,omitzero"`
-	ProjectID    optional[int64] `json:"project_id,omitzero"`
-	Links        []string        `json:"links,omitzero"`
+	Title        string           `json:"title"`
+	Notes        string           `json:"notes,omitzero"`
+	Status       optional[string] `json:"status,omitzero"`
+	Priority     string           `json:"priority,omitzero"`
+	WaitingOn    string           `json:"waiting_on,omitzero"`
+	OwedTo       string           `json:"owed_to,omitzero"`
+	DueOn        string           `json:"due_on,omitzero"`
+	SnoozedUntil string           `json:"snoozed_until,omitzero"`
+	Source       string           `json:"source,omitzero"`
+	ParentID     int64            `json:"parent_id,omitzero"`
+	ProjectID    optional[int64]  `json:"project_id,omitzero"`
+	Links        []string         `json:"links,omitzero"`
 }
 
 // issue reads a new issue. Without project_id a sub-issue takes its
 // parent's project; null names none.
-func (b newIssueBody) issue() store.NewIssue {
+func (b newIssueBody) issue() (store.NewIssue, error) {
+	if _, err := required(b.Status, "status"); err != nil {
+		return store.NewIssue{}, err
+	}
 	in := store.NewIssue{
-		Title: b.Title, Notes: b.Notes, Status: store.Status(b.Status), Priority: store.Priority(b.Priority),
+		Title: b.Title, Notes: b.Notes, Status: store.Status(b.Status.Value), Priority: store.Priority(b.Priority),
 		WaitingOn: b.WaitingOn, OwedTo: b.OwedTo, DueOn: b.DueOn, SnoozedUntil: b.SnoozedUntil,
 		Source: b.Source, ParentID: b.ParentID, Links: b.Links,
 	}
 	in.ProjectID = b.ProjectID.orClear(0)
-	return in
+	return in, nil
 }
 
 type issuePatchBody struct {
@@ -255,14 +258,17 @@ func (b issuePatchBody) patch() (store.IssuePatch, error) {
 
 type newProjectBody struct {
 	meta        `json:",inline"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitzero"`
-	Status      string `json:"status,omitzero"`
-	TargetOn    string `json:"target_on,omitzero"`
+	Name        string           `json:"name"`
+	Description string           `json:"description,omitzero"`
+	Status      optional[string] `json:"status,omitzero"`
+	TargetOn    string           `json:"target_on,omitzero"`
 }
 
-func (b newProjectBody) project() store.NewProject {
-	return store.NewProject{Name: b.Name, Description: b.Description, Status: store.ProjectStatus(b.Status), TargetOn: b.TargetOn}
+func (b newProjectBody) project() (store.NewProject, error) {
+	if _, err := required(b.Status, "status"); err != nil {
+		return store.NewProject{}, err
+	}
+	return store.NewProject{Name: b.Name, Description: b.Description, Status: store.ProjectStatus(b.Status.Value), TargetOn: b.TargetOn}, nil
 }
 
 type projectPatchBody struct {

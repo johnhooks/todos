@@ -30,7 +30,11 @@ func (s *Server) addProject(r *http.Request) (int, any, error) {
 	if err := decodeBody(r, &b, false); err != nil {
 		return 0, nil, err
 	}
-	p, err := s.svc.CreateProject(withMeta(r, b.meta), b.project())
+	in, err := b.project()
+	if err != nil {
+		return 0, nil, err
+	}
+	p, err := s.svc.CreateProject(withMeta(r, b.meta), in)
 	if err != nil {
 		return 0, nil, err
 	}

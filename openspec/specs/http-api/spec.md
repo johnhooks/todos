@@ -21,6 +21,21 @@ The JSON HTTP API `todos serve` provides over the store, so the command line, MC
 - **WHEN** a running `todos serve` receives an interrupt
 - **THEN** it closes the database and exits 0
 
+### Requirement: Local request protection
+Until sign-in exists, the server SHALL accept only a `Host` naming `localhost` or a literal loopback IP address, optionally with a port. Other hosts SHALL be rejected before any store operation, including on reads, regardless of forwarded headers. Unsafe cross-origin browser requests SHALL be rejected using Go's `http.CrossOriginProtection` checks on `Sec-Fetch-Site` and `Origin`. Requests without either browser header SHALL remain available to the CLI. Refusals SHALL use status 403 with the JSON error shape and code `invalid`, and SHALL be logged like other requests. These checks do not authenticate local processes.
+
+#### Scenario: Cross-origin write
+- **WHEN** a POST carries `Sec-Fetch-Site: cross-site` or an unmatched `Origin` without Fetch Metadata, including a text/plain JSON body or a purge with no body
+- **THEN** it is rejected with status 403 before any data or history changes
+
+#### Scenario: Rebound host
+- **WHEN** a request reaches the server with `Host: untrusted.example`, even with `Sec-Fetch-Site: same-origin`
+- **THEN** it is rejected with status 403 before any data is read or written
+
+#### Scenario: Local CLI
+- **WHEN** the CLI sends a request to a loopback host with no `Origin` or `Sec-Fetch-Site`
+- **THEN** the request proceeds normally
+
 ### Requirement: Health endpoint
 `GET /healthz` SHALL answer status 200 with a JSON object holding `ok` set to `true` and the database's schema version, read from the database for each request. If the database cannot be read, it SHALL answer status 500 with the error shape.
 
@@ -79,6 +94,10 @@ A request body SHALL be a JSON object using the command line's snake_case names:
 - **WHEN** an issue is patched with `{"title":null}`
 - **THEN** the response is status 400 with code `invalid` and field `title`
 
+#### Scenario: Null status on creation
+- **WHEN** an issue or project is created with `status` explicitly null
+- **THEN** the response is status 400 with code `invalid` and field `status`, and no record or history is written; omitting `status` still uses the default
+
 ### Requirement: Responses
 A response body SHALL be JSON using the command line's snake_case names and SHALL carry every field of the record: null for an absent time or id, such as `closed_at`, `deleted_at`, `checked_at`, `parent_id` or `project_id`; an empty string for empty text; `none` for an unset priority; and an empty array for an empty list. Times SHALL be RFC 3339 in UTC, to the second. Text a row holds from before text was checked that is not valid UTF-8 SHALL be written with U+FFFD in place of each invalid byte, as the command line's `--json` writes it, so the row still reads. An issue read alone SHALL carry its parent, sub-issues, links, comments and relations. A list SHALL return `items`, `total`, `page`, `per_page`, `total_pages` and `view`, the view as applied. A write SHALL answer with the record it acted on: the comment for a comment write and the link for a link write, a removed link as it was; the issue, as it now reads, for an issue, label or relation write; and the project, as it now reads, for a project write; with status 201 when it created an issue, comment, link, relation or project. A purge SHALL answer status 204 with no body.
 
@@ -106,7 +125,7 @@ An id in a path SHALL be a whole number above 0 written in decimal digits that f
 - **THEN** the response is status 400 with code `invalid` and field `id`
 
 ### Requirement: Lists take a view
-`GET /api/issues`, `GET /api/projects`, `GET /api/history` and `GET /api/issues/{id}/history` SHALL take a view as the `view` query parameter holding JSON, read as the command line's `--view` is read, so a repeated key or a key in another case is refused as invalid, naming it. `GET /api/issues/{id}/history` SHALL add `issue_id` `is` the issue to the view's filters. A list route SHALL refuse any other query parameter, and `view` given more than once, as invalid, naming it. `GET /api/labels` SHALL refuse any query parameter.
+`GET /api/issues`, `GET /api/projects`, `GET /api/history` and `GET /api/issues/{id}/history` SHALL take a view as the `view` query parameter holding JSON, read as the command line's `--view` is read, so a repeated key or a key in another case is refused as invalid, naming it. `GET /api/issues/{id}/history` SHALL add `issue_id` `is` the issue to the view's filters only when an identical constraint is not already present, so its returned view can be reused without accumulating filters. Other caller filters SHALL remain intact. A list route SHALL refuse any other query parameter, and `view` given more than once, as invalid, naming it. `GET /api/labels` SHALL refuse any query parameter.
 
 #### Scenario: Two filters
 - **WHEN** `GET /api/issues` is asked with a view holding filters `status` `is` `waiting` and `priority` `is` `high`
@@ -119,6 +138,10 @@ An id in a path SHALL be a whole number above 0 written in decimal digits that f
 #### Scenario: Issue history through a view
 - **WHEN** an issue has two changesets and `GET /api/issues/{id}/history` is asked with the view `{"sort":{"field":"at","direction":"desc"},"perPage":1}`
 - **THEN** the newer changeset is returned, with total 2 and 2 pages
+
+#### Scenario: Reusing issue history's view
+- **WHEN** the view returned by `GET /api/issues/{id}/history` is sent back with a different page
+- **THEN** the issue constraint is not added again, and the filter count and matching total remain unchanged, including when the returned view already holds 100 filters
 
 ### Requirement: Error shape
 Every error response SHALL have a JSON body `{"error":{"code":...,"message":...}}`, using the store's codes: `not_found` with status 404, `invalid` with 400, `conflict` with 409 and `internal` with 500. An `invalid` error about one field SHALL name it in `field`. An error about one filter of a view SHALL also give `filter`, holding the filter's `index` from 0 and the `detail` without its place, so a client that built the view from its own inputs can name the input instead. An internal error's message SHALL NOT include its cause; the cause SHALL be logged.

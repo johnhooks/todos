@@ -15,7 +15,20 @@ func (s *Server) issueHistory(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	v.Filters = append(v.Filters, query.Is("issue_id", issueID))
+	// The returned view already includes the path constraint. Reuse it,
+	// while retaining conflicting or invalid caller filters for validation.
+	constrained := false
+	for _, f := range v.Filters {
+		if f.Field == "issue_id" && f.Operator == query.OpIs {
+			if value, ok := query.ToID(f.Value); ok && value == issueID {
+				constrained = true
+				break
+			}
+		}
+	}
+	if !constrained {
+		v.Filters = append(v.Filters, query.Is("issue_id", issueID))
+	}
 	p, err := s.svc.History(r.Context(), v)
 	if err != nil {
 		return 0, nil, err

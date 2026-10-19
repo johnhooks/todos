@@ -21,9 +21,10 @@ import (
 // Server is the HTTP API over a store.Service. Each route runs one operation,
 // so the store's rules and messages reach a client unchanged.
 type Server struct {
-	svc     store.Service
-	version func(context.Context) (int, error)
-	mux     *http.ServeMux
+	svc         store.Service
+	version     func(context.Context) (int, error)
+	mux         *http.ServeMux
+	crossOrigin http.CrossOriginProtection
 }
 
 // NewServer builds the API over svc; version reads the schema version for
@@ -48,7 +49,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The mux's own 404 and 405 answer in plain text, so a request no route
 	// takes is answered here, in the error shape.
 	_, route := s.mux.Handler(r)
-	if route == "" {
+	if !localHost(r.Host) {
+		writeError(rec, http.StatusForbidden, errs.CodeInvalid, "Only a loopback Host is allowed until sign-in exists.", "host")
+	} else if err := s.crossOrigin.Check(r); err != nil {
+		writeError(rec, http.StatusForbidden, errs.CodeInvalid, "Cross-origin writes are not allowed.", "")
+	} else if route == "" {
 		s.miss(rec, r)
 	} else {
 		s.mux.ServeHTTP(rec, r)
@@ -61,6 +66,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	logging.LoggerFromContext(r.Context()).LogAttrs(r.Context(), slog.LevelInfo, "request",
 		slog.String("method", r.Method), slog.String("route", route),
 		slog.Int("status", rec.status), slog.Duration("duration", time.Since(start)))
+}
+
+// localHost rejects DNS names that could resolve to loopback through DNS
+// rebinding. Only literal loopback addresses and localhost are accepted;
+// forwarded host headers do not change this decision.
+func localHost(host string) bool {
+	u, err := url.Parse("http://" + host)
+	return err == nil && u.Host == host && u.User == nil && u.Path == "" &&
+		u.RawQuery == "" && u.Fragment == "" && IsLoopback(strings.ToLower(u.Hostname()))
 }
 
 // miss answers 405, with the methods the path takes, when another method
