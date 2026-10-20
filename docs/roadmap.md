@@ -99,6 +99,8 @@ so each behaves the same and none reaches the database another way.
 | `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the `worker` spec (error shape, input checks, path ids, views in `?view=`, health); an HTTP client, so the command line works against a server | done |
 | `add-mcp-server` | MCP at `/mcp` on `todos serve`, stateless, with the Go MCP SDK tried against Claude Code first: `list_todos` taking a view, `get_todo` with everything connected to the issue; results in the HTTP API's JSON | done |
 | `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link`; `update_todo` requires the `updated_at` it read and the store refuses a stale update; the capture rule in the server's instructions | done |
+| `add-default-page-size` | `perPage` defaults to 30 for every list, from every entry point, so a list over closed or deleted issues, or history, does not come back whole unless asked for; `-1` for every match, 0 refused | proposed |
+| `add-mcp-stdio` | `todos mcp`: the same tools over standard input and output, for a client that launches its server; on the database `TODOS_DB` names or through `TODOS_SERVER`, beside `todos serve` rather than instead of it | proposed |
 | `add-auth` | Sign-in built in: `internal/auth` as an OAuth authorization server on `auth.johnhooks.dev` (GitHub login, client registration, PKCE, consent, signed tokens, refresh); the HTTP API and MCP accept only its tokens, for the one allowed user; the command line signs in | planned |
 | `deploy-server` | The first deploy, behind sign-in, where work allows: TLS, backups, keeping it running, its name | planned |
 | `add-link-refresh` | Link state kept current: `stale_links` and `record_link_state` for agents; a Linear issue's state and assignee kept, and the assignee filterable, so the list shows whose work an item depends on; whether the server also refreshes GitHub and Linear is decided with where it runs | planned |
@@ -113,6 +115,7 @@ so each behaves the same and none reaches the database another way.
 
 ## Later
 
+- Output schemas for the MCP tools, generated from the HTTP API's JSON types, once a program calls the tools through an MCP SDK and needs typed results; Claude reads the text block, so none needs them yet.
 - Full-text search with word matching and ranking, behind the view's `search`.
 - Feed the day's history into an end-of-day summary.
 - Theming and a considered visual design.
