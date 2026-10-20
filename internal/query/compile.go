@@ -23,7 +23,7 @@ type Field struct {
 	Nullable bool // is and is_not accept null, matching an empty field
 
 	Column string           // the SQL compared, when Where is nil
-	Encode func(string) any // an Enum member's stored value, when it differs
+	Encode func(string) any // a value's stored form, when it differs
 
 	// Where builds the clause for one filter from its decoded, encoded
 	// values: one for is, is_not and the date operators, several for the list

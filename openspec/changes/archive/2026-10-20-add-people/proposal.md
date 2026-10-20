@@ -28,4 +28,4 @@ Who an issue waits on or is owed to is free text, so "Sam" on an issue cannot be
 - `internal/store`: a `people` table and a `person_id` column on `changes` in a new migration; `people.go` with the `People` interface; the people view; history for people.
 - `internal/errs`: the `person` domain and its codes; `docs/errors.md` lists the domain.
 - `docs/roadmap.md`: the people work as four changes.
-- No change to issues, the command line, the HTTP API or MCP; no new dependency.
+- `internal/httpapi`: a history change's JSON carries `person_id`, as it carries `project_id`, so the HTTP client reads a person change back whole. No other change to issues, the command line, the HTTP API or MCP; no new dependency.

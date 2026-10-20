@@ -7,7 +7,7 @@ History records every change to the list as it happens, grouped by the write tha
 ## Requirements
 
 ### Requirement: Recording changes
-Every write that changes an issue, project, comment, label assignment or link SHALL record one changeset in the same transaction as the write, so both are stored or neither is. A changeset SHALL hold the time of the write, its operation, the entry point and reason if given, and one change for each record the write touched. A change SHALL hold its kind, the issue, project or comment it concerns, and for each changed field its old and new value. A write that is rejected, or that changes nothing, SHALL record nothing. The updated timestamp SHALL NOT be recorded as a changed field, since every changeset carries its own time.
+Every write that changes an issue, project, person, comment, label assignment or link SHALL record one changeset in the same transaction as the write, so both are stored or neither is. A changeset SHALL hold the time of the write, its operation, the entry point and reason if given, and one change for each record the write touched. A change SHALL hold its kind, the issue, project, person or comment it concerns, and for each changed field its old and new value. A write that is rejected, or that changes nothing, SHALL record nothing. The updated timestamp SHALL NOT be recorded as a changed field, since every changeset carries its own time.
 
 #### Scenario: Closing an issue
 - **WHEN** open issue 4 is set to `done`
@@ -40,6 +40,8 @@ Changes SHALL be recorded as follows:
 | Project created or updated | `project_created`, `project_updated` | the project | as for issues |
 | Project deleted or restored | `project_deleted`, `project_restored` | the project | none |
 | Project purged | `issue_updated` | each issue that was in it | the project, from the purged project to none |
+| Person created or updated | `person_created`, `person_updated` | the person | as for issues |
+| Person deleted or restored | `person_deleted`, `person_restored` | the person | none |
 
 #### Scenario: Purging a project
 - **WHEN** deleted project 2 holding issue 4 is purged
@@ -57,6 +59,10 @@ Changes SHALL be recorded as follows:
 - **WHEN** open issue 4 is marked a duplicate of issue 7
 - **THEN** one changeset holds `relation_added` changes for both issues and an `issue_updated` change for issue 4 recording its status from `open` to `dropped`
 
+#### Scenario: Setting a person's identity
+- **WHEN** person 3 is given the GitHub login `samlee`
+- **THEN** one changeset with operation `update_person` holds a `person_updated` change for person 3 recording `github` from empty to `samlee`
+
 ### Requirement: Entry point and reason
 A write SHALL accept an optional entry point naming where it came from, such as `cli`, `web` or `mcp` with the directory of the session, and an optional reason. Both SHALL be one line, trimmed, and stored on the write's changeset. A write without them SHALL record a changeset with both empty.
 
@@ -69,9 +75,9 @@ A write SHALL accept an optional entry point naming where it came from, such as 
 - **THEN** it is rejected and nothing is changed or recorded
 
 ### Requirement: Reading history
-History SHALL be read through a view (see `list-query`) with the fields `issue_id` (`is`, an issue id), `project_id` (`is`, a project id) and `at` (`before`, `after`, `before_inc`, `after_inc`, `on`, a date or time). A view with `search` SHALL be rejected as invalid. History SHALL be sortable by `at` only, default `asc`, oldest first; changesets at the same second SHALL keep the order they were written in. Paging SHALL count changesets, not changes.
+History SHALL be read through a view (see `list-query`) with the fields `issue_id` (`is`, an issue id), `project_id` (`is`, a project id), `person_id` (`is`, a person id) and `at` (`before`, `after`, `before_inc`, `after_inc`, `on`, a date or time). A view with `search` SHALL be rejected as invalid. History SHALL be sortable by `at` only, default `asc`, oldest first; changesets at the same second SHALL keep the order they were written in. Paging SHALL count changesets, not changes.
 
-Each changeset returned SHALL carry only the changes that match what was asked for: for an issue, the changes concerning it, including those of its comments, labels and links; for a project, the project's own changes. History SHALL be readable for a deleted issue or project. Reading the history of an issue or project that does not exist SHALL fail with a not-found error.
+Each changeset returned SHALL carry only the changes that match what was asked for: for an issue, the changes concerning it, including those of its comments, labels and links; for a project, the project's own changes; for a person, the person's own changes. History SHALL be readable for a deleted issue, project or person. Reading the history of an issue, project or person that does not exist SHALL fail with a not-found error.
 
 #### Scenario: One timeline
 - **WHEN** issue 4 is added, labelled `review`, commented on and set to `done`
@@ -93,8 +99,12 @@ Each changeset returned SHALL carry only the changes that match what was asked f
 - **WHEN** history is read with the search `rebase`
 - **THEN** it is rejected as invalid
 
+#### Scenario: A person's history
+- **WHEN** person 3 is created and then given a Slack id, and history is read with `person_id` `is` 3
+- **THEN** two changesets are returned, holding `person_created` and `person_updated` changes for person 3
+
 ### Requirement: Purging erases history
-Purging an issue SHALL erase the changes of every issue it removes, including their comment, label, link and relation changes, and every change on another issue that names a removed issue as the other end of a relation. Purging a comment SHALL erase the changes that concern it. Purging a project SHALL erase the project's own changes and SHALL keep its issues' changes. A changeset left with no changes, including the purge's own, SHALL be removed.
+Purging an issue SHALL erase the changes of every issue it removes, including their comment, label, link and relation changes, and every change on another issue that names a removed issue as the other end of a relation. Purging a comment SHALL erase the changes that concern it. Purging a project SHALL erase the project's own changes and SHALL keep its issues' changes. Purging a person SHALL erase the person's own changes. A changeset left with no changes, including the purge's own, SHALL be removed.
 
 #### Scenario: Purged issue
 - **WHEN** deleted issue 4 is purged and its history is read
@@ -107,6 +117,10 @@ Purging an issue SHALL erase the changes of every issue it removes, including th
 #### Scenario: Purged end of a relation
 - **WHEN** issue 4 blocked issue 7, and issue 4 is deleted and purged
 - **THEN** issue 7's history has no change naming issue 4, and its other changes remain
+
+#### Scenario: Purged person
+- **WHEN** deleted person 3 is purged and history is read with `person_id` `is` 3
+- **THEN** the read fails with a not-found error and no change concerning person 3 remains
 
 ### Requirement: Ids are never reused
 An issue, project, comment, link, label, relation, changeset or change SHALL never be given the id of one that existed before, even after that one is removed or purged, so a saved id always names the same record. For links and labels upgraded from the earlier reusable-id schema, this guarantee SHALL cover records present at upgrade and ids assigned afterward; ids removed before upgrade cannot be recovered. The upgrade SHALL preserve existing ids, data and relationships.

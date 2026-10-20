@@ -50,6 +50,17 @@ type Projects interface {
 	PurgeProject(ctx context.Context, id int64) error
 }
 
+type People interface {
+	CreatePerson(ctx context.Context, in NewPerson) (Person, error)
+	GetPerson(ctx context.Context, id int64) (Person, error)
+	PersonByName(ctx context.Context, name string) (Person, error)
+	ListPeople(ctx context.Context, v query.View) (query.Page[Person], error)
+	UpdatePerson(ctx context.Context, id int64, p PersonPatch) (Person, error)
+	DeletePerson(ctx context.Context, id int64) error
+	RestorePerson(ctx context.Context, id int64) error
+	PurgePerson(ctx context.Context, id int64) error
+}
+
 type History interface {
 	History(ctx context.Context, v query.View) (query.Page[Changeset], error)
 }
@@ -72,3 +83,7 @@ type Service interface {
 }
 
 var _ Service = (*Store)(nil)
+
+// People joins Service once the HTTP API serves it, since the HTTP client
+// implements every Service.
+var _ People = (*Store)(nil)

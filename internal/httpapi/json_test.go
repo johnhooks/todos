@@ -84,7 +84,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 	changeset := store.Changeset{
 		ID: 8, At: t1, Op: "update_issue", Via: "cli", Reason: "shipped",
 		Changes: []store.Change{{
-			ID: 9, Kind: store.IssueUpdated, IssueID: 1, ProjectID: 3, CommentID: 6, RelatedID: 7,
+			ID: 9, Kind: store.IssueUpdated, IssueID: 1, ProjectID: 3, PersonID: 5, CommentID: 6, RelatedID: 7,
 			Fields: map[string]store.FieldDiff{
 				"status":    {Old: "open", New: "done"},
 				"parent_id": {Old: int64(2), New: nil},
@@ -135,7 +135,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 		"link":                 {toLink(detail.Links[0]), "id issue_id kind ref url title state detail checked_at created_at"},
 		"relation":             {toRelation(detail.Relations[0]), "kind issue_id title status"},
 		"changeset":            {toChangeset(changeset), "id at op via reason changes"},
-		"change":               {toChange(changeset.Changes[0]), "id kind issue_id project_id comment_id related_id fields"},
+		"change":               {toChange(changeset.Changes[0]), "id kind issue_id project_id person_id comment_id related_id fields"},
 	} {
 		data, err := jsonv2.Marshal(tt.v)
 		if err != nil {

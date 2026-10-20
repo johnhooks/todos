@@ -58,8 +58,8 @@ The other general codes are each their own kind: `forbidden` (403),
 
 ## Domains
 
-The domains are the records a client names: `issue`, `project`, `comment`, `label`,
-`link` and `relation`. A new kind of record adds its domain to the list in
+The domains are the records a client names: `issue`, `project`, `person`, `comment`,
+`label`, `link` and `relation`. A new kind of record adds its domain to the list in
 `codes.go`.
 
 ## `invalid` or a domain code

@@ -233,7 +233,7 @@ func TestProvenance(t *testing.T) {
 func TestFieldListsMatchColumns(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	skip := []string{"id", "created_at", "updated_at", "deleted_at", "deleted_with", "name_key"}
+	skip := []string{"id", "created_at", "updated_at", "deleted_at", "deleted_with", "name_key", "email_key", "github_key"}
 
 	tests := []struct {
 		table  string
@@ -241,6 +241,7 @@ func TestFieldListsMatchColumns(t *testing.T) {
 	}{
 		{"issues", issueRow{}.fields()},
 		{"projects", projectRow{}.fields()},
+		{"people", personRow{}.fields()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.table, func(t *testing.T) {
@@ -522,6 +523,60 @@ func TestProjectChanges(t *testing.T) {
 	})
 }
 
+func TestPersonChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	byPerson := func(id int64) query.View {
+		return query.View{Filters: []query.Filter{query.Is("person_id", id)}}
+	}
+
+	t.Run("setting a person's identity", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
+		if _, err := s.UpdatePerson(ctx, p.ID, PersonPatch{GitHub: ptr("samlee")}); err != nil {
+			t.Fatal(err)
+		}
+		sets := history(t, s, byPerson(p.ID))
+		cs := sets[len(sets)-1]
+		want := map[string]FieldDiff{"github": {nil, "samlee"}}
+		if cs.Op != "update_person" || len(cs.Changes) != 1 || cs.Changes[0].Kind != PersonUpdated ||
+			cs.Changes[0].PersonID != p.ID || !sameFields(cs.Changes[0].Fields, want) {
+			t.Errorf("latest = %s %+v, want update_person with person_updated for %d and %v", cs.Op, cs.Changes, p.ID, want)
+		}
+	})
+
+	t.Run("a person's history", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		mustPerson(t, s, NewPerson{Name: "Alex Kim"})
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
+		if _, err := s.UpdatePerson(ctx, p.ID, PersonPatch{SlackID: ptr("U0123ABCD")}); err != nil {
+			t.Fatal(err)
+		}
+		sets := history(t, s, byPerson(p.ID))
+		if want := []ChangeKind{PersonCreated, PersonUpdated}; len(sets) != 2 || !slices.Equal(kinds(flat(sets)), want) {
+			t.Errorf("history = %d changesets %v, want 2 with %v", len(sets), kinds(flat(sets)), want)
+		}
+		if got := flat(sets)[0].Fields["name"].New; got != "Sam Lee" {
+			t.Errorf("created name = %v", got)
+		}
+	})
+
+	t.Run("deleting and restoring", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
+		if err := s.DeletePerson(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RestorePerson(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		want := []ChangeKind{PersonCreated, PersonDeleted, PersonRestored}
+		if got := kinds(flat(history(t, s, byPerson(p.ID)))); !slices.Equal(got, want) {
+			t.Errorf("history = %v, want %v", got, want)
+		}
+	})
+}
+
 func TestPurgeErasesHistory(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -571,6 +626,30 @@ func TestPurgeErasesHistory(t *testing.T) {
 		}
 	})
 
+	t.Run("purged person", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		other := mustPerson(t, s, NewPerson{Name: "Alex Kim"})
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
+		if err := s.DeletePerson(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PurgePerson(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.History(ctx, query.View{Filters: []query.Filter{query.Is("person_id", p.ID)}}); !errors.Is(err, errs.PersonNotFound) {
+			t.Errorf("History() error = %v, want person_not_found", err)
+		}
+		if n := count(t, s, fmt.Sprintf(`SELECT COUNT(*) FROM changes WHERE person_id = %d`, p.ID)); n != 0 {
+			t.Errorf("%d person changes remain", n)
+		}
+		if got := kinds(flat(history(t, s, query.View{Filters: []query.Filter{query.Is("person_id", other.ID)}}))); !slices.Equal(got, []ChangeKind{PersonCreated}) {
+			t.Errorf("other person's history = %v", got)
+		}
+		if n := count(t, s, empty); n != 0 {
+			t.Errorf("%d empty changesets remain", n)
+		}
+	})
+
 	t.Run("purged project keeps its issues' changes", func(t *testing.T) {
 		s, _ := newTestStore(t)
 		p := mustProject(t, s, "Billing migration")
@@ -611,6 +690,16 @@ func TestIdsNeverReused(t *testing.T) {
 				t.Fatal(err)
 			}
 			return p.ID, mustProject(t, s, "Next").ID
+		}},
+		{"person", func(t *testing.T, s *Store) (int64, int64) {
+			p := mustPerson(t, s, NewPerson{Name: "Newest"})
+			if err := s.DeletePerson(ctx, p.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.PurgePerson(ctx, p.ID); err != nil {
+				t.Fatal(err)
+			}
+			return p.ID, mustPerson(t, s, NewPerson{Name: "Next"}).ID
 		}},
 		{"issue", func(t *testing.T, s *Store) (int64, int64) {
 			is := mustAdd(t, s, NewIssue{Title: "newest"})
@@ -742,6 +831,7 @@ func TestHistoryRead(t *testing.T) {
 	}{
 		{"missing issue", query.View{Filters: []query.Filter{query.Is("issue_id", 999)}}, errs.IssueNotFound},
 		{"missing project", query.View{Filters: []query.Filter{query.Is("project_id", 999)}}, errs.ProjectNotFound},
+		{"missing person", query.View{Filters: []query.Filter{query.Is("person_id", 999)}}, errs.PersonNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

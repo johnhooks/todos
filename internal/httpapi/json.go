@@ -110,6 +110,7 @@ type changeJSON struct {
 	Kind      string               `json:"kind"`
 	IssueID   *int64               `json:"issue_id"`
 	ProjectID *int64               `json:"project_id"`
+	PersonID  *int64               `json:"person_id"`
 	CommentID *int64               `json:"comment_id"`
 	RelatedID *int64               `json:"related_id"`
 	Fields    map[string]fieldPair `json:"fields"`
@@ -302,7 +303,7 @@ func toChange(c store.Change) changeJSON {
 		fields[k] = fieldPair{d.Old, d.New}
 	}
 	return changeJSON{
-		ID: c.ID, Kind: string(c.Kind), IssueID: nullID(c.IssueID), ProjectID: nullID(c.ProjectID),
+		ID: c.ID, Kind: string(c.Kind), IssueID: nullID(c.IssueID), ProjectID: nullID(c.ProjectID), PersonID: nullID(c.PersonID),
 		CommentID: nullID(c.CommentID), RelatedID: nullID(c.RelatedID), Fields: fields,
 	}
 }
@@ -313,7 +314,7 @@ func (j changeJSON) store() store.Change {
 		fields[k] = store.FieldDiff{Old: p[0], New: p[1]}
 	}
 	return store.Change{
-		ID: j.ID, Kind: store.ChangeKind(j.Kind), IssueID: fromID(j.IssueID), ProjectID: fromID(j.ProjectID),
+		ID: j.ID, Kind: store.ChangeKind(j.Kind), IssueID: fromID(j.IssueID), ProjectID: fromID(j.ProjectID), PersonID: fromID(j.PersonID),
 		CommentID: fromID(j.CommentID), RelatedID: fromID(j.RelatedID), Fields: fields,
 	}
 }

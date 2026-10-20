@@ -14,7 +14,9 @@ Email and GitHub login are stored as written, a GitHub login's `@` dropped, with
 
 ### Not in `store.Service` yet
 
-`People` stays out of `Service` until `add-people-commands` gives it HTTP routes, since every `Service` must be implemented by the HTTP client. Until then only the store has it.
+`People` stays out of `Service` until `add-people-commands` gives it HTTP routes, since every `Service` must be implemented by the HTTP client. Until then only the store has it. The interface sits in `service.go` beside the others, and `TestServiceHasEveryOperation` leaves its methods out until it joins.
+
+History is shared, though: a `Change` gains `PersonID`, and the HTTP API's change JSON carries it as `person_id`, so the client keeps reading every field of a change back, as `TestRecordsSurviveTheirJSON` requires.
 
 ### Codes in the `person` domain
 

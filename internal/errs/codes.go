@@ -10,7 +10,7 @@ type Code string
 func (c Code) Error() string { return string(c) }
 
 // The domains a code may begin with. A general code never begins with one.
-var domains = []string{"issue", "project", "comment", "label", "link", "relation"}
+var domains = []string{"issue", "project", "person", "comment", "label", "link", "relation"}
 
 // General codes, about the call or the program rather than a stored record.
 const (
@@ -38,6 +38,11 @@ const (
 	ProjectNotDeleted Code = "project_not_deleted"
 	ProjectExists     Code = "project_exists"
 
+	PersonNotFound   Code = "person_not_found"
+	PersonDeleted    Code = "person_deleted"
+	PersonNotDeleted Code = "person_not_deleted"
+	PersonExists     Code = "person_exists"
+
 	CommentNotFound   Code = "comment_not_found"
 	CommentDeleted    Code = "comment_deleted"
 	CommentNotDeleted Code = "comment_not_deleted"
@@ -58,6 +63,7 @@ var Codes = []Code{
 	Invalid, NotFound, Forbidden, MethodNotAllowed, TooLarge, Usage, AddressInUse, UpgradeNeeded, Internal,
 	IssueNotFound, IssueDeleted, IssueNotDeleted, IssueStale, IssueCycle,
 	ProjectNotFound, ProjectDeleted, ProjectNotDeleted, ProjectExists,
+	PersonNotFound, PersonDeleted, PersonNotDeleted, PersonExists,
 	CommentNotFound, CommentDeleted, CommentNotDeleted,
 	LabelNotFound,
 	LinkNotFound, LinkExists,

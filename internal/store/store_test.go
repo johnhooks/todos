@@ -158,7 +158,8 @@ func TestOpenRefusesNewerDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("PRAGMA user_version = 7"); err != nil {
+	newer := strconv.Itoa(latestVersion(t) + 1)
+	if _, err := s.db.Exec("PRAGMA user_version = " + newer); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -175,7 +176,7 @@ func TestOpenRefusesNewerDatabase(t *testing.T) {
 	if code != errs.UpgradeNeeded {
 		t.Errorf("code = %q, want upgrade_needed", code)
 	}
-	if !strings.Contains(msg, "7") || !strings.Contains(msg, strconv.Itoa(latestVersion(t))) {
+	if !strings.Contains(msg, newer) || !strings.Contains(msg, strconv.Itoa(latestVersion(t))) {
 		t.Errorf("error %q does not name both versions", msg)
 	}
 	after, err := os.ReadFile(path)
