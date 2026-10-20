@@ -104,7 +104,7 @@ func TestServeStopsOnASignal(t *testing.T) {
 	var base string
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if _, after, ok := strings.Cut(out.String(), "Serving the API on "); ok {
-			base = strings.TrimSpace(after)
+			base, _, _ = strings.Cut(after, " ")
 			break
 		}
 	}
@@ -118,6 +118,22 @@ func TestServeStopsOnASignal(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("health = %d", resp.StatusCode)
+	}
+	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`
+	req, err := http.NewRequest("POST", base+"/mcp", strings.NewReader(initialize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"serverInfo":{"name":"todos","version":"1.2.3"}`) {
+		t.Fatalf("initialize on /mcp = %d %s", resp.StatusCode, body)
 	}
 
 	// The handler is set before serve prints its address, so the interrupt

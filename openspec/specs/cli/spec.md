@@ -7,7 +7,7 @@ The `todos` command line reads and changes the list from a terminal, for John an
 ## Requirements
 
 ### Requirement: Commands
-`todos` SHALL offer these commands. Issues use flat verbs: `add`, `list`, `show`, `edit`, `done`, `drop`, `reopen`, `wait`, `comment`, `label`, `unlabel`, `labels`, `relate`, `unrelate`, `link`, `unlink`, `rm`, `restore` and `purge`. Projects sit under `project`: `project add`, `project list`, `project show`, `project edit`, `project rm`, `project restore` and `project purge`. `serve` runs the HTTP API that `http-api` describes. `todos --help` and `todos <command> --help` SHALL describe the commands and their flags. `todos --version` SHALL print the version.
+`todos` SHALL offer these commands. Issues use flat verbs: `add`, `list`, `show`, `edit`, `done`, `drop`, `reopen`, `wait`, `comment`, `label`, `unlabel`, `labels`, `relate`, `unrelate`, `link`, `unlink`, `rm`, `restore` and `purge`. Projects sit under `project`: `project add`, `project list`, `project show`, `project edit`, `project rm`, `project restore` and `project purge`. `serve` runs the HTTP API that `http-api` describes and the MCP server that `mcp` describes. `todos --help` and `todos <command> --help` SHALL describe the commands and their flags. `todos --version` SHALL print the version.
 
 #### Scenario: Help
 - **WHEN** `todos --help` is run
@@ -298,6 +298,7 @@ Text output SHALL print a control character other than a line break, or a bidire
 #### Scenario: JSON unchanged
 - **WHEN** the same issue is shown with `todos show 4 --json`
 - **THEN** the title in the JSON holds the ESC character, escaped as JSON escapes it
+
 ### Requirement: Naming a project
 A project given on the command line, as an argument or with `--project`, SHALL be read as an id when it is a positive whole number, and otherwise as a name ignoring case, found among live and deleted projects alike. A command given a project by name SHALL then behave exactly as if given its id: the same output, and the same error when the project is in the wrong state for the command. A project id that does not exist SHALL fail as not found, including in `list --project`.
 

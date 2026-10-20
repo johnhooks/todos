@@ -3,8 +3,8 @@
 A personal list of follow-ups, modelled loosely on Linear: issues and
 sub-issues, projects, labels, links to pull requests, tickets and threads,
 comments, priority and snooze. One SQLite file, read and written through a
-single Go store, with a command line and an HTTP API in front of it. An MCP
-server for Claude sessions and a web page come next; see `docs/roadmap.md`.
+single Go store, with a command line, an HTTP API and an MCP server for Claude
+sessions in front of it. A web page comes next; see `docs/roadmap.md`.
 
 ```shell
 make build   # ./todos
@@ -134,5 +134,25 @@ GET  PATCH DELETE /api/projects/{id}
 POST /api/projects/{id}/restore  /api/projects/{id}/purge
 GET  /api/projects/named/{name}                        ignoring case, deleted or not
 ```
+
+## MCP
+
+`todos serve` also serves MCP at `/mcp`, for Claude sessions, behind the same
+checks as the API. It is stateless, so a session keeps working when the server
+restarts. Register it once for every project:
+
+```shell
+claude mcp add --scope user --transport http todos http://127.0.0.1:8090/mcp
+```
+
+The tools read the list; results are the HTTP API's JSON:
+
+```text
+list_todos   the list, through an optional view, as --view takes one
+get_todo     one issue by id, with its parent, sub-issues, links, comments and relations
+```
+
+The server sends its own instructions, so a session needs no `CLAUDE.md` entry
+to use it.
 
 The module needs Go 1.27; an older `go` downloads that toolchain on its own.

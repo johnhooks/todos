@@ -108,7 +108,10 @@ The port reached parity with the Go store (`worker/`, and the `worker` spec).
 - **Where the server runs.** A server work owns or approves, or a personal one; asked of
   work before the first deploy. Its names follow from that: `auth.johnhooks.dev` and
   `todos.johnhooks.dev` if it is personal. Either way the WordPress site on
-  `johnhooks.dev` is retired before anything is deployed under that domain.
+  `johnhooks.dev` is retired before anything is deployed under that domain. The notes
+  are the most sensitive data the list holds: a manager's expectations of named people,
+  kept out of Linear on purpose. That weighs on where the server may run as much as the
+  tickets and tokens do.
 - **Who refreshes links.** Agents, with the access they already have, so the app holds
   no work credentials; or the server too, with read-only GitHub and Linear tokens and
   our own clients. Decided with where the server runs; Slack stays with the agents

@@ -35,6 +35,11 @@ func NewServer(svc store.Service, version func(context.Context) (int, error)) *S
 	return s
 }
 
+// Mount serves h at pattern behind the same checks, body limit and request
+// log as every route, so another protocol on this server is protected and
+// logged the same way.
+func (s *Server) Mount(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
+
 // handler answers a request with a status and a body, or an error.
 type handler func(r *http.Request) (int, any, error)
 
@@ -254,18 +259,22 @@ var statuses = map[string]int{
 // fail answers err in the error shape. An internal error's cause is logged and
 // never sent.
 func fail(w http.ResponseWriter, r *http.Request, err error) {
-	code, msg := errs.Public(err)
-	status := statuses[code]
-	if code == errs.CodeInternal {
+	body := errorBodyOf(err)
+	if body.Code == errs.CodeInternal {
 		logging.LoggerFromContext(r.Context()).LogAttrs(r.Context(), slog.LevelError, "request failed",
 			slog.String("route", r.Pattern), slog.Any("err", err))
 	}
+	writeErrorBody(w, statuses[body.Code], body)
+}
+
+func errorBodyOf(err error) errorBody {
+	code, msg := errs.Public(err)
 	body := errorBody{Code: code, Message: msg, Field: errs.FieldOf(err)}
 	var fe *query.FilterError
 	if errors.As(err, &fe) {
 		body.Filter = &filterJSON{Index: fe.Index, Detail: fe.Detail}
 	}
-	writeErrorBody(w, status, body)
+	return body
 }
 
 // errorBody is the error shape. filter is set for an error about one filter
@@ -288,14 +297,18 @@ func writeError(w http.ResponseWriter, code, msg, field string) {
 }
 
 func writeErrorBody(w http.ResponseWriter, status int, body errorBody) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(append(marshalError(body), '\n'))
+}
+
+func marshalError(body errorBody) []byte {
 	// It cannot fail: the fields are strings and a number, and invalid UTF-8,
 	// which a message can echo from the path, is written as U+FFFD.
 	data, _ := jsonv2.Marshal(struct {
 		Error errorBody `json:"error"`
 	}{body}, answerOptions)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(append(data, '\n'))
+	return data
 }
 
 // recorder keeps the status a handler wrote, for the request log.

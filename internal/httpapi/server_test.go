@@ -263,6 +263,44 @@ func TestCrossOriginPurge(t *testing.T) {
 	}
 }
 
+// TestMountedHandler checks that a handler mounted beside the routes, as MCP
+// is, gets the same refusals and request log.
+func TestMountedHandler(t *testing.T) {
+	t.Parallel()
+	t.Run("behind the server's protection", func(t *testing.T) {
+		a := newAPI(t)
+		reached := 0
+		a.srv.Mount("/mcp", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached++
+			w.WriteHeader(http.StatusAccepted)
+		}))
+		for _, tt := range []struct {
+			name, host, site string
+			want             int
+		}{
+			{"local", "127.0.0.1:8090", "", 202},
+			{"rebound host", "untrusted.example", "", 403},
+			{"cross-site", "127.0.0.1:8090", "cross-site", 403},
+		} {
+			r := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{}`))
+			r.Host = tt.host
+			r.Header.Set("Sec-Fetch-Site", tt.site)
+			ctx := logging.ContextWithLogger(r.Context(), logging.New(a.log, slog.LevelInfo))
+			w := httptest.NewRecorder()
+			a.srv.ServeHTTP(w, r.WithContext(ctx))
+			if w.Code != tt.want {
+				t.Errorf("%s: status = %d %s, want %d", tt.name, w.Code, w.Body, tt.want)
+			}
+		}
+		if reached != 1 {
+			t.Errorf("the handler ran %d times, want only for the local request", reached)
+		}
+		if n := strings.Count(a.log.String(), `"route":"/mcp"`); n != 3 {
+			t.Errorf("logged %d requests for /mcp, want 3:\n%s", n, a.log)
+		}
+	})
+}
+
 func TestInvalidUTF8Answers(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)

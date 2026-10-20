@@ -18,13 +18,15 @@ See proposal.md for why, and the specs for the behaviour. `todos serve` runs `ht
 
 ### Try the SDK first
 
-The first task is a spike: the SDK's handler mounted on `todos serve` with `get_todo` only, registered with `claude mcp add --transport http`, and called from a Claude Code session. It checks the three things the rest depends on: stateless mode works with Claude Code, Claude Code sends no `Origin` or `Sec-Fetch-Site` that the cross-origin check would refuse, and the request's context, which holds the logger, reaches the tool handler. If any fails, the change stops and is revised; the fallback is the community `mark3labs/mcp-go`, or writing the small part of the protocol we use.
+The first task is a spike: the SDK's handler mounted on `todos serve` with `get_todo` only, connected over HTTP through a scratch `--mcp-config`, and called from a Claude Code session. It checks the three things the rest depends on: stateless mode works with Claude Code, Claude Code sends no `Origin` or `Sec-Fetch-Site` that the cross-origin check would refuse, and the request's context, which holds the logger, reaches the tool handler. If any fails, the change stops and is revised; the fallback is the community `mark3labs/mcp-go`, or writing the small part of the protocol we use.
 
 ### Stateless Streamable HTTP, JSON responses
 
 `mcp.NewStreamableHTTPHandler` with `Stateless: true` and `JSONResponse: true`. Each POST gets a temporary session, so there is no session table to lose when launchd restarts the server or a deploy replaces it, and a client never has to reconnect. The SDK answers GET and DELETE with 405 in this mode. JSON responses fit tools that answer at once; nothing streams.
 
 Alternative: sessions. They are needed only for requests from the server to the client, such as sampling or elicitation, and none is planned.
+
+The spike found that Claude Code speaks the 2026-07-28 revision: it probes with `server/discover` and, when the server advertises notifications, opens `subscriptions/listen`, a POST held open for them. The SDK's defaults advertise `tools.listChanged` and `logging`, so the stream opened and would have been cut by the server's 30 second write timeout, then reopened, for as long as a session lasted. The server sends no notifications, since its tools never change, so it advertises `tools` alone through `ServerOptions.Capabilities`, and Claude Code then opens no stream. Every request stays a short one that the write timeout fits.
 
 ### Mounted on the API server, behind its gate
 
@@ -64,7 +66,7 @@ Each tool handler is wrapped to log one entry when it finishes: the tool's name,
 
 Following `docs/testing.md`, MCP tests what MCP adds, in `internal/mcpserver`, against a real store in a temporary file:
 
-- Tool calls go through the handler over `httptest`, with the SDK's client where it can send the call, and as raw JSON-RPC POSTs where it cannot: a repeated key, a call with no `initialize`, and checking response headers.
+- Tool calls go through the API server with `/mcp` mounted, as raw JSON-RPC POSTs over `httptest`, so a test sends exactly the bytes it names, a repeated key included, and reads the response headers. No call is preceded by an `initialize`, which the stateless server does not need.
 - Covered here: the tool list and annotations, argument refusals, the view passed whole, results equal to the API's bodies, error results, instructions and the tool log.
 - Not tested again: view rules (`list-query`), store rules (`todo-store`) and the gate's checks (`http-api`). One test in `internal/httpapi` shows a mounted handler sits behind the gate, which is the "Behind the server's protection" scenario.
 - `todos serve` gets one assertion that `/mcp` answers an `initialize`, so the mount is wired.

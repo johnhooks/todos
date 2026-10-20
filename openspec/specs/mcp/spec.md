@@ -1,15 +1,20 @@
-## Purpose
+# mcp Specification
 
+## Purpose
 The MCP server `todos serve` provides at `/mcp`, so any Claude session connected to it can read the list through the same service and rules as the command line and the HTTP API: its transport and protection, tools, arguments, results, errors, instructions and log.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Serving MCP
-`todos serve` SHALL serve MCP at `/mcp`, on the same address as the HTTP API, over the Streamable HTTP transport. Each POST SHALL be answered on its own, with no session: the server SHALL NOT issue an `Mcp-Session-Id`, and a tool call SHALL be answered without an earlier `initialize` on the same connection, so a client keeps working across a server restart. A GET or DELETE on `/mcp` SHALL answer status 405. A request to `/mcp` SHALL pass the HTTP API's local request protection, its 1 MiB body limit and its request log before MCP reads it.
+`todos serve` SHALL serve MCP at `/mcp`, on the same address as the HTTP API, over the Streamable HTTP transport. Each POST SHALL be answered on its own, with no session: the server SHALL NOT issue an `Mcp-Session-Id`, and a tool call SHALL be answered without an earlier `initialize` on the same connection, so a client keeps working across a server restart. A GET or DELETE on `/mcp` SHALL answer status 405. The server SHALL advertise the tools capability alone, without list changes or logging, since it sends no notifications, so a client has no reason to hold a request open to listen for them. A request to `/mcp` SHALL pass the HTTP API's local request protection, its 1 MiB body limit and its request log before MCP reads it.
 
 #### Scenario: Tool list
 - **WHEN** a client initializes and lists the tools at `/mcp`
 - **THEN** the server answers with exactly the tools `Tools` names, and no `Mcp-Session-Id` header
+
+#### Scenario: Nothing to listen for
+- **WHEN** a client initializes at `/mcp`
+- **THEN** the capabilities hold `tools` with no `listChanged`, and no `logging`
 
 #### Scenario: Call without a session
 - **WHEN** a `tools/call` for `get_todo` is sent to `/mcp` with no earlier `initialize`

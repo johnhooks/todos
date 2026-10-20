@@ -1,0 +1,184 @@
+package mcpserver
+
+import (
+	"context"
+	jsonv2 "encoding/json/v2"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"todos/internal/errs"
+	"todos/internal/query"
+	"todos/internal/store"
+)
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func (e *env) add(in store.NewIssue) int64 {
+	e.t.Helper()
+	is, err := e.st.AddIssue(context.Background(), in)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return is.ID
+}
+
+func TestGetTodoScenarios(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEnv(t)
+	parent := e.add(store.NewIssue{Title: "Ship the release"})
+	id := e.add(store.NewIssue{Title: "Reply on ABC-123", ParentID: parent, Links: []string{"https://github.com/acme/repo/pull/12"}})
+	e.add(store.NewIssue{Title: "Draft the reply", ParentID: id})
+	blocker := e.add(store.NewIssue{Title: "Wait for QA"})
+	if _, err := e.st.AddComment(ctx, id, "Asked in the thread"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.AddRelation(ctx, blocker, store.RelationBlocks, id); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("issue with its connections", func(t *testing.T) {
+		r := e.call("get_todo", `{"id":`+itoa(id)+`}`)
+		subs, _ := r.get("sub_issues").([]any)
+		links, _ := r.get("links").([]any)
+		comments, _ := r.get("comments").([]any)
+		relations, _ := r.get("relations").([]any)
+		if r.isError || r.get("parent.id") != float64(parent) || len(subs) != 1 || len(comments) != 1 ||
+			len(links) != 1 || links[0].(map[string]any)["ref"] != "acme/repo#12" {
+			t.Fatalf("answered %s", r.text)
+		}
+		if len(relations) != 1 || relations[0].(map[string]any)["kind"] != "blocked_by" ||
+			relations[0].(map[string]any)["issue_id"] != float64(blocker) {
+			t.Errorf("relations = %v", relations)
+		}
+	})
+
+	t.Run("unknown issue", func(t *testing.T) {
+		_, want := e.st.GetIssue(ctx, 99)
+		r := e.call("get_todo", `{"id":99}`)
+		refused(t, r, errs.CodeNotFound, "")
+		if _, msg := errs.Public(want); r.get("error.message") != msg {
+			t.Errorf("message = %v, want the store's %q", r.get("error.message"), msg)
+		}
+	})
+
+	t.Run("id that is not a whole number above 0", func(t *testing.T) {
+		for _, args := range []string{`{"id":0}`, `{"id":-1}`, `{"id":1.5}`, `{}`} {
+			refused(t, e.call("get_todo", args), errs.CodeInvalid, "id")
+		}
+	})
+
+	t.Run("same answer as the http api", func(t *testing.T) {
+		r := e.call("get_todo", `{"id":`+itoa(id)+`}`)
+		var fromText, fromAPI map[string]any
+		if err := jsonv2.Unmarshal([]byte(r.text), &fromText); err != nil {
+			t.Fatal(err)
+		}
+		w := e.serve("GET", "/api/issues/"+itoa(id), "")
+		if err := jsonv2.Unmarshal(w.Body.Bytes(), &fromAPI); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(r.structured, fromAPI) || !reflect.DeepEqual(fromText, fromAPI) {
+			t.Errorf("tool answered %s, the API %s", r.text, w.Body)
+		}
+	})
+}
+
+func TestListTodosScenarios(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEnv(t)
+	open := e.add(store.NewIssue{Title: "Open", OwedTo: "Sam"})
+	waitingOnSam := e.add(store.NewIssue{Title: "Waiting on Sam", Status: store.StatusWaiting, WaitingOn: "Sam"})
+	e.add(store.NewIssue{Title: "Waiting on Alex", Status: store.StatusWaiting, WaitingOn: "Alex"})
+	e.add(store.NewIssue{Title: "Done", Status: store.StatusDone})
+	e.add(store.NewIssue{Title: "Snoozed", SnoozedUntil: "2099-01-01"})
+	deleted := e.add(store.NewIssue{Title: "Deleted"})
+	if err := e.st.DeleteIssue(ctx, deleted); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(r result) []int64 {
+		var out []int64
+		items, _ := r.get("items").([]any)
+		for _, it := range items {
+			out = append(out, int64(it.(map[string]any)["id"].(float64)))
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	t.Run("default list", func(t *testing.T) {
+		r := e.call("list_todos", "")
+		if got := ids(r); r.isError || len(got) != 3 || !slices.Contains(got, open) || !slices.Contains(got, waitingOnSam) {
+			t.Fatalf("answered %s", r.text)
+		}
+		filters, _ := r.get("view.filters").([]any)
+		var fields []string
+		for _, f := range filters {
+			fields = append(fields, f.(map[string]any)["field"].(string))
+		}
+		slices.Sort(fields)
+		if !slices.Equal(fields, []string{"deleted", "snoozed", "status"}) || r.get("total") != float64(3) {
+			t.Errorf("view as applied = %v, total %v", r.get("view"), r.get("total"))
+		}
+	})
+
+	t.Run("two filters", func(t *testing.T) {
+		r := e.call("list_todos", `{"view":{"filters":[
+			{"field":"status","operator":"is","value":"waiting"},
+			{"field":"person","operator":"is","value":"Sam"}]}}`)
+		if got := ids(r); !slices.Equal(got, []int64{waitingOnSam}) {
+			t.Errorf("answered %s", r.text)
+		}
+	})
+
+	t.Run("error about a filter", func(t *testing.T) {
+		r := e.call("list_todos", `{"view":{"filters":[
+			{"field":"status","operator":"is","value":"open"},
+			{"field":"priority","operator":"is","value":"critical"}]}}`)
+		refused(t, r, errs.CodeInvalid, "filters[1]")
+		detail, _ := r.get("error.filter.detail").(string)
+		if r.get("error.filter.index") != float64(1) || detail == "" || strings.HasPrefix(detail, "Filter 2") {
+			t.Errorf("filter = %v", r.get("error.filter"))
+		}
+	})
+
+	t.Run("fields named in the description", func(t *testing.T) {
+		samples := map[string]any{
+			"status": "open", "priority": "high", "project_id": 1, "parent_id": 1, "labels": "team",
+			"person": "Sam", "link": "acme/repo#12", "due_on": "2026-10-20", "created_at": "2026-10-20",
+			"updated_at": "2026-10-20", "closed_at": "2026-10-20", "snoozed": true, "blocked": true, "deleted": true,
+		}
+		for _, f := range issueFields {
+			if !strings.Contains(listTodosTool.Description, "- "+f.name+" (") {
+				t.Errorf("the description does not name %s", f.name)
+			}
+			sample, ok := samples[f.name]
+			if !ok {
+				t.Errorf("no sample value for %s", f.name)
+				continue
+			}
+			for _, op := range f.ops {
+				value := sample
+				switch {
+				case op == query.OpIsAny || op == query.OpIsNone || op == query.OpIsAll:
+					value = []any{sample}
+				case slices.Contains(f.ops, query.OpOn) && (op == query.OpIs || op == query.OpIsNot):
+					value = nil
+				}
+				v, _ := jsonv2.Marshal(map[string]any{"filters": []any{map[string]any{"field": f.name, "operator": op, "value": value}}})
+				if r := e.call("list_todos", `{"view":`+string(v)+`}`); r.isError {
+					t.Errorf("%s %s: %s", f.name, op, r.text)
+				}
+			}
+		}
+		for _, s := range issueSorts {
+			if r := e.call("list_todos", `{"view":{"sort":{"field":"`+s+`"}}}`); r.isError {
+				t.Errorf("sort by %s: %s", s, r.text)
+			}
+		}
+	})
+}

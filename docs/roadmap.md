@@ -10,6 +10,12 @@ One place for the follow-ups that come out of reviews, investigations and
 conversations, so they are not forgotten. Each item says what to do, links to where it
 came from, and shows whether it is waiting on someone else.
 
+It is a manager's personal layer over the tools the work lives in: closer to Things
+than to Linear in how it is used, with deep integrations Things lacks. Linear is where
+the people doing the work track it, and it has no private place for notes and
+expectations on someone else's issue, nor for work that never reaches it. So Linear,
+GitHub and Slack are linked and their state is kept current, never copied.
+
 Done when:
 
 - any Claude session, in any repo and on any device, can add an item in one call and
@@ -91,17 +97,18 @@ so each behaves the same and none reaches the database another way.
 |---|---|---|
 | `add-service-interface` | The store's operations behind one Go interface; the command line calls it instead of the store | done |
 | `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the `worker` spec (error shape, input checks, path ids, views in `?view=`, health); an HTTP client, so the command line works against a server | done |
-| `add-mcp-server` | MCP at `/mcp` on `todos serve`, stateless, with the Go MCP SDK tried against Claude Code first: `list_todos` taking a view, `get_todo` with everything connected to the issue; results in the HTTP API's JSON | proposed |
+| `add-mcp-server` | MCP at `/mcp` on `todos serve`, stateless, with the Go MCP SDK tried against Claude Code first: `list_todos` taking a view, `get_todo` with everything connected to the issue; results in the HTTP API's JSON | done |
 | `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link`; `update_todo` requires the `updated_at` it read and the store refuses a stale update; the capture rule in the server's instructions | proposed |
 | `add-auth` | Sign-in built in: `internal/auth` as an OAuth authorization server on `auth.johnhooks.dev` (GitHub login, client registration, PKCE, consent, signed tokens, refresh); the HTTP API and MCP accept only its tokens, for the one allowed user; the command line signs in | planned |
 | `deploy-server` | The first deploy, behind sign-in, where work allows: TLS, backups, keeping it running, its name | planned |
-| `add-link-refresh` | Link state kept current: `stale_links` and `record_link_state` for agents; whether the server also refreshes GitHub and Linear is decided with where it runs | planned |
+| `add-link-refresh` | Link state kept current: `stale_links` and `record_link_state` for agents; a Linear issue's state and assignee kept, and the assignee filterable, so the list shows whose work an item depends on; whether the server also refreshes GitHub and Linear is decided with where it runs | planned |
 
 ### 5. Web
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-web-list` | Pages served by `todos serve` with htmx: Open, Waiting by person, Done today; search through the view | planned |
+| `add-today-someday` | Things' Today and Someday: pick an item for today, and set one aside with no date, out of the list until it is brought back; how both are stored, and how they sit with snooze and due dates, is decided when it is proposed | planned |
+| `add-web-list` | Pages served by `todos serve` with htmx, in Things' shape: Today (picked, due or overdue, and snoozes ending today), Upcoming, Waiting by person, Someday, and a Logbook of what closed, by day; search through the view | planned |
 | `add-web-actions` | Quick add with pasted URLs; done, wait, drop inline; notes with tickable checkboxes | planned |
 
 ## Later
