@@ -163,7 +163,7 @@ func TestPersonView(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	sam := mustPerson(t, s, NewPerson{Name: "sam Lee", GitHub: "samlee", Email: "sam@example.com", Notes: "Quarterly goals: ship billing"})
-	alex := mustPerson(t, s, NewPerson{Name: "Alex Kim", SlackID: "U0123ABCD"})
+	alex := mustPerson(t, s, NewPerson{Name: "Alex Kim", SlackID: "U0123ABCD", PrivateNotes: "Moving teams in the reorg"})
 	jo := mustPerson(t, s, NewPerson{Name: "Jo Park"})
 	if err := s.DeletePerson(ctx, jo.ID); err != nil {
 		t.Fatal(err)
@@ -180,6 +180,7 @@ func TestPersonView(t *testing.T) {
 		{name: "no email", view: query.View{Filters: []query.Filter{query.Is("email", nil)}}, want: []Person{alex}},
 		{name: "search in notes", view: query.View{Search: "quarterly"}, want: []Person{sam}},
 		{name: "search in email", view: query.View{Search: "EXAMPLE.com"}, want: []Person{sam}},
+		{name: "search leaves out private notes", view: query.View{Search: "reorg"}, want: []Person{}},
 		{name: "deleted", view: query.View{Filters: []query.Filter{query.Is("deleted", true)}}, want: []Person{jo}},
 		{name: "sort by name descending", view: query.View{Sort: &query.Sort{Field: "name", Direction: query.Desc}}, want: []Person{sam, alex}},
 	}
@@ -379,8 +380,34 @@ func TestPersonTextValues(t *testing.T) {
 	if _, err := s.CreatePerson(ctx, NewPerson{Name: "Sam\tLee"}); !errors.Is(err, errs.Invalid) || errs.FieldOf(err) != "name" {
 		t.Errorf("tab in name: error = %v (field %q), want invalid naming name", err, errs.FieldOf(err))
 	}
-	p := mustPerson(t, s, NewPerson{Name: "Sam Lee", Notes: "Goals:\r\n\tship billing"})
-	if p.Notes != "Goals:\n\tship billing" {
-		t.Errorf("notes = %q, want \\n line breaks and the tab kept", p.Notes)
+	p := mustPerson(t, s, NewPerson{Name: "Sam Lee", Notes: "Goals:\r\n\tship billing", PrivateNotes: "Lead role?\r\n\tsoon"})
+	if p.Notes != "Goals:\n\tship billing" || p.PrivateNotes != "Lead role?\n\tsoon" {
+		t.Errorf("notes = %q and %q, want \\n line breaks and the tabs kept", p.Notes, p.PrivateNotes)
 	}
+	if _, err := s.UpdatePerson(ctx, p.ID, PersonPatch{PrivateNotes: ptr("a\x1bb")}); !errors.Is(err, errs.Invalid) || errs.FieldOf(err) != "private_notes" {
+		t.Errorf("escape in private notes: error = %v (field %q), want invalid naming private_notes", err, errs.FieldOf(err))
+	}
+}
+
+func TestPrivateNotes(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("both kinds of notes", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", Notes: "Owns the billing service", PrivateNotes: "Ready for a lead role"})
+		got, err := s.GetPerson(ctx, p.ID)
+		if err != nil || got.Notes != "Owns the billing service" || got.PrivateNotes != "Ready for a lead role" {
+			t.Errorf("GetPerson() = %+v, %v; want each kind of notes in its field", got, err)
+		}
+	})
+
+	t.Run("clearing private notes", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", Notes: "Owns the billing service", PrivateNotes: "Ready for a lead role"})
+		got, err := s.UpdatePerson(ctx, p.ID, PersonPatch{PrivateNotes: ptr("")})
+		if err != nil || got.PrivateNotes != "" || got.Notes != "Owns the billing service" {
+			t.Errorf("UpdatePerson() = %+v, %v; want no private notes and the notes kept", got, err)
+		}
+	})
 }

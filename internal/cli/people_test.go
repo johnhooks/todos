@@ -52,6 +52,34 @@ func TestPeople(t *testing.T) {
 		}
 	})
 
+	t.Run("private notes shown apart", func(t *testing.T) {
+		newDB(t)
+		p := personJSON(t, "add", "Sam Lee", "--notes", "Owns the billing service", "--private-notes", "Ready for a lead role")
+		out := mustRun(t, "person", "show", itoa(p.ID)).stdout
+		notes, private := strings.Index(out, "\nNotes:\n  Owns the billing service"), strings.Index(out, "\nPrivate notes:\n  Ready for a lead role")
+		if notes < 0 || private < notes {
+			t.Errorf("show =\n%s\nwant the notes, then the private notes under their own heading", out)
+		}
+		if p.PrivateNotes != "Ready for a lead role" {
+			t.Errorf("JSON private_notes = %q", p.PrivateNotes)
+		}
+	})
+
+	t.Run("both notes from standard input", func(t *testing.T) {
+		newDB(t)
+		p := personJSON(t, "add", "Sam Lee", "--notes", "kept")
+		r := runWith(t, context.Background(), "new\n", time.Now, "person", "edit", itoa(p.ID), "--notes", "-", "--private-notes", "-")
+		if r.code != 2 {
+			t.Errorf("exit %d, stderr %q; want 2", r.code, r.stderr)
+		}
+		if got := personJSON(t, "show", itoa(p.ID)); got.Notes != "kept" || got.PrivateNotes != "" {
+			t.Errorf("person = %+v, want it unchanged", got)
+		}
+		if r := runWith(t, context.Background(), "new\n", time.Now, "person", "add", "Alex Kim", "--notes", "-", "--private-notes", "-"); r.code != 2 {
+			t.Errorf("add: exit %d, stderr %q; want 2", r.code, r.stderr)
+		}
+	})
+
 	t.Run("purge without confirmation", func(t *testing.T) {
 		newDB(t)
 		p := personJSON(t, "add", "Sam Lee")

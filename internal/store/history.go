@@ -209,12 +209,13 @@ func (r projectRow) fields() map[string]any {
 
 func (r personRow) fields() map[string]any {
 	return map[string]any{
-		"name":      nullString(r.Name),
-		"email":     nullString(r.Email),
-		"github":    nullString(r.GitHub),
-		"linear_id": nullString(r.LinearID),
-		"slack_id":  nullString(r.SlackID),
-		"notes":     nullString(r.Notes),
+		"name":          nullString(r.Name),
+		"email":         nullString(r.Email),
+		"github":        nullString(r.GitHub),
+		"linear_id":     nullString(r.LinearID),
+		"slack_id":      nullString(r.SlackID),
+		"notes":         nullString(r.Notes),
+		"private_notes": nullString(r.PrivateNotes),
 	}
 }
 

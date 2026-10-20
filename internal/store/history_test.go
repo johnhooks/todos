@@ -561,6 +561,19 @@ func TestPersonChanges(t *testing.T) {
 		}
 	})
 
+	t.Run("private notes in history", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
+		if _, err := s.UpdatePerson(ctx, p.ID, PersonPatch{PrivateNotes: ptr("Ready for a lead role")}); err != nil {
+			t.Fatal(err)
+		}
+		sets := history(t, s, byPerson(p.ID))
+		c := sets[len(sets)-1].Changes[0]
+		if want := map[string]FieldDiff{"private_notes": {nil, "Ready for a lead role"}}; c.Kind != PersonUpdated || !sameFields(c.Fields, want) {
+			t.Errorf("latest change = %s %v, want person_updated %v", c.Kind, c.Fields, want)
+		}
+	})
+
 	t.Run("deleting and restoring", func(t *testing.T) {
 		s, _ := newTestStore(t)
 		p := mustPerson(t, s, NewPerson{Name: "Sam Lee"})

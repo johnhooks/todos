@@ -19,59 +19,65 @@ import (
 // Person is someone issues wait on or are owed to, known by an id in each
 // service the work lives in. Email and GitHub login are kept as written.
 type Person struct {
-	ID        int64
-	Name      string
-	Email     string
-	GitHub    string
-	LinearID  string // lowercase
-	SlackID   string // capitals
-	Notes     string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	DeletedAt time.Time // zero while live
-}
-
-type NewPerson struct {
+	ID       int64
 	Name     string
 	Email    string
 	GitHub   string
-	LinearID string
-	SlackID  string
+	LinearID string // lowercase
+	SlackID  string // capitals
 	Notes    string
+	// PrivateNotes are the owner's alone: no search reads them, and no tool
+	// that serves an agent passes them on.
+	PrivateNotes string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	DeletedAt    time.Time // zero while live
+}
+
+type NewPerson struct {
+	Name         string
+	Email        string
+	GitHub       string
+	LinearID     string
+	SlackID      string
+	Notes        string
+	PrivateNotes string
 }
 
 // PersonPatch changes the fields it sets; an empty identity or notes clears it.
 type PersonPatch struct {
-	Name     *string
-	Email    *string
-	GitHub   *string
-	LinearID *string
-	SlackID  *string
-	Notes    *string
+	Name         *string
+	Email        *string
+	GitHub       *string
+	LinearID     *string
+	SlackID      *string
+	Notes        *string
+	PrivateNotes *string
 }
 
 type personRow struct {
-	Name      string
-	Email     string
-	GitHub    string
-	LinearID  string
-	SlackID   string
-	Notes     string
-	DeletedAt string
+	Name         string
+	Email        string
+	GitHub       string
+	LinearID     string
+	SlackID      string
+	Notes        string
+	PrivateNotes string
+	DeletedAt    string
 }
 
 func (s *Store) CreatePerson(ctx context.Context, in NewPerson) (Person, error) {
 	var id int64
 	err := s.write(ctx, "create_person", func(tx *sql.Tx, now string) (bool, error) {
-		row := personRow{Name: in.Name, Email: in.Email, GitHub: in.GitHub, LinearID: in.LinearID, SlackID: in.SlackID, Notes: in.Notes}
+		row := personRow{Name: in.Name, Email: in.Email, GitHub: in.GitHub, LinearID: in.LinearID, SlackID: in.SlackID, Notes: in.Notes, PrivateNotes: in.PrivateNotes}
 		if err := applyPersonRules(ctx, tx, 0, &personRow{}, &row, true); err != nil {
 			return false, err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO people
-			(name, name_key, email, email_key, github, github_key, linear_id, slack_id, notes, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			(name, name_key, email, email_key, github, github_key, linear_id, slack_id, notes, private_notes, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			row.Name, fold(row.Name), nullString(row.Email), nullString(fold(row.Email)), nullString(row.GitHub), nullString(fold(row.GitHub)),
-			nullString(row.LinearID), nullString(row.SlackID), row.Notes, now, now)
+			nullString(row.LinearID), nullString(row.SlackID), row.Notes, row.PrivateNotes, now, now)
 		if err != nil {
 			return false, fmt.Errorf("could not insert person, %w", err)
 		}
@@ -98,7 +104,7 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) (Pers
 			to   *string
 		}{
 			{p.Name, &row.Name}, {p.Email, &row.Email}, {p.GitHub, &row.GitHub},
-			{p.LinearID, &row.LinearID}, {p.SlackID, &row.SlackID}, {p.Notes, &row.Notes},
+			{p.LinearID, &row.LinearID}, {p.SlackID, &row.SlackID}, {p.Notes, &row.Notes}, {p.PrivateNotes, &row.PrivateNotes},
 		} {
 			if f.from != nil {
 				*f.to = *f.from
@@ -111,9 +117,9 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) (Pers
 			return false, nil
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE people SET name = ?, name_key = ?, email = ?, email_key = ?, github = ?, github_key = ?,
-			linear_id = ?, slack_id = ?, notes = ?, updated_at = ? WHERE id = ?`,
+			linear_id = ?, slack_id = ?, notes = ?, private_notes = ?, updated_at = ? WHERE id = ?`,
 			row.Name, fold(row.Name), nullString(row.Email), nullString(fold(row.Email)), nullString(row.GitHub), nullString(fold(row.GitHub)),
-			nullString(row.LinearID), nullString(row.SlackID), row.Notes, now, id)
+			nullString(row.LinearID), nullString(row.SlackID), row.Notes, row.PrivateNotes, now, id)
 		if err != nil {
 			return false, fmt.Errorf("could not update person, %w", err)
 		}
@@ -162,6 +168,9 @@ func applyPersonRules(ctx context.Context, tx *sql.Tx, id int64, old, row *perso
 		*f.v = v
 	}
 	if row.Notes, err = setText(isNew, old.Notes, "notes", "Notes", row.Notes); err != nil {
+		return err
+	}
+	if row.PrivateNotes, err = setText(isNew, old.PrivateNotes, "private_notes", "Private notes", row.PrivateNotes); err != nil {
 		return err
 	}
 
@@ -244,8 +253,8 @@ func (s *Store) PersonByName(ctx context.Context, name string) (_ Person, err er
 func loadPersonRow(ctx context.Context, q queryer, id int64) (personRow, error) {
 	var r personRow
 	var email, github, linear, slack, deleted sql.NullString
-	err := q.QueryRowContext(ctx, `SELECT name, email, github, linear_id, slack_id, notes, deleted_at FROM people WHERE id = ?`, id).
-		Scan(&r.Name, &email, &github, &linear, &slack, &r.Notes, &deleted)
+	err := q.QueryRowContext(ctx, `SELECT name, email, github, linear_id, slack_id, notes, private_notes, deleted_at FROM people WHERE id = ?`, id).
+		Scan(&r.Name, &email, &github, &linear, &slack, &r.Notes, &r.PrivateNotes, &deleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, errs.New(errs.PersonNotFound, fmt.Sprintf("Person %d does not exist.", id))
 	}
@@ -279,13 +288,13 @@ func deletedPerson(ctx context.Context, q queryer, id int64) (personRow, error) 
 	return r, nil
 }
 
-const personColumns = `p.id, p.name, p.email, p.github, p.linear_id, p.slack_id, p.notes, p.created_at, p.updated_at, p.deleted_at`
+const personColumns = `p.id, p.name, p.email, p.github, p.linear_id, p.slack_id, p.notes, p.private_notes, p.created_at, p.updated_at, p.deleted_at`
 
 func scanPerson(sc interface{ Scan(...any) error }, extra ...any) (Person, error) {
 	var p Person
 	var created, updated string
 	var email, github, linear, slack, deleted sql.NullString
-	if err := sc.Scan(append([]any{&p.ID, &p.Name, &email, &github, &linear, &slack, &p.Notes, &created, &updated, &deleted}, extra...)...); err != nil {
+	if err := sc.Scan(append([]any{&p.ID, &p.Name, &email, &github, &linear, &slack, &p.Notes, &p.PrivateNotes, &created, &updated, &deleted}, extra...)...); err != nil {
 		return p, err
 	}
 	p.Email, p.GitHub, p.LinearID, p.SlackID = email.String, github.String, linear.String, slack.String

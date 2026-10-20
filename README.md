@@ -42,7 +42,8 @@ todos project add Billing --target 2026-11-30
 todos add "Draft plan" --project billing
 todos person add "Sam Lee" --github @samlee --slack-id U0123ABCD
 todos person list --github samlee   # by id as written, or --email, --linear-id, --slack-id
-todos person edit "sam lee" --notes -   # notes from standard input
+todos person edit "sam lee" --notes -   # notes from standard input; agents may read them
+todos person edit 3 --private-notes "Ready for a lead role"   # for you alone, never given to an agent
 ```
 
 Every list is a view: filters, a sort and a page, in a shape inspired by
@@ -101,7 +102,7 @@ POST /api/projects                                     name, description, status
 GET  PATCH DELETE /api/projects/{id}
 POST /api/projects/{id}/restore  /api/projects/{id}/purge
 GET  /api/projects/named/{name}                        ignoring case, deleted or not
-POST /api/people                                       name, email, github, linear_id, slack_id, notes
+POST /api/people                                       name, email, github, linear_id, slack_id, notes, private_notes
 GET  PATCH DELETE /api/people/{id}
 POST /api/people/{id}/restore  /api/people/{id}/purge
 GET  /api/people/named/{name}                          ignoring case, deleted or not

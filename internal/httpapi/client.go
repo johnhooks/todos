@@ -389,7 +389,8 @@ func (c *Client) PurgeProject(ctx context.Context, id int64) error {
 }
 
 func (c *Client) CreatePerson(ctx context.Context, in store.NewPerson) (store.Person, error) {
-	body := newPersonBody{meta: metaOf(ctx), Name: in.Name, Email: in.Email, GitHub: in.GitHub, LinearID: in.LinearID, SlackID: in.SlackID, Notes: in.Notes}
+	body := newPersonBody{meta: metaOf(ctx), Name: in.Name, Email: in.Email, GitHub: in.GitHub, LinearID: in.LinearID, SlackID: in.SlackID,
+		Notes: in.Notes, PrivateNotes: in.PrivateNotes}
 	var j personJSON
 	err := c.do(ctx, "create_person", http.MethodPost, "/api/people", nil, body, &j)
 	return j.store(), err
@@ -420,7 +421,7 @@ func (c *Client) ListPeople(ctx context.Context, v query.View) (query.Page[store
 func (c *Client) UpdatePerson(ctx context.Context, id int64, p store.PersonPatch) (store.Person, error) {
 	body := personPatchBody{
 		meta: metaOf(ctx), Name: given(p.Name), Email: given(p.Email), GitHub: given(p.GitHub),
-		LinearID: given(p.LinearID), SlackID: given(p.SlackID), Notes: given(p.Notes),
+		LinearID: given(p.LinearID), SlackID: given(p.SlackID), Notes: given(p.Notes), PrivateNotes: given(p.PrivateNotes),
 	}
 	var j personJSON
 	err := c.do(ctx, "update_person", http.MethodPatch, personPath(id), nil, body, &j)

@@ -73,7 +73,7 @@ A path the server does not have SHALL answer status 404 with code `not_found`, a
 - **THEN** issue 4 gains the label `team/backend`
 
 ### Requirement: Request bodies
-A request body SHALL be a JSON object using the command line's snake_case names: `title`, `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `parent_id` and `project_id` for an issue, with `source` and `links` only when adding one; `name`, `description`, `status` and `target_on` for a project; `name`, `email`, `github`, `linear_id`, `slack_id` and `notes` for a person. Every write SHALL also accept `reason` and `via`, and a write that takes nothing else SHALL accept an absent body. A key the route does not take, a key given twice, a value of the wrong JSON type, a body that is not valid JSON, and a body that is not an object, null included, SHALL be refused as invalid, naming the key, before anything changes. In a patch, an omitted key SHALL leave its field unchanged and null SHALL clear it: an issue's `notes`, `priority`, `waiting_on`, `owed_to`, `due_on` and `snoozed_until`, its `parent_id`, making it top level, and its `project_id`; a project's `description` and `target_on`; a person's `email`, `github`, `linear_id`, `slack_id` and `notes`. Null for a field that cannot be empty, such as `title`, `name` or `status`, SHALL be refused as invalid, naming it. A body larger than 1 MiB SHALL be refused with status 413 and code `too_large`.
+A request body SHALL be a JSON object using the command line's snake_case names: `title`, `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `parent_id` and `project_id` for an issue, with `source` and `links` only when adding one; `name`, `description`, `status` and `target_on` for a project; `name`, `email`, `github`, `linear_id`, `slack_id`, `notes` and `private_notes` for a person. Every write SHALL also accept `reason` and `via`, and a write that takes nothing else SHALL accept an absent body. A key the route does not take, a key given twice, a value of the wrong JSON type, a body that is not valid JSON, and a body that is not an object, null included, SHALL be refused as invalid, naming the key, before anything changes. In a patch, an omitted key SHALL leave its field unchanged and null SHALL clear it: an issue's `notes`, `priority`, `waiting_on`, `owed_to`, `due_on` and `snoozed_until`, its `parent_id`, making it top level, and its `project_id`; a project's `description` and `target_on`; a person's `email`, `github`, `linear_id`, `slack_id`, `notes` and `private_notes`. Null for a field that cannot be empty, such as `title`, `name` or `status`, SHALL be refused as invalid, naming it. A body larger than 1 MiB SHALL be refused with status 413 and code `too_large`.
 
 #### Scenario: Unsupported edit
 - **WHEN** an issue is patched with a new `title` and `source`
@@ -112,7 +112,7 @@ A response body SHALL be JSON using the command line's snake_case names and SHAL
 
 #### Scenario: Adding a person
 - **WHEN** `POST /api/people` is sent with `{"name":"Sam Lee","github":"@samlee"}`
-- **THEN** the response is status 201 with the person named `Sam Lee`, `github` `samlee`, `email` an empty string and `deleted_at` null
+- **THEN** the response is status 201 with the person named `Sam Lee`, `github` `samlee`, `email`, `notes` and `private_notes` empty strings, and `deleted_at` null
 
 #### Scenario: Deleting a comment
 - **WHEN** `DELETE /api/comments/12` is requested for a comment on issue 4

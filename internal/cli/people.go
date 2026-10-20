@@ -14,22 +14,23 @@ import (
 )
 
 type personOut struct {
-	ID        int64      `json:"id"`
-	Name      string     `json:"name"`
-	Email     string     `json:"email,omitempty"`
-	GitHub    string     `json:"github,omitempty"`
-	LinearID  string     `json:"linear_id,omitempty"`
-	SlackID   string     `json:"slack_id,omitempty"`
-	Notes     string     `json:"notes,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
-	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	ID           int64      `json:"id"`
+	Name         string     `json:"name"`
+	Email        string     `json:"email,omitempty"`
+	GitHub       string     `json:"github,omitempty"`
+	LinearID     string     `json:"linear_id,omitempty"`
+	SlackID      string     `json:"slack_id,omitempty"`
+	Notes        string     `json:"notes,omitempty"`
+	PrivateNotes string     `json:"private_notes,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
 }
 
 func toPerson(p store.Person) personOut {
 	return personOut{
 		ID: p.ID, Name: p.Name, Email: p.Email, GitHub: p.GitHub, LinearID: p.LinearID, SlackID: p.SlackID, Notes: p.Notes,
-		CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(), DeletedAt: timePtr(p.DeletedAt),
+		PrivateNotes: p.PrivateNotes, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(), DeletedAt: timePtr(p.DeletedAt),
 	}
 }
 
@@ -71,7 +72,13 @@ func (a *app) personAddCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, argv []string) error {
 			var err error
 			in.Name = argv[0]
+			if in.Notes == "-" && in.PrivateNotes == "-" {
+				return usagef(bothFromStdin)
+			}
 			if in.Notes, err = a.text(in.Notes); err != nil {
+				return err
+			}
+			if in.PrivateNotes, err = a.text(in.PrivateNotes); err != nil {
 				return err
 			}
 			s, err := a.open(cmd.Context())
@@ -90,9 +97,13 @@ func (a *app) personAddCmd() *cobra.Command {
 	f.StringVar(&in.GitHub, "github", "", "GitHub login")
 	f.StringVar(&in.LinearID, "linear-id", "", "Linear user id, a UUID")
 	f.StringVar(&in.SlackID, "slack-id", "", "Slack member id, such as U0123ABCD")
-	f.StringVar(&in.Notes, "notes", "", "notes on them; - reads them from standard input")
+	f.StringVar(&in.Notes, "notes", "", "notes on them, which agents may read; - reads them from standard input")
+	f.StringVar(&in.PrivateNotes, "private-notes", "", "notes for you alone, never given to an agent; - reads them from standard input")
 	return cmd
 }
+
+// Standard input can be read once.
+const bothFromStdin = "--notes and --private-notes cannot both read standard input"
 
 // personFilterFlags are the person list flags that add filters; --view
 // stands in for all of them.
@@ -174,14 +185,17 @@ func (a *app) personShowCmd() *cobra.Command {
 }
 
 func (a *app) personEditCmd() *cobra.Command {
-	var name, email, github, linearID, slackID, notes string
+	var name, email, github, linearID, slackID, notes, privateNotes string
 	cmd := &cobra.Command{
 		Use:   "edit <person>",
 		Short: "Change a person's fields; an empty value clears an id or the notes",
 		Args:  args(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, argv []string) error {
-			if !anyChanged(cmd, "name", "email", "github", "linear-id", "slack-id", "notes") {
+			if !anyChanged(cmd, "name", "email", "github", "linear-id", "slack-id", "notes", "private-notes") {
 				return usagef("edit needs at least one field to change")
+			}
+			if notes == "-" && privateNotes == "-" {
+				return usagef(bothFromStdin)
 			}
 			ctx := cmd.Context()
 			s, err := a.open(ctx)
@@ -212,6 +226,12 @@ func (a *app) personEditCmd() *cobra.Command {
 				}
 				p.Notes = &notes
 			}
+			if changed("private-notes") {
+				if privateNotes, err = a.text(privateNotes); err != nil {
+					return err
+				}
+				p.PrivateNotes = &privateNotes
+			}
 			updated, err := s.UpdatePerson(ctx, id, p)
 			if err != nil {
 				return err
@@ -225,7 +245,8 @@ func (a *app) personEditCmd() *cobra.Command {
 	f.StringVar(&github, "github", "", "GitHub login")
 	f.StringVar(&linearID, "linear-id", "", "Linear user id, a UUID")
 	f.StringVar(&slackID, "slack-id", "", "Slack member id, such as U0123ABCD")
-	f.StringVar(&notes, "notes", "", "notes on them; - reads them from standard input")
+	f.StringVar(&notes, "notes", "", "notes on them, which agents may read; - reads them from standard input")
+	f.StringVar(&privateNotes, "private-notes", "", "notes for you alone, never given to an agent; - reads them from standard input")
 	return cmd
 }
 
@@ -343,5 +364,8 @@ func printPersonDetail(w io.Writer, p store.Person) {
 	tw.Flush()
 	if p.Notes != "" {
 		fmt.Fprintf(w, "\nNotes:\n%s\n", indent(cleanText(p.Notes)))
+	}
+	if p.PrivateNotes != "" {
+		fmt.Fprintf(w, "\nPrivate notes:\n%s\n", indent(cleanText(p.PrivateNotes)))
 	}
 }

@@ -25,6 +25,16 @@ func TestPeopleRoutes(t *testing.T) {
 				t.Errorf("person = %s, want no GitHub login and the email kept", r.raw)
 			}
 		}},
+		{"PATCH", "/api/people/2", `{"notes":"Owns billing","private_notes":"Lead role"}`, 200, func(t *testing.T, r reply) {
+			if r.field("private_notes") != "Lead role" {
+				t.Errorf("person = %s, want the private notes set", r.raw)
+			}
+		}},
+		{"PATCH", "/api/people/2", `{"private_notes":null}`, 200, func(t *testing.T, r reply) {
+			if r.field("private_notes") != "" || r.field("notes") != "Owns billing" {
+				t.Errorf("person = %s, want no private notes and the notes kept", r.raw)
+			}
+		}},
 		{"PATCH", "/api/people/2", `{"name":null}`, 400, func(t *testing.T, r reply) {
 			if r.field("error.field") != "name" {
 				t.Errorf("reply = %s", r.raw)

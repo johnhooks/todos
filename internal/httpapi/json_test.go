@@ -83,7 +83,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 	}
 	person := store.Person{
 		ID: 5, Name: "Sam Lee", Email: "sam@example.com", GitHub: "samlee", LinearID: "0f8b2c4e-3d1a-4b5c-9e7f-1a2b3c4d5e6f",
-		SlackID: "U0123ABCD", Notes: "Prefers async reviews.", CreatedAt: t0, UpdatedAt: t1, DeletedAt: t1,
+		SlackID: "U0123ABCD", Notes: "Prefers async reviews.", PrivateNotes: "Ready for a lead role.", CreatedAt: t0, UpdatedAt: t1, DeletedAt: t1,
 	}
 	changeset := store.Changeset{
 		ID: 8, At: t1, Op: "update_issue", Via: "cli", Reason: "shipped",
@@ -136,7 +136,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 	}{
 		"issue and its detail": {toDetail(detail), issueKeys + " parent sub_issues links comments relations"},
 		"project":              {toProject(project), "id name description status target_on open_issues closed_issues created_at updated_at closed_at deleted_at"},
-		"person":               {toPerson(person), "id name email github linear_id slack_id notes created_at updated_at deleted_at"},
+		"person":               {toPerson(person), "id name email github linear_id slack_id notes private_notes created_at updated_at deleted_at"},
 		"comment":              {toComment(detail.Comments[0]), "id issue_id body created_at"},
 		"link":                 {toLink(detail.Links[0]), "id issue_id kind ref url title state detail checked_at created_at"},
 		"relation":             {toRelation(detail.Relations[0]), "kind issue_id title status"},

@@ -167,7 +167,8 @@ func TestServicesAgree(t *testing.T) {
 		}},
 		{"create person", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.CreatePerson(ctx, store.NewPerson{Name: "Sam Lee", Email: "sam@example.com", GitHub: "@samlee",
-				LinearID: "0f8b2c4e-3d1a-4b5c-9e7f-1a2b3c4d5e6f", SlackID: "u0123abcd", Notes: "Prefers async reviews."})
+				LinearID: "0f8b2c4e-3d1a-4b5c-9e7f-1a2b3c4d5e6f", SlackID: "u0123abcd", Notes: "Prefers async reviews.",
+				PrivateNotes: "Ready for a lead role."})
 		}},
 		{"refuse a taken email", errs.PersonExists, func(ctx context.Context, s store.Service) (any, error) {
 			return s.CreatePerson(ctx, store.NewPerson{Name: "Alex Kim", Email: "SAM@example.com"})
@@ -179,7 +180,7 @@ func TestServicesAgree(t *testing.T) {
 			return s.ListPeople(ctx, query.View{Filters: []query.Filter{query.Is("github", "@SamLee")}})
 		}},
 		{"update person", "", func(ctx context.Context, s store.Service) (any, error) {
-			return s.UpdatePerson(ctx, 1, store.PersonPatch{GitHub: ptr(""), Notes: ptr("Prefers calls.")})
+			return s.UpdatePerson(ctx, 1, store.PersonPatch{GitHub: ptr(""), Notes: ptr("Prefers calls."), PrivateNotes: ptr("")})
 		}},
 		{"history of a person", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.History(ctx, query.View{Filters: []query.Filter{query.Is("person_id", 1)}})
