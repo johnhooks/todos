@@ -11,46 +11,8 @@ make build   # ./todos
 make dev     # todos serve under air, rebuilt and restarted on Go changes
 make test    # go test ./...
 make fmt     # gofmt -w cmd internal
-make check   # Go and Worker checks and tests; run before committing
+make check   # formatting, lint and tests; run before committing
 make fuzz    # fuzz link parsing and views, 30s each; FUZZTIME=5m for longer
-
-make worker-install   # the Worker's dependencies, with pnpm
-make worker-dev       # the Worker on http://localhost:8787
-```
-
-`worker/` is a Cloudflare Worker port of the store, parked as a reference since
-the app came back to Go (see `docs/plans/mcp-server.md`): TypeScript, with the
-list in one Durable Object's SQLite database. It needs Node 22 and pnpm. Its
-lists take the same view as the CLI's `--view`, as JSON in the `view` parameter:
-`GET /api/issues?view={"filters":[{"field":"status","operator":"is","value":"waiting"}]}`,
-URL-encoded, and likewise `/api/projects` and `/api/history`. `TIME_ZONE` in
-`worker/wrangler.jsonc` names the IANA zone whose days date filters and snoozes
-use; it is UTC unless changed. `HOME` names the home directory a `~/` path link
-is read under, since the Worker has none of its own; while it is empty, give
-links as absolute paths.
-
-Its routes take and return JSON with the CLI's snake_case names. Every write
-takes an optional `reason`, and a purge, which needs the record deleted first,
-answers 204:
-
-```text
-GET  /api/issues  /api/projects  /api/history          lists, through ?view=
-POST /api/issues                                       title, ..., parent_id, source, links
-GET  PATCH DELETE /api/issues/:id                      PATCH takes parent_id
-POST /api/issues/:id/restore  /api/issues/:id/purge
-GET  /api/issues/:id/history                           ?view=
-POST /api/issues/:id/comments                          body
-DELETE /api/comments/:id
-POST /api/comments/:id/restore  /api/comments/:id/purge
-PUT  DELETE /api/issues/:id/labels/:name
-GET  /api/labels                                       with open_issues
-POST DELETE /api/issues/:id/links                      url to add, link (URL, path or ref) to remove
-POST /api/issues/:id/relations                         kind (blocks, blocked_by, related, duplicate_of), issue_id
-DELETE /api/issues/:id/relations/:other
-POST /api/projects                                     name, description, status, target_on
-GET  PATCH DELETE /api/projects/:id
-POST /api/projects/:id/restore  /api/projects/:id/purge
-GET  /api/projects/named/:name                         ignoring case, deleted or not
 ```
 
 `make check` needs golangci-lint v2 built with Go 1.27 or later:

@@ -9,7 +9,7 @@ tmp_dir = ".air"
   bin = ".air/todos"
   args_bin = ["serve"]
   include_ext = ["go"]
-  exclude_dir = [".air", "tmp", "worker", "openspec", "docs", "testdata"]
+  exclude_dir = [".air", "tmp", "openspec", "docs", "testdata"]
   exclude_regex = ["_test\\.go$"]
   delay = 500
   # An interrupt lets requests in flight finish; every tool answers in

@@ -4,10 +4,6 @@ go 1.27.0
 
 toolchain go1.27.2
 
-// The Worker is a separate TypeScript project; its node_modules is no place
-// for ./... to look.
-ignore ./worker
-
 require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0

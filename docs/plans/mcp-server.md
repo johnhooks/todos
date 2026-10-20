@@ -25,7 +25,8 @@ Hosting the Go binary needs a server, HTTPS through a proxy, backups and sign-in
 something to run. Cloudflare covered them, with libraries for MCP servers and the OAuth
 MCP clients need, and JavaScript had official GitHub, Linear and Slack clients. So the
 store was ported to a Worker in TypeScript, with one Durable Object holding SQLite.
-The port reached parity with the Go store (`worker/`, and the `worker` spec).
+The port reached parity with the Go store; it has since been removed, and
+`git log -- worker` finds its last state.
 
 ## Why back to Go
 
@@ -75,12 +76,12 @@ The port reached parity with the Go store (`worker/`, and the `worker` spec).
   data.
 - **SQLite is enough.** Agents call the list now and then, not constantly; even ten of
   them stay far below what one SQLite writer handles.
-- **The Worker is parked.** `worker/` stays as a reference and a fallback, with its
-  checks still in `make check`, but nothing new is built there.
+- **The Worker is removed.** It was parked as a reference and a fallback, then fell
+  behind the Go app and was removed; `git log -- worker` finds it.
 
 ## Roads not taken
 
-- **Cloudflare Workers.** Built, and parked: see Why back to Go.
+- **Cloudflare Workers.** Built, then removed: see Why back to Go.
 - **The Worker's TypeScript on Node.** A small port, but it would leave the command
   line in Go and two codebases.
 - **A separate authorization server now (`../auth`).** It would serve other projects

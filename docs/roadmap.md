@@ -76,17 +76,18 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | `polish-cli-errors` | `--json` errors wherever the flag appears; help without side effects; one JSON error for several ids; plain messages; `relate` help; `project show` lists snoozed issues | done |
 | `fix-view-limit-defaults` | A list's default filters do not count toward the view limits, so a view returned as applied can always be passed back | done |
 
-### 3. Worker (parked)
+### 3. Worker (removed)
 
 The store was ported to a Cloudflare Worker in TypeScript, then the app came back to
-Go. `worker/` stays as a reference and a fallback; its checks still run in
-`make check`, and nothing new is built there.
+Go. The Worker was parked as a reference, fell behind the Go app, and was removed;
+`git log -- worker` finds its last state.
 
 | Change | Covers | Status |
 |---|---|---|
 | `add-worker-scaffold` | `worker/`: the `Workspace` Durable Object with the whole schema; issues, projects, labels, comments and history in hexagonal layers; a local HTTP API; Worker checks in `make check` | done |
 | `port-list-query` | Views for issues, projects and history as `list-query` describes; strict JSON for views; a `TIME_ZONE` setting for days | done |
 | `port-store-parity` | The rest of the Go store: links with a `HOME` setting for `~/` paths, relations and blocked issues, deleting, restoring and purging issues, comments and projects, moving issues between parents, project updates and lookups, the label list, and their RPC methods and HTTP routes | done |
+| `remove-worker` | `worker/` and its spec deleted, and `make check` Go only; the phase and its changes stay here as history, the code in git history | done |
 
 ### 4. Server and MCP
 
@@ -96,7 +97,7 @@ so each behaves the same and none reaches the database another way.
 | Change | Covers | Status |
 |---|---|---|
 | `add-service-interface` | The store's operations behind one Go interface; the command line calls it instead of the store | done |
-| `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the `worker` spec (error shape, input checks, path ids, views in `?view=`, health); an HTTP client, so the command line works against a server | done |
+| `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the Worker's (error shape, input checks, path ids, views in `?view=`, health) and now in the `http-api` spec; an HTTP client, so the command line works against a server | done |
 | `add-mcp-server` | MCP at `/mcp` on `todos serve`, stateless, with the Go MCP SDK tried against Claude Code first: `list_todos` taking a view, `get_todo` with everything connected to the issue; results in the HTTP API's JSON | done |
 | `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link`; `update_todo` requires the `updated_at` it read and the store refuses a stale update; the capture rule in the server's instructions | done |
 | `add-default-page-size` | `per_page` defaults to 30 for every list, from every entry point, so a list over closed or deleted issues, or history, does not come back whole unless asked for; `-1` for every match, 0 refused | done |
