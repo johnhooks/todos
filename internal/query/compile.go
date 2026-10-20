@@ -20,13 +20,13 @@ type Field struct {
 	Kind     Kind
 	Values   []string // the members of an Enum
 	Ops      []Operator
-	Nullable bool // is and isNot accept null, matching an empty field
+	Nullable bool // is and is_not accept null, matching an empty field
 
 	Column string           // the SQL compared, when Where is nil
 	Encode func(string) any // an Enum member's stored value, when it differs
 
 	// Where builds the clause for one filter from its decoded, encoded
-	// values: one for is, isNot and the date operators, several for the list
+	// values: one for is, is_not and the date operators, several for the list
 	// operators, none for null.
 	Where func(op Operator, vals []any) (string, []any)
 }
@@ -146,7 +146,7 @@ func Compile(v View, d Definition) (Compiled, error) {
 
 	switch {
 	case v.PerPage < EveryMatch:
-		return c, errs.Field("perPage", perPageRule)
+		return c, errs.Field("per_page", perPageRule)
 	case v.Page < 0:
 		return c, errs.Field("page", "page must be 1 or more.")
 	}
@@ -307,7 +307,7 @@ func (d Definition) filter(i int, f Filter) (string, []any, error) {
 	return clause, args, nil
 }
 
-// column compares a column field. isNot and isNone match an empty field, as
+// column compares a column field. is_not and is_none match an empty field, as
 // it equals none of the values.
 func (d Definition) column(field Field, op Operator, vals []any) (string, []any) {
 	col := field.Column
@@ -346,7 +346,7 @@ func (d Definition) column(field Field, op Operator, vals []any) (string, []any)
 // moment compares a stored time with a day or an instant. A day runs from
 // Start to just before End. An instant within a second compares with the
 // whole second that keeps the comparison exact: 09:00:00 is before
-// 09:00:00.5, so before reads up to the next second and beforeInc up to this
+// 09:00:00.5, so before reads up to the next second and before_inc up to this
 // one.
 func (d Definition) moment(col string, op Operator, m Moment) (string, []any) {
 	start, end := d.FormatTime(m.Start), d.FormatTime(m.End)

@@ -80,14 +80,14 @@ todos project add Billing --target 2026-11-30
 todos add "Draft plan" --project billing
 ```
 
-Every list is a view: filters, a sort and a page, in the shape of WordPress
-DataViews. `list`'s flags build one; `--view` takes one whole as JSON, inline
-or `-` for standard input, and `--json` prints the page with the view as
-applied, ready to pass back:
+Every list is a view: filters, a sort and a page, in a shape inspired by
+WordPress DataViews. `list`'s flags build one; `--view` takes one whole as
+JSON, inline or `-` for standard input, and `--json` prints the page with the
+view as applied, ready to pass back:
 
 ```shell
-echo '{"filters":[{"field":"priority","operator":"isAny","value":["urgent","high"]}],
-       "sort":{"field":"due_on","direction":"asc"},"perPage":20}' | todos list --view -
+echo '{"filters":[{"field":"priority","operator":"is_any","value":["urgent","high"]}],
+       "sort":{"field":"due_on","direction":"asc"},"per_page":20}' | todos list --view -
 ```
 
 Every command takes `--json`, and writes take `--reason`, which is kept in the

@@ -61,7 +61,7 @@ func TestListPaging(t *testing.T) {
 			t.Errorf("view = %+v, want the default sort and the three default filters", got.View)
 		}
 		raw := mustRun(t, "list", "--per-page", "20", "--json").stdout
-		for _, key := range []string{`"items"`, `"total"`, `"page"`, `"per_page"`, `"total_pages"`, `"view"`, `"perPage"`} {
+		for _, key := range []string{`"items"`, `"total"`, `"page"`, `"per_page"`, `"total_pages"`, `"view"`, `"per_page"`} {
 			if !strings.Contains(raw, key) {
 				t.Errorf("JSON lacks %s", key)
 			}
@@ -122,7 +122,7 @@ func TestListView(t *testing.T) {
 	addJSON(t, "low one", "-p", "low")
 
 	t.Run("from standard input", func(t *testing.T) {
-		view := `{"filters":[{"field":"priority","operator":"isAny","value":["urgent","high"]}]}`
+		view := `{"filters":[{"field":"priority","operator":"is_any","value":["urgent","high"]}]}`
 		r := runWith(t, context.Background(), view, time.Now, "list", "--view", "-", "--json")
 		if r.code != 0 {
 			t.Fatalf("exit %d: %s", r.code, r.stderr)

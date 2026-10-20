@@ -12,8 +12,8 @@ A list SHALL be asked for with a view holding: `search`, a string; `filters`, a 
 - **THEN** it returns what that list returns by default, in its default order
 
 #### Scenario: Key in another case
-- **WHEN** a list is asked for with the JSON view `{"PERPAGE":1}`
-- **THEN** it is rejected as invalid, naming `PERPAGE`
+- **WHEN** a list is asked for with the JSON view `{"PER_PAGE":1}`
+- **THEN** it is rejected as invalid, naming `PER_PAGE`
 
 #### Scenario: Repeated key
 - **WHEN** a list is asked for with the JSON view `{"per_page":2,"per_page":3}`
@@ -107,7 +107,7 @@ A list SHALL return its items together with the total number of records the view
 - **WHEN** issues are listed with an empty view
 - **THEN** the returned view holds the filters `status` `is_any` `open` and `waiting`, `snoozed` `is` false and `deleted` `is` false, and the sort `priority` `asc`
 
-#### Scenario: Huge perPage
+#### Scenario: Huge per_page
 - **WHEN** 3 issues match and `per_page` is 9223372036854775807
 - **THEN** all 3 are returned, with 1 page
 

@@ -15,7 +15,7 @@ func TestHistoryScenarios(t *testing.T) {
 		id := a.add(`{"title":"x","via":"cli"}`)
 		path := "/api/issues/" + itoa(id)
 		a.do("PATCH", path, `{"priority":"high","reason":"shipped"}`)
-		r := a.do("GET", path+"/history"+q(`{"sort":{"field":"at","direction":"desc"},"perPage":1}`), "")
+		r := a.do("GET", path+"/history"+q(`{"sort":{"field":"at","direction":"desc"},"per_page":1}`), "")
 		items := r.field("items").([]any)
 		if r.field("total").(float64) != 2 || r.field("total_pages").(float64) != 2 || len(items) != 1 {
 			t.Fatalf("page = %s", r.raw)
@@ -44,7 +44,7 @@ func TestHistoryViewReplay(t *testing.T) {
 			for i := range filters {
 				filters[i] = `{"field":"issue_id","operator":"is","value":` + itoa(id) + `}`
 			}
-			view := `{"perPage":1,"filters":[` + strings.Join(filters, ",") + `]}`
+			view := `{"per_page":1,"filters":[` + strings.Join(filters, ",") + `]}`
 			first := a.do("GET", path+"/history"+q(view), "")
 			if first.status != 200 {
 				t.Fatalf("first: %d %s", first.status, first.raw)

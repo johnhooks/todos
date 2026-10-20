@@ -129,7 +129,7 @@ func TestIssueViewLimits(t *testing.T) {
 		want    int
 		wantErr error
 	}{
-		// Only l0 and l1 exist, so isAll over 500 matches nothing; isAll
+		// Only l0 and l1 exist, so is_all over 500 matches nothing; is_all
 		// over the two that exist shows the long chain still matches.
 		{name: "at the limits", view: atLimits(search, query.MaxFilters, query.MaxFilterValues), want: 0},
 		{name: "at the filter and search limits, matching", view: atLimits(search, query.MaxFilters, 2), want: 1},

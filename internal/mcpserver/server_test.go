@@ -272,7 +272,7 @@ func TestToolArguments(t *testing.T) {
 		{"unknown argument", "list_todos", `{"status":"open"}`, "status"},
 		{"repeated argument", "get_todo", `{"id":1,"id":2}`, "id"},
 		{"argument of the wrong type", "get_todo", `{"id":"4"}`, "id"},
-		{"view as a string", "list_todos", `{"view":"{\"perPage\":1}"}`, "view"},
+		{"view as a string", "list_todos", `{"view":"{\"per_page\":1}"}`, "view"},
 		{"view as null", "list_todos", `{"view":null}`, "view"},
 		{"null argument", "add_todo", `{"title":"Reply on ABC-123","notes":null}`, "notes"},
 		{"arguments that are not an object", "list_todos", `[]`, "arguments"},

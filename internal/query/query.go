@@ -1,22 +1,23 @@
-// Package query is the view a list is asked for with, in the shape of
+// Package query is the view a list is asked for with, in a shape inspired by
 // WordPress DataViews, and the compiler that turns a view into SQL from a
 // fixed table of fields. Nothing in a view reaches SQL except as a bound
 // argument.
 package query
 
-// Operator names follow DataViews so a view can pass between layers as is.
+// Operator names are the same in every layer, so a view passes between them
+// as is.
 type Operator string
 
 const (
 	OpIs        Operator = "is"
-	OpIsNot     Operator = "isNot"
-	OpIsAny     Operator = "isAny"
-	OpIsNone    Operator = "isNone"
-	OpIsAll     Operator = "isAll"
+	OpIsNot     Operator = "is_not"
+	OpIsAny     Operator = "is_any"
+	OpIsNone    Operator = "is_none"
+	OpIsAll     Operator = "is_all"
 	OpBefore    Operator = "before"
 	OpAfter     Operator = "after"
-	OpBeforeInc Operator = "beforeInc"
-	OpAfterInc  Operator = "afterInc"
+	OpBeforeInc Operator = "before_inc"
+	OpAfterInc  Operator = "after_inc"
 	OpOn        Operator = "on"
 )
 
@@ -47,7 +48,7 @@ const (
 )
 
 // perPageRule is the message for a page size a view cannot have.
-const perPageRule = "perPage must be 1 or more, or -1 for every match."
+const perPageRule = "per_page must be 1 or more, or -1 for every match."
 
 // View asks for a list. Page 0 is the first page; PerPage 0 is DefaultPerPage.
 type View struct {
@@ -55,7 +56,7 @@ type View struct {
 	Filters []Filter `json:"filters,omitempty"`
 	Sort    *Sort    `json:"sort,omitempty"`
 	Page    int      `json:"page,omitzero"`
-	PerPage int      `json:"perPage,omitzero"`
+	PerPage int      `json:"per_page,omitzero"`
 }
 
 // Page is one page of a list, with the view as it was applied: defaults
@@ -79,7 +80,7 @@ func NewPage[T any](items []T, total int, v View) Page[T] {
 	case v.PerPage < 1:
 		p.TotalPages = 1
 	default:
-		// Not (total+perPage-1)/perPage, which overflows for a huge perPage.
+		// Not (total+size-1)/size, which overflows for a huge page size.
 		p.TotalPages = total / v.PerPage
 		if total%v.PerPage != 0 {
 			p.TotalPages++

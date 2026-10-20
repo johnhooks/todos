@@ -58,17 +58,17 @@ func ParseView(data []byte) (View, error) {
 	return View{}, errs.Field("view", "The view is not valid JSON.")
 }
 
-// zeroPerPage refuses a perPage written as 0. A View holds 0 for a page size
+// zeroPerPage refuses a per_page written as 0. A View holds 0 for a page size
 // left out too, which is the default, so only the JSON tells them apart.
 func zeroPerPage(data []byte, v View) error {
 	if v.PerPage != 0 {
 		return nil
 	}
 	var given struct {
-		PerPage *int `json:"perPage"`
+		PerPage *int `json:"per_page"`
 	}
 	if err := jsonv2.Unmarshal(data, &given); err == nil && given.PerPage != nil {
-		return errs.Field("perPage", perPageRule)
+		return errs.Field("per_page", perPageRule)
 	}
 	return nil
 }

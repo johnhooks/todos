@@ -105,8 +105,8 @@ func flagError(err error, b *viewBuilder) error {
 	switch errs.FieldOf(err) {
 	case "page":
 		return errs.Field("page", "--"+msg)
-	case "perPage":
-		return errs.Field("per-page", "--per-page"+strings.TrimPrefix(msg, "perPage"))
+	case "per_page":
+		return errs.Field("per-page", "--per-page"+strings.TrimPrefix(msg, "per_page"))
 	}
 	var fe *query.FilterError
 	if !errors.As(err, &fe) || fe.Index >= len(b.flags) {

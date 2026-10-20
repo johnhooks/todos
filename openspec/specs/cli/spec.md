@@ -95,7 +95,7 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 - **THEN** closed issues are listed most recently closed first, followed by issues never closed
 
 #### Scenario: View from standard input
-- **WHEN** `{"filters":[{"field":"priority","operator":"isAny","value":["urgent","high"]}]}` is piped to `todos list --view -`
+- **WHEN** `{"filters":[{"field":"priority","operator":"is_any","value":["urgent","high"]}]}` is piped to `todos list --view -`
 - **THEN** open and waiting issues of urgent or high priority are listed
 
 #### Scenario: View with flags
@@ -239,7 +239,7 @@ Every command given `--json` SHALL print one JSON value on standard output inste
 - **THEN** standard output holds `[]`, standard error holds one JSON object whose `error` is the failure for 98 and whose `errors` lists the failures for `98` and `99`, and it exits 1
 
 ### Requirement: Errors and exit codes
-A command SHALL exit 0 on success, 1 when the store rejects or fails an operation, and 2 on a usage error (an unknown command or flag, missing or extra arguments, an id that is not a positive whole number). Asking for help on an unknown command, as `todos help <name>` or `todos <name> --help`, SHALL be a usage error naming it. A rejected operation SHALL print the store's message on standard error. An internal error SHALL print the generic message and the path of the log file holding the detail, and SHALL NOT print the detail. An internal error on the server named by `TODOS_SERVER` SHALL say instead that the detail is in the server's log. A server that cannot be reached SHALL be an internal error whose detail is in the local log. An error caused by a flag or argument SHALL name it as the user typed it, such as `--per-page` rather than `perPage`, and SHALL state the rule broken in plain words. No message SHALL show the text of a parser or library error, a Go type or field name, or a bare `EOF`.
+A command SHALL exit 0 on success, 1 when the store rejects or fails an operation, and 2 on a usage error (an unknown command or flag, missing or extra arguments, an id that is not a positive whole number). Asking for help on an unknown command, as `todos help <name>` or `todos <name> --help`, SHALL be a usage error naming it. A rejected operation SHALL print the store's message on standard error. An internal error SHALL print the generic message and the path of the log file holding the detail, and SHALL NOT print the detail. An internal error on the server named by `TODOS_SERVER` SHALL say instead that the detail is in the server's log. A server that cannot be reached SHALL be an internal error whose detail is in the local log. An error caused by a flag or argument SHALL name it as the user typed it, such as `--per-page` rather than `per_page`, and SHALL state the rule broken in plain words. No message SHALL show the text of a parser or library error, a Go type or field name, or a bare `EOF`.
 
 #### Scenario: Rejected write
 - **WHEN** `todos edit 4 --priority critical` is run
@@ -275,7 +275,7 @@ A command SHALL exit 0 on success, 1 when the store rejects or fails an operatio
 
 #### Scenario: Page size from a flag
 - **WHEN** `todos list --per-page 0` is run
-- **THEN** the error names `--per-page`, not `perPage`
+- **THEN** the error names `--per-page`, not `per_page`
 
 ### Requirement: Command log
 Each command SHALL be logged once when it finishes, with the command's name, its exit code and its duration, and without its arguments or flag values. Help, `help <command>`, `<command> --help` and `--version` SHALL NOT be logged.

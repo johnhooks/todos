@@ -65,7 +65,7 @@ Status: `next`, `planned`, `proposed`, `in progress`, `done`.
 | Change | Covers | Status |
 |---|---|---|
 | `add-cli-issues` | cobra CLI: `todos add`, `list`, `show`, `edit`, `done`, `drop`, `reopen`, `wait`; comments and labels; `rm`, `restore`, `purge`; `todos project` commands; text or `--json` output | done |
-| `add-list-query` | One view for every list, in the DataViews shape: fixed filter fields and operators, sorting, paging with totals; `list --sort`, `--page`, `--per-page` and `--view`; history read the same way | done |
+| `add-list-query` | One view for every list, in a shape inspired by DataViews: fixed filter fields and operators, sorting, paging with totals; `list --sort`, `--page`, `--per-page` and `--view`; history read the same way | done |
 | `add-issue-relations` | Blocks, related and duplicate-of between issues; derived blocked state and `list --blocked`; relations in `show`, list output and history; `todos relate` and `unrelate` | done |
 | `fix-dependency-loops` | Reject blocking loops through preserved relations on deleted issues, so restore cannot introduce a new loop | done |
 | `add-project-views` | Projects listed through a view: fixed fields, sorting, paging and search; deleted projects as a filter; `project list` takes the same view flags as `list` | done |
@@ -99,8 +99,8 @@ so each behaves the same and none reaches the database another way.
 | `add-http-api` | `todos serve`: the JSON HTTP API over the service, its contract taken from the `worker` spec (error shape, input checks, path ids, views in `?view=`, health); an HTTP client, so the command line works against a server | done |
 | `add-mcp-server` | MCP at `/mcp` on `todos serve`, stateless, with the Go MCP SDK tried against Claude Code first: `list_todos` taking a view, `get_todo` with everything connected to the issue; results in the HTTP API's JSON | done |
 | `add-mcp-write` | `add_todo`, `update_todo`, `add_link`, `remove_link`; `update_todo` requires the `updated_at` it read and the store refuses a stale update; the capture rule in the server's instructions | done |
-| `add-default-page-size` | `perPage` defaults to 30 for every list, from every entry point, so a list over closed or deleted issues, or history, does not come back whole unless asked for; `-1` for every match, 0 refused | done |
-| `fix-view-names` | Views in snake_case like the rest of the JSON: `per_page`, and `is_not`, `is_any`, `is_none`, `is_all`, `before_inc`, `after_inc`; DataViews was the inspiration, not a client | proposed |
+| `add-default-page-size` | `per_page` defaults to 30 for every list, from every entry point, so a list over closed or deleted issues, or history, does not come back whole unless asked for; `-1` for every match, 0 refused | done |
+| `fix-view-names` | Views in snake_case like the rest of the JSON: `per_page`, and `is_not`, `is_any`, `is_none`, `is_all`, `before_inc`, `after_inc`; DataViews was the inspiration, not a client | done |
 | `add-mcp-stdio` | `todos mcp`: the same tools over standard input and output, for a client that launches its server; on the database `TODOS_DB` names or through `TODOS_SERVER`, beside `todos serve` rather than instead of it | proposed |
 | `add-auth` | Sign-in built in: `internal/auth` as an OAuth authorization server on `auth.johnhooks.dev` (GitHub login, client registration, PKCE, consent, signed tokens, refresh); the HTTP API and MCP accept only its tokens, for the one allowed user; the command line signs in | planned |
 | `deploy-server` | The first deploy, behind sign-in, where work allows: TLS, backups, keeping it running, its name | planned |

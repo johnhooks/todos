@@ -200,19 +200,19 @@ Listing SHALL take a view (see `list-query`) and return a page of issues. `searc
 
 | Field | Operators | Value |
 |---|---|---|
-| `status` | `is`, `isNot`, `isAny`, `isNone` | `open`, `waiting`, `done`, `dropped` |
-| `priority` | `is`, `isNot`, `isAny`, `isNone` | `urgent`, `high`, `medium`, `low`, `none` |
-| `project_id` | `is`, `isNot`, `isAny`, `isNone` | a project id; null with `is` or `isNot` |
-| `parent_id` | `is`, `isNot`, `isAny`, `isNone` | an issue id, matching its direct sub-issues; null with `is` or `isNot` |
-| `labels` | `isAny`, `isAll`, `isNone` | label names, matched ignoring case |
+| `status` | `is`, `is_not`, `is_any`, `is_none` | `open`, `waiting`, `done`, `dropped` |
+| `priority` | `is`, `is_not`, `is_any`, `is_none` | `urgent`, `high`, `medium`, `low`, `none` |
+| `project_id` | `is`, `is_not`, `is_any`, `is_none` | a project id; null with `is` or `is_not` |
+| `parent_id` | `is`, `is_not`, `is_any`, `is_none` | an issue id, matching its direct sub-issues; null with `is` or `is_not` |
+| `labels` | `is_any`, `is_all`, `is_none` | label names, matched ignoring case |
 | `person` | `is` | a name, matched ignoring case against who it waits on or who it is owed to |
 | `link` | `is` | a ref, or anything a ref is parsed from, matching issues with a link to it |
-| `due_on` | `is`, `isNot` with null; `before`, `after`, `beforeInc`, `afterInc`, `on` | a date |
-| `created_at`, `updated_at`, `closed_at` | `is`, `isNot` with null; `before`, `after`, `beforeInc`, `afterInc`, `on` | a date or time |
-| `snoozed` | `is`, `isAny` | `true` for issues snoozed past today, `false` for the rest |
+| `due_on` | `is`, `is_not` with null; `before`, `after`, `before_inc`, `after_inc`, `on` | a date |
+| `created_at`, `updated_at`, `closed_at` | `is`, `is_not` with null; `before`, `after`, `before_inc`, `after_inc`, `on` | a date or time |
+| `snoozed` | `is`, `is_any` | `true` for issues snoozed past today, `false` for the rest |
 | `deleted` | `is` | `true` for deleted issues only, `false` for live issues only |
 
-The defaults SHALL be `status` `isAny` `open` and `waiting`, `snoozed` `is` false and `deleted` `is` false, except that a view with `deleted` `is` true SHALL get no status or snoozed default. Issues SHALL be sortable by `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` (ignoring case) and `id`. The default sort SHALL be `priority` `asc`: `urgent` first and no priority last, then by due date with undated issues after dated ones, then oldest first.
+The defaults SHALL be `status` `is_any` `open` and `waiting`, `snoozed` `is` false and `deleted` `is` false, except that a view with `deleted` `is` true SHALL get no status or snoozed default. Issues SHALL be sortable by `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` (ignoring case) and `id`. The default sort SHALL be `priority` `asc`: `urgent` first and no priority last, then by due date with undated issues after dated ones, then oldest first.
 
 Every returned issue SHALL carry its parent id, its project, its labels, and the number of its direct sub-issues, in total and closed.
 
@@ -225,7 +225,7 @@ Every returned issue SHALL carry its parent id, its project, its labels, and the
 - **THEN** issues whose title or notes contain `Rebase` or `rebase` are returned, and no others
 
 #### Scenario: Due filter
-- **WHEN** issues are listed with `due_on` `beforeInc` `2026-10-20`
+- **WHEN** issues are listed with `due_on` `before_inc` `2026-10-20`
 - **THEN** only issues with a due date on or before that day are returned
 
 #### Scenario: Person filter
@@ -257,15 +257,15 @@ Every returned issue SHALL carry its parent id, its project, its labels, and the
 - **THEN** only issues without a priority are returned
 
 #### Scenario: Labels
-- **WHEN** issue 4 has labels `review` and `billing`, issue 7 has `review`, and issues are listed with `labels` `isAll` `review` and `billing`
-- **THEN** issue 4 is returned and issue 7 is not; with `isAny` both are returned
+- **WHEN** issue 4 has labels `review` and `billing`, issue 7 has `review`, and issues are listed with `labels` `is_all` `review` and `billing`
+- **THEN** issue 4 is returned and issue 7 is not; with `is_any` both are returned
 
 #### Scenario: Labels in another case
-- **WHEN** issue 4 has the label `Über` and issues are listed with `labels` `isAny` `über`
+- **WHEN** issue 4 has the label `Über` and issues are listed with `labels` `is_any` `über`
 - **THEN** issue 4 is returned
 
 #### Scenario: Snoozed included
-- **WHEN** issues are listed with `snoozed` `isAny` true and false
+- **WHEN** issues are listed with `snoozed` `is_any` true and false
 - **THEN** open and waiting issues are returned whether or not they are snoozed
 
 #### Scenario: Deleted issues

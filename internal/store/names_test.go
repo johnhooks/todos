@@ -252,7 +252,7 @@ func TestLabelNamesFold(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(p.Items) != 2 {
-		t.Errorf("labels isAny ÜBER = %d issues, want 2", len(p.Items))
+		t.Errorf("labels is_any ÜBER = %d issues, want 2", len(p.Items))
 	}
 	if err := s.RemoveLabel(ctx, a.ID, "ÜBER"); err != nil {
 		t.Fatal(err)

@@ -14,7 +14,7 @@ That change rewrites `Paging`, `Page result`, `Listing issues` and `Errors and e
 
 ### What stays
 
-Go identifiers (`PerPage`, `OpIsAny`) keep their names; only the JSON changes. The scenario title "Huge perPage" stays, since OpenSpec matches scenarios by title; its body uses `per_page`. The parked Worker keeps DataViews' names.
+Go identifiers (`PerPage`, `OpIsAny`) keep their names; only the JSON changes. The scenario title "Huge perPage" is renamed in the main spec as well as the delta, since OpenSpec matches scenarios by title. The parked Worker keeps DataViews' names.
 
 ## Tests
 

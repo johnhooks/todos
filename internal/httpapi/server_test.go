@@ -145,7 +145,7 @@ func TestRequests(t *testing.T) {
 		if r := a.do("GET", "/api/issues"+q(`{}`)+"&view=%7B%7D", ""); r.status != 400 || r.field("error.field") != "view" {
 			t.Errorf("reply = %d %s", r.status, r.raw)
 		}
-		if r := a.do("GET", "/api/issues"+q(`{"perPage":2,"perPage":3}`), ""); r.status != 400 || r.field("error.field") != "perPage" {
+		if r := a.do("GET", "/api/issues"+q(`{"per_page":2,"per_page":3}`), ""); r.status != 400 || r.field("error.field") != "per_page" {
 			t.Errorf("reply = %d %s", r.status, r.raw)
 		}
 	})

@@ -62,7 +62,7 @@ A tool's arguments SHALL be a JSON object holding only the keys its input schema
 - **THEN** it answers a tool error with code `invalid`, field `filters[1]`, and `filter` holding index 1 and the detail alone
 
 #### Scenario: View as a string
-- **WHEN** `list_todos` is called with `{"view":"{\"perPage\":1}"}`
+- **WHEN** `list_todos` is called with `{"view":"{\"per_page\":1}"}`
 - **THEN** it answers a tool error with code `invalid` and field `view`
 
 #### Scenario: Fields named in the description

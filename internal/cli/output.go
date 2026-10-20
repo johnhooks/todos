@@ -195,8 +195,8 @@ func issueDetails(is store.Issue) []string {
 	return d
 }
 
-// pageOut is a list page. The view keeps its DataViews keys so it can be
-// passed back to --view.
+// pageOut is a list page. The view keeps a view's own JSON names so it can
+// be passed back to --view.
 type pageOut[O any] struct {
 	Items      []O        `json:"items"`
 	Total      int        `json:"total"`

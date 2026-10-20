@@ -136,7 +136,7 @@ An id in a path SHALL be a whole number above 0 written in decimal digits that f
 - **THEN** the response is status 400 with code `invalid` and field `status`
 
 #### Scenario: Issue history through a view
-- **WHEN** an issue has two changesets and `GET /api/issues/{id}/history` is asked with the view `{"sort":{"field":"at","direction":"desc"},"perPage":1}`
+- **WHEN** an issue has two changesets and `GET /api/issues/{id}/history` is asked with the view `{"sort":{"field":"at","direction":"desc"},"per_page":1}`
 - **THEN** the newer changeset is returned, with total 2 and 2 pages
 
 #### Scenario: Reusing issue history's view

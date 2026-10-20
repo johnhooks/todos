@@ -163,7 +163,7 @@ func listers(s *Store) []lister {
 }
 
 // wantPages is the page count NewPage should give, worked out without
-// overflow so a huge perPage cannot hide a wrong answer.
+// overflow so a huge page size cannot hide a wrong answer.
 func wantPages(total, perPage int) int64 {
 	switch {
 	case total == 0:
@@ -191,13 +191,13 @@ func checkView(t *testing.T, ctx context.Context, all []lister, v query.View, ra
 			t.Fatalf("%s %s: %d items but total %d", l.name, raw, len(got), page.Total)
 		}
 		if page.PerPage > 0 && len(got) > page.PerPage {
-			t.Fatalf("%s %s: %d items but perPage %d", l.name, raw, len(got), page.PerPage)
+			t.Fatalf("%s %s: %d items but per_page %d", l.name, raw, len(got), page.PerPage)
 		}
 		if page.Page < 1 {
 			t.Fatalf("%s %s: page %d is below 1", l.name, raw, page.Page)
 		}
 		if want := wantPages(page.Total, page.PerPage); int64(page.TotalPages) != want {
-			t.Fatalf("%s %s: total pages %d, want %d for total %d and perPage %d", l.name, raw, page.TotalPages, want, page.Total, page.PerPage)
+			t.Fatalf("%s %s: total pages %d, want %d for total %d and per_page %d", l.name, raw, page.TotalPages, want, page.Total, page.PerPage)
 		}
 		if int64(page.Page) > int64(page.TotalPages) && len(got) != 0 {
 			t.Fatalf("%s %s: page %d of %d holds %d items, want none past the end", l.name, raw, page.Page, page.TotalPages, len(got))
@@ -253,9 +253,9 @@ func FuzzViews(f *testing.F) {
 		`{}`,
 		`{"search":"rebase"}`,
 		`{"search":"%_\\"}`,
-		`{"filters":[{"field":"status","operator":"isAny","value":["open","done"]}]}`,
-		`{"filters":[{"field":"priority","operator":"isNone","value":["none"]}],"sort":{"field":"due_on","direction":"desc"}}`,
-		`{"filters":[{"field":"labels","operator":"isAll","value":["review","billing"]}]}`,
+		`{"filters":[{"field":"status","operator":"is_any","value":["open","done"]}]}`,
+		`{"filters":[{"field":"priority","operator":"is_none","value":["none"]}],"sort":{"field":"due_on","direction":"desc"}}`,
+		`{"filters":[{"field":"labels","operator":"is_all","value":["review","billing"]}]}`,
 		`{"filters":[{"field":"person","operator":"is","value":"qa"}]}`,
 		`{"filters":[{"field":"link","operator":"is","value":"https://github.com/acme/repo/pull/12/files"}]}`,
 		`{"filters":[{"field":"due_on","operator":"is","value":null}]}`,
@@ -263,28 +263,28 @@ func FuzzViews(f *testing.F) {
 		`{"filters":[{"field":"created_at","operator":"after","value":"2026-10-14T09:03:00Z"}]}`,
 		`{"filters":[{"field":"deleted","operator":"is","value":true}]}`,
 		`{"filters":[{"field":"blocked","operator":"is","value":true}]}`,
-		`{"filters":[{"field":"parent_id","operator":"isAny","value":[1,2]}]}`,
-		`{"filters":[{"field":"project_id","operator":"isNot","value":null}]}`,
-		`{"filters":[{"field":"snoozed","operator":"isAny","value":[true,false]}]}`,
+		`{"filters":[{"field":"parent_id","operator":"is_any","value":[1,2]}]}`,
+		`{"filters":[{"field":"project_id","operator":"is_not","value":null}]}`,
+		`{"filters":[{"field":"snoozed","operator":"is_any","value":[true,false]}]}`,
 		`{"filters":[{"field":"issue_id","operator":"is","value":1}]}`,
 		`{"filters":[{"field":"project_id","operator":"is","value":2}]}`,
 		`{"filters":[{"field":"at","operator":"onInc","value":"2026-10-14"}]}`,
 		`{"filters":[{"field":"target_on","operator":"before","value":"2026-12-01"}]}`,
-		`{"sort":{"field":"title","direction":"asc"},"page":2,"perPage":2}`,
-		`{"page":3,"perPage":1}`,
+		`{"sort":{"field":"title","direction":"asc"},"page":2,"per_page":2}`,
+		`{"page":3,"per_page":1}`,
 		`{"page":-1}`,
 		// Paging that cannot be counted, keys in the wrong case or given
 		// twice, a string id, and accented text to fold.
-		`{"page":9223372036854775807,"perPage":2}`,
-		`{"page":2,"perPage":9223372036854775807}`,
-		`{"perPage":9223372036854775807}`,
-		`{"PERPAGE":1}`,
-		`{"perPage":2,"perPage":3}`,
+		`{"page":9223372036854775807,"per_page":2}`,
+		`{"page":2,"per_page":9223372036854775807}`,
+		`{"per_page":9223372036854775807}`,
+		`{"PER_PAGE":1}`,
+		`{"per_page":2,"per_page":3}`,
 		`{"filters":[{"field":"project_id","operator":"is","value":"1"}]}`,
 		`{"filters":[{"field":"person","operator":"is","value":5}]}`,
 		`{"search":"CAFÉ"}`,
 		`{"filters":[{"field":"person","operator":"is","value":"ZOË"}]}`,
-		`{"filters":[{"field":"labels","operator":"isAll","value":["über"]}],"sort":{"field":"title","direction":"desc"}}`,
+		`{"filters":[{"field":"labels","operator":"is_all","value":["über"]}],"sort":{"field":"title","direction":"desc"}}`,
 		`{"search":"équipe","sort":{"field":"name","direction":"asc"}}`,
 	} {
 		f.Add(s)

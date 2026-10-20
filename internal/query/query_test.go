@@ -63,7 +63,7 @@ func TestViewJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"search":"rebase","filters":[{"field":"status","operator":"isAny","value":["done"]}],"sort":{"field":"due_on","direction":"desc"},"page":2,"perPage":20}`
+	want := `{"search":"rebase","filters":[{"field":"status","operator":"is_any","value":["done"]}],"sort":{"field":"due_on","direction":"desc"},"page":2,"per_page":20}`
 	if string(b) != want {
 		t.Fatalf("JSON = %s\nwant   %s", b, want)
 	}
@@ -175,7 +175,7 @@ func TestCompileErrors(t *testing.T) {
 		{name: "unsortable field", view: View{Sort: &Sort{"labels", Asc}},
 			wantField: "sort", wantMsg: `cannot be sorted by "labels"`},
 		{name: "bad direction", view: View{Sort: &Sort{"id", "up"}}, wantField: "sort"},
-		{name: "perPage below every match", view: View{PerPage: -2}, wantField: "perPage"},
+		{name: "per_page below every match", view: View{PerPage: -2}, wantField: "per_page"},
 		{name: "negative page", view: View{Page: -1}, wantField: "page"},
 		{name: "search where not allowed", view: View{Search: "x"}, noSearch: true, wantField: "search"},
 		{name: "too many filters", view: View{Filters: repeat(Is("status", "open"), MaxFilters+1)},
@@ -310,13 +310,13 @@ func TestCompile(t *testing.T) {
 			wantFilters: []Filter{IsAny("status", []string{"done", "dropped"})},
 		},
 		{
-			name:      "isNot matches empty",
+			name:      "is_not matches empty",
 			view:      View{Filters: []Filter{IsNot("project_id", 3.0)}},
 			wantWhere: "(i.project_id IS NULL OR i.project_id != ?) AND i.status IN (?, ?)",
 			wantArgs:  []any{int64(3), "open", "waiting"},
 		},
 		{
-			name:      "isNone matches empty",
+			name:      "is_none matches empty",
 			view:      View{Filters: []Filter{IsNone("project_id", []int64{3})}},
 			wantWhere: "(i.project_id IS NULL OR i.project_id NOT IN (?)) AND i.status IN (?, ?)",
 			wantArgs:  []any{int64(3), "open", "waiting"},
@@ -336,7 +336,7 @@ func TestCompile(t *testing.T) {
 		{
 			name:      "custom field",
 			view:      View{Filters: []Filter{IsAll("labels", []string{"review", "ops"})}},
-			wantWhere: "labels(isAll) AND i.status IN (?, ?)",
+			wantWhere: "labels(is_all) AND i.status IN (?, ?)",
 			wantArgs:  []any{"review", "ops", "open", "waiting"},
 		},
 		{
@@ -497,8 +497,8 @@ func TestNewPage(t *testing.T) {
 		{name: "every match", total: 45, perPage: EveryMatch, wantPages: 1},
 		{name: "exact", total: 40, perPage: 20, wantPages: 2},
 		{name: "partial last", total: 45, perPage: 20, wantPages: 3},
-		{name: "huge perPage", total: 3, perPage: math.MaxInt, wantPages: 1},
-		{name: "huge total and perPage", total: math.MaxInt, perPage: math.MaxInt - 1, wantPages: 2},
+		{name: "huge per_page", total: 3, perPage: math.MaxInt, wantPages: 1},
+		{name: "huge total and per_page", total: math.MaxInt, perPage: math.MaxInt - 1, wantPages: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -522,8 +522,8 @@ func TestSkip(t *testing.T) {
 		{name: "second page", view: View{Page: 2, PerPage: 20}, wantOffset: 20},
 		{name: "page too far to count", view: View{Page: math.MaxInt, PerPage: 2}, wantSkip: true},
 		{name: "last page that can be counted", view: View{Page: math.MaxInt, PerPage: 1}, wantOffset: math.MaxInt - 1},
-		{name: "second page of a huge perPage", view: View{Page: 2, PerPage: math.MaxInt}, wantOffset: math.MaxInt},
-		{name: "third page of a huge perPage", view: View{Page: 3, PerPage: math.MaxInt}, wantSkip: true},
+		{name: "second page of a huge per_page", view: View{Page: 2, PerPage: math.MaxInt}, wantOffset: math.MaxInt},
+		{name: "third page of a huge per_page", view: View{Page: 3, PerPage: math.MaxInt}, wantSkip: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -547,12 +547,12 @@ func TestParseView(t *testing.T) {
 		wantMsg   string
 	}{
 		{name: "empty view", in: `{}`},
-		{name: "every part", in: `{"search":"rebase","filters":[{"field":"project_id","operator":"isAny","value":[1,2]},{"field":"status","operator":"is","value":"open"}],"sort":{"field":"due_on","direction":"desc"},"page":2,"perPage":20}`,
+		{name: "every part", in: `{"search":"rebase","filters":[{"field":"project_id","operator":"is_any","value":[1,2]},{"field":"status","operator":"is","value":"open"}],"sort":{"field":"due_on","direction":"desc"},"page":2,"per_page":20}`,
 			want: View{Search: "rebase", Filters: []Filter{IsAny("project_id", []any{json.Number("1"), json.Number("2")}), Is("status", "open")},
 				Sort: &Sort{"due_on", Desc}, Page: 2, PerPage: 20}},
-		{name: "error on key in another case", in: `{"PERPAGE":1}`, wantField: "PERPAGE", wantMsg: `"PERPAGE" is not a view key`},
-		{name: "error on repeated key", in: `{"perPage":2,"perPage":3}`, wantField: "perPage", wantMsg: `gives "perPage" more than once`},
-		{name: "page size of 0", in: `{"perPage":0}`, wantField: "perPage", wantMsg: "perPage must be 1 or more, or -1 for every match."},
+		{name: "error on key in another case", in: `{"PER_PAGE":1}`, wantField: "PER_PAGE", wantMsg: `"PER_PAGE" is not a view key`},
+		{name: "error on repeated key", in: `{"per_page":2,"per_page":3}`, wantField: "per_page", wantMsg: `gives "per_page" more than once`},
+		{name: "page size of 0", in: `{"per_page":0}`, wantField: "per_page", wantMsg: "per_page must be 1 or more, or -1 for every match."},
 		{name: "error on unknown key in a filter", in: `{"filters":[{"field":"status","Field":"x"}]}`, wantField: "filters[0].Field"},
 		{name: "error on repeated key in a filter", in: `{"filters":[{},{"value":1,"value":2}]}`, wantField: "filters[1].value"},
 		{name: "error on unknown key in the sort", in: `{"sort":{"field":"id","dir":"asc"}}`, wantField: "sort.dir"},

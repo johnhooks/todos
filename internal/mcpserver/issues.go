@@ -78,7 +78,7 @@ var reasonProp = map[string]any{"type": "string", "description": "Why, in one li
 var addTodoTool = &mcp.Tool{
 	Name: "add_todo",
 	Description: "Add an issue to the owner's todo list, with its links, in one write. Look for an existing item by " +
-		"its link first, with list_todos filtering on link and on snoozed isAny [true, false]. Without project, a " +
+		"its link first, with list_todos filtering on link and on snoozed is_any [true, false]. Without project, a " +
 		"sub-issue takes its parent's. " +
 		"Answers with the issue as get_todo reads it.",
 	InputSchema: addSchema(),
@@ -258,10 +258,10 @@ var issueFields = []viewField{
 	{"labels", []query.Operator{query.OpIsAny, query.OpIsAll, query.OpIsNone}, "label names"},
 	{"person", []query.Operator{query.OpIs}, "who the issue waits on or is owed to"},
 	{"link", []query.Operator{query.OpIs}, "a link's URL or ref, such as acme/repo#12 or ABC-123"},
-	{"due_on", dateOps, "a date; is and isNot take only null, for no due date or any"},
-	{"created_at", dateOps, "a date or time; is and isNot take only null"},
-	{"updated_at", dateOps, "a date or time; is and isNot take only null"},
-	{"closed_at", dateOps, "a date or time; is and isNot take only null, for open or closed"},
+	{"due_on", dateOps, "a date; is and is_not take only null, for no due date or any"},
+	{"created_at", dateOps, "a date or time; is and is_not take only null"},
+	{"updated_at", dateOps, "a date or time; is and is_not take only null"},
+	{"closed_at", dateOps, "a date or time; is and is_not take only null, for open or closed"},
 	{"snoozed", []query.Operator{query.OpIs, query.OpIsAny}, "true or false"},
 	{"blocked", []query.Operator{query.OpIs}, "true for an issue an open issue blocks"},
 	{"deleted", []query.Operator{query.OpIs}, "true lists deleted issues only"},
@@ -290,8 +290,8 @@ func listDescription() string {
 - search: text found in titles and notes.
 - filters: a list of {field, operator, value}, all applied together. A filter on status, snoozed or deleted replaces that default.
 - sort: {field, direction}, direction asc or desc, by `+strings.Join(issueSorts, ", ")+`.
-- page, from 1, and perPage: %[1]d unless given, -1 for every match. total and total_pages say how many there are.
-Operators: is and isNot take one value, or null for an empty field; isAny, isNone and isAll take a list; before, after, beforeInc and afterInc take a date (YYYY-MM-DD) or an RFC 3339 time; on takes a date.
+- page, from 1, and per_page: %[1]d unless given, -1 for every match. total and total_pages say how many there are.
+Operators: is and is_not take one value, or null for an empty field; is_any, is_none and is_all take a list; before, after, before_inc and after_inc take a date (YYYY-MM-DD) or an RFC 3339 time; on takes a date.
 Fields:
 `, query.DefaultPerPage)
 	for _, f := range issueFields {
@@ -345,8 +345,8 @@ func listSchema() json.RawMessage {
 					"required":             []string{"field"},
 					"additionalProperties": false,
 				},
-				"page":    map[string]any{"type": "integer", "minimum": 0},
-				"perPage": map[string]any{"type": "integer", "minimum": query.EveryMatch, "not": map[string]any{"const": 0}},
+				"page":     map[string]any{"type": "integer", "minimum": 0},
+				"per_page": map[string]any{"type": "integer", "minimum": query.EveryMatch, "not": map[string]any{"const": 0}},
 			},
 			"additionalProperties": false,
 		},

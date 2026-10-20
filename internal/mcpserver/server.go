@@ -22,7 +22,7 @@ const instructions = `This is the owner's todo list: the follow-ups, commitments
 Call list_todos to read the list. With no view it returns the open and waiting issues that are not snoozed, most urgent first; a view filters, searches, sorts and pages it. Call get_todo with an issue's id for the issue with everything connected to it: its parent, sub-issues, links, comments and relations.
 
 Call add_todo when the owner commits to a follow-up, or when the session leaves something the owner must do later:
-- First look for an existing item by its link, with list_todos filtering on link and on snoozed isAny [true, false], and change that one instead.
+- First look for an existing item by its link, with list_todos filtering on link and on snoozed is_any [true, false], and change that one instead.
 - Link where it came from: the pull request, ticket, thread or file.
 - Give a one-line title that says what to do.
 - When the next move belongs to someone else, set status waiting and waiting_on.

@@ -11,7 +11,7 @@ func TestIssueRoutes(t *testing.T) {
 	a.do("DELETE", "/api/issues/3", "")
 
 	checkRoutes(t, a, []route{
-		{"GET", "/api/issues" + q(`{"perPage":1}`), "", 200, func(t *testing.T, r reply) {
+		{"GET", "/api/issues" + q(`{"per_page":1}`), "", 200, func(t *testing.T, r reply) {
 			if r.field("total").(float64) != 2 || len(r.field("items").([]any)) != 1 || r.field("per_page").(float64) != 1 {
 				t.Errorf("page = %s", r.raw)
 			}
