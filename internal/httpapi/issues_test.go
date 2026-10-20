@@ -107,4 +107,29 @@ func TestIssueScenarios(t *testing.T) {
 			t.Errorf("history = %s", r.raw)
 		}
 	})
+
+	t.Run("stale patch", func(t *testing.T) {
+		id := a.add(`{"title":"read long ago"}`)
+		path := "/api/issues/" + itoa(id)
+		r := a.do("PATCH", path, `{"status":"done","if_updated_at":"2000-01-01T00:00:00Z"}`)
+		if r.status != 409 || r.field("error.code") != "conflict" || r.field("error.field") != "if_updated_at" {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+		if r := a.do("GET", path, ""); r.field("status") != "open" {
+			t.Errorf("status = %v", r.field("status"))
+		}
+		if r := a.do("GET", path+"/history", ""); r.field("total").(float64) != 1 {
+			t.Errorf("history = %s", r.raw)
+		}
+	})
+
+	t.Run("read time that is not a time", func(t *testing.T) {
+		id := a.add(`{"title":"x"}`)
+		for _, v := range []string{`"yesterday"`, `null`, `"2026-10-14T09:00:00"`} {
+			r := a.do("PATCH", "/api/issues/"+itoa(id), `{"if_updated_at":`+v+`}`)
+			if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "if_updated_at" {
+				t.Errorf("%s: reply = %d %s", v, r.status, r.raw)
+			}
+		}
+	})
 }

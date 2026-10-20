@@ -3,3 +3,5 @@ tmp/
 *.db
 .DS_Store
 /todos
+# air's builds for make dev.
+/.air/

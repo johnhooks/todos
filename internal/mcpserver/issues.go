@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -40,11 +41,200 @@ func (t tools) getTodo(ctx context.Context, args []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return t.issue(ctx, id)
+}
+
+// issue answers with an issue as get_todo reads it. Every write answers with
+// it too, so the agent holds the issue's links and its new updated_at, which a
+// link write moves as an update does.
+func (t tools) issue(ctx context.Context, id int64) ([]byte, error) {
 	d, err := t.svc.GetIssue(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	return encoded(httpapi.EncodeIssue(d))
+}
+
+// issueProps are the arguments add_todo and update_todo share.
+func issueProps() map[string]any {
+	return map[string]any{
+		"title":    map[string]any{"type": "string", "description": "One line that says what to do."},
+		"notes":    map[string]any{"type": "string", "description": "Detail the title leaves out."},
+		"status":   map[string]any{"type": "string", "enum": store.Statuses(), "description": "waiting needs waiting_on; done and dropped close the issue."},
+		"priority": map[string]any{"type": "string", "enum": store.Priorities()},
+		"waiting_on": map[string]any{"type": "string",
+			"description": "Who the next move belongs to; only on a waiting issue."},
+		"owed_to":       map[string]any{"type": "string", "description": "Who the outcome is owed to."},
+		"due_on":        map[string]any{"type": "string", "format": "date", "description": "When it is due, YYYY-MM-DD."},
+		"snoozed_until": map[string]any{"type": "string", "format": "date", "description": "Out of the default list until this date, YYYY-MM-DD."},
+		"parent_id":     map[string]any{"type": "integer", "minimum": 1, "description": "The parent issue's id, making this a sub-issue."},
+		"project":       map[string]any{"type": "string", "description": "An existing project's name; no project is ever created here."},
+		"reason":        reasonProp,
+	}
+}
+
+var reasonProp = map[string]any{"type": "string", "description": "Why, in one line; kept in the issue's history."}
+
+var addTodoTool = &mcp.Tool{
+	Name: "add_todo",
+	Description: "Add an issue to the owner's todo list, with its links, in one write. Look for an existing item by " +
+		"its link first, with list_todos filtering on link and on snoozed isAny [true, false]. Without project, a " +
+		"sub-issue takes its parent's. " +
+		"Answers with the issue as get_todo reads it.",
+	InputSchema: addSchema(),
+	Annotations: adds,
+}
+
+func addSchema() json.RawMessage {
+	props := issueProps()
+	props["source"] = map[string]any{"type": "string", "description": "Where it was captured: the session's repository or directory."}
+	props["links"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+		"description": "URLs or absolute paths it came from: pull requests, tickets, threads, files."}
+	return objectSchema(props, "title")
+}
+
+func (t tools) addTodo(ctx context.Context, args []byte) ([]byte, error) {
+	var in struct {
+		Title        string         `json:"title"`
+		Notes        string         `json:"notes"`
+		Status       store.Status   `json:"status"`
+		Priority     store.Priority `json:"priority"`
+		WaitingOn    string         `json:"waiting_on"`
+		OwedTo       string         `json:"owed_to"`
+		DueOn        string         `json:"due_on"`
+		SnoozedUntil string         `json:"snoozed_until"`
+		Source       string         `json:"source"`
+		ParentID     int64          `json:"parent_id"`
+		Project      *string        `json:"project"`
+		Links        []string       `json:"links"`
+		Reason       *string        `json:"reason"`
+	}
+	if err := read(args, &in); err != nil {
+		return nil, err
+	}
+	ctx = writing(ctx, in.Reason)
+	is := store.NewIssue{
+		Title: in.Title, Notes: in.Notes, Status: in.Status, Priority: in.Priority,
+		WaitingOn: in.WaitingOn, OwedTo: in.OwedTo, DueOn: in.DueOn, SnoozedUntil: in.SnoozedUntil,
+		Source: in.Source, ParentID: in.ParentID, Links: in.Links,
+	}
+	if in.Project != nil {
+		id, err := t.projectID(ctx, *in.Project)
+		if err != nil {
+			return nil, err
+		}
+		is.ProjectID = &id
+	}
+	added, err := t.svc.AddIssue(ctx, is)
+	if err != nil {
+		return nil, err
+	}
+	return t.issue(ctx, added.ID)
+}
+
+// cleared are the fields update_todo clears with null. waiting_on takes null
+// too, but only a status other than waiting clears it: a waiting issue must
+// name who it waits on.
+var cleared = []string{"notes", "priority", "owed_to", "due_on", "snoozed_until", "parent_id", "project"}
+
+var updateTodoTool = &mcp.Tool{
+	Name: "update_todo",
+	Description: "Change an issue on the todo list. Give only the fields to change; null clears " + either(cleared) +
+		", and a status other than waiting clears waiting_on. " +
+		"if_updated_at is the issue's updated_at as last read, from get_todo, list_todos or a write's answer; " +
+		"if the issue has changed since, the update is refused as a conflict: read it again, then retry. " +
+		"Close an issue, done or dropped, only when the owner says so. Answers with the issue as get_todo reads it.",
+	InputSchema: updateSchema(),
+	Annotations: destructive,
+}
+
+func updateSchema() json.RawMessage {
+	props := issueProps()
+	for _, key := range append(cleared, "waiting_on") {
+		p := props[key].(map[string]any)
+		p["type"] = []any{p["type"], "null"}
+		if enum, ok := p["enum"].([]store.Priority); ok {
+			// enum is checked apart from type, so null must be in it too.
+			values := []any{nil}
+			for _, v := range enum {
+				values = append(values, v)
+			}
+			p["enum"] = values
+		}
+	}
+	props["id"] = map[string]any{"type": "integer", "minimum": 1, "description": "The issue's id."}
+	props["if_updated_at"] = map[string]any{"type": "string", "format": "date-time",
+		"description": "The issue's updated_at as last read."}
+	return objectSchema(props, "id", "if_updated_at")
+}
+
+func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
+	var in struct {
+		ID           *int64                   `json:"id"`
+		IfUpdatedAt  *string                  `json:"if_updated_at"`
+		Title        *string                  `json:"title"`
+		Status       *store.Status            `json:"status"`
+		Notes        optional[string]         `json:"notes"`
+		Priority     optional[store.Priority] `json:"priority"`
+		WaitingOn    optional[string]         `json:"waiting_on"`
+		OwedTo       optional[string]         `json:"owed_to"`
+		DueOn        optional[string]         `json:"due_on"`
+		SnoozedUntil optional[string]         `json:"snoozed_until"`
+		ParentID     optional[int64]          `json:"parent_id"`
+		Project      optional[string]         `json:"project"`
+		Reason       *string                  `json:"reason"`
+	}
+	if err := read(args, &in); err != nil {
+		return nil, err
+	}
+	id, err := issueID(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	seen, err := readTime(in.IfUpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	ctx = writing(ctx, in.Reason)
+	p := store.IssuePatch{
+		Title: in.Title, Status: in.Status, Notes: in.Notes.orClear(""), Priority: in.Priority.orClear(store.PriorityNone),
+		WaitingOn: in.WaitingOn.orClear(""), OwedTo: in.OwedTo.orClear(""),
+		DueOn: in.DueOn.orClear(""), SnoozedUntil: in.SnoozedUntil.orClear(""),
+		ParentID: in.ParentID.orClear(0), IfUpdatedAt: &seen,
+	}
+	if in.Project.Set {
+		var projectID int64
+		if !in.Project.Null {
+			if projectID, err = t.projectID(ctx, in.Project.Value); err != nil {
+				return nil, err
+			}
+		}
+		p.ProjectID = &projectID
+	}
+	if _, err := t.svc.UpdateIssue(ctx, id, p); err != nil {
+		return nil, err
+	}
+	return t.issue(ctx, id)
+}
+
+// projectID finds a project by name: an agent knows a project's name from the
+// conversation, not its id.
+func (t tools) projectID(ctx context.Context, name string) (int64, error) {
+	p, err := t.svc.ProjectByName(ctx, name)
+	if errors.Is(err, errs.NotFound) {
+		_, msg := errs.Public(err)
+		return 0, &errs.Error{Code: errs.CodeNotFound, Msg: msg, Safe: true, Field: "project"}
+	}
+	if err != nil {
+		return 0, err
+	}
+	// ProjectByName finds deleted projects too; the store would refuse one
+	// by an id the agent never gave.
+	if !p.DeletedAt.IsZero() {
+		return 0, &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "project",
+			Msg: fmt.Sprintf("Project %q is deleted; restore it first.", p.Name)}
+	}
+	return p.ID, nil
 }
 
 // viewField is a field a view can filter issues on, as the store defines it,
@@ -127,49 +317,40 @@ func listSchema() json.RawMessage {
 			}
 		}
 	}
-	schema := map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"view": map[string]any{
-				"type":        "object",
-				"description": "Which issues to list, in what order and which page; see the tool's description.",
-				"properties": map[string]any{
-					"search": map[string]any{"type": "string"},
-					"filters": map[string]any{
-						"type": "array",
-						"items": map[string]any{
-							"type": "object",
-							"properties": map[string]any{
-								"field":    map[string]any{"type": "string", "enum": fields},
-								"operator": map[string]any{"type": "string", "enum": opNames},
-								"value":    map[string]any{},
-							},
-							"required":             []string{"field", "operator", "value"},
-							"additionalProperties": false,
-						},
-					},
-					"sort": map[string]any{
+	return objectSchema(map[string]any{
+		"view": map[string]any{
+			"type":        "object",
+			"description": "Which issues to list, in what order and which page; see the tool's description.",
+			"properties": map[string]any{
+				"search": map[string]any{"type": "string"},
+				"filters": map[string]any{
+					"type": "array",
+					"items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
-							"field":     map[string]any{"type": "string", "enum": issueSorts},
-							"direction": map[string]any{"type": "string", "enum": []string{"asc", "desc"}},
+							"field":    map[string]any{"type": "string", "enum": fields},
+							"operator": map[string]any{"type": "string", "enum": opNames},
+							"value":    map[string]any{},
 						},
-						"required":             []string{"field"},
+						"required":             []string{"field", "operator", "value"},
 						"additionalProperties": false,
 					},
-					"page":    map[string]any{"type": "integer", "minimum": 0},
-					"perPage": map[string]any{"type": "integer", "minimum": 0},
 				},
-				"additionalProperties": false,
+				"sort": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"field":     map[string]any{"type": "string", "enum": issueSorts},
+						"direction": map[string]any{"type": "string", "enum": []string{"asc", "desc"}},
+					},
+					"required":             []string{"field"},
+					"additionalProperties": false,
+				},
+				"page":    map[string]any{"type": "integer", "minimum": 0},
+				"perPage": map[string]any{"type": "integer", "minimum": 0},
 			},
+			"additionalProperties": false,
 		},
-		"additionalProperties": false,
-	}
-	data, err := json.Marshal(schema)
-	if err != nil {
-		panic(err)
-	}
-	return data
+	})
 }
 
 func (t tools) listTodos(ctx context.Context, args []byte) ([]byte, error) {
@@ -181,8 +362,8 @@ func (t tools) listTodos(ctx context.Context, args []byte) ([]byte, error) {
 	}
 	var v query.View
 	if in.View != nil {
-		// ParseView reads null as an empty view, so anything but an object
-		// is refused here.
+		// ParseView's own refusal of a view that is not an object names the
+		// view as a key inside itself.
 		if in.View.Kind() != '{' {
 			return nil, errs.Field("view", "view must be a JSON object.")
 		}

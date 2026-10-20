@@ -19,11 +19,27 @@ import (
 
 const instructions = `This is the owner's todo list: the follow-ups, commitments and loose ends that come out of reviews, investigations and conversations. Each item is an issue, which can link to the pull request, ticket, thread or file it came from, wait on someone, and have sub-issues.
 
-Call list_todos to read the list. With no view it returns the open and waiting issues that are not snoozed, most urgent first; a view filters, searches, sorts and pages it. Call get_todo with an issue's id for the issue with everything connected to it: its parent, sub-issues, links, comments and relations.`
+Call list_todos to read the list. With no view it returns the open and waiting issues that are not snoozed, most urgent first; a view filters, searches, sorts and pages it. Call get_todo with an issue's id for the issue with everything connected to it: its parent, sub-issues, links, comments and relations.
+
+Call add_todo when the owner commits to a follow-up, or when the session leaves something the owner must do later:
+- First look for an existing item by its link, with list_todos filtering on link and on snoozed isAny [true, false], and change that one instead.
+- Link where it came from: the pull request, ticket, thread or file.
+- Give a one-line title that says what to do.
+- When the next move belongs to someone else, set status waiting and waiting_on.
+- Give the session's repository or directory as source.
+
+When changing an item with update_todo, pass the updated_at last read as if_updated_at; on a conflict, read the item again before retrying. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more.`
+
+// Service is what the tools use of the list.
+type Service interface {
+	store.Issues
+	store.Links
+	store.Projects
+}
 
 // New returns the MCP endpoint over svc. It is stateless, each request
 // standing alone, so a client keeps working when the server restarts.
-func New(svc store.Issues, version string) http.Handler {
+func New(svc Service, version string) http.Handler {
 	s := mcp.NewServer(&mcp.Implementation{Name: "todos", Version: version}, &mcp.ServerOptions{
 		Instructions: instructions,
 		// Tools alone, without listChanged or logging: the server sends no
@@ -34,18 +50,26 @@ func New(svc store.Issues, version string) http.Handler {
 	t := tools{svc: svc}
 	add(s, listTodosTool, t.listTodos)
 	add(s, getTodoTool, t.getTodo)
+	add(s, addTodoTool, t.addTodo)
+	add(s, updateTodoTool, t.updateTodo)
+	add(s, addLinkTool, t.addLink)
+	add(s, removeLinkTool, t.removeLink)
 	// The SDK's own Logger is left unset: nothing promises its entries hold
 	// no record content.
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 }
 
-type tools struct{ svc store.Issues }
+type tools struct{ svc Service }
 
 // handler runs a tool on its raw arguments and returns the JSON to answer.
 type handler func(ctx context.Context, args []byte) ([]byte, error)
 
-var readOnly = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)}
+var (
+	readOnly    = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)}
+	adds        = &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)}
+	destructive = &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(false)}
+)
 
 // add registers h as tool t. A refusal or failure answers as a tool error,
 // not a protocol error, so the model sees it and can correct its call.
@@ -72,6 +96,30 @@ func add(s *mcp.Server, t *mcp.Tool, h handler) {
 			IsError:           err != nil,
 		}, nil
 	})
+}
+
+// writing returns ctx for a write: entry point mcp, and the agent's reason
+// when it gives one, which the store checks before anything changes.
+func writing(ctx context.Context, reason *string) context.Context {
+	ctx = store.WithVia(ctx, "mcp")
+	if reason != nil {
+		ctx = store.WithReason(ctx, *reason)
+	}
+	return ctx
+}
+
+// objectSchema is a tool's input schema: an object of props, refusing any
+// other key, as read does.
+func objectSchema(props map[string]any, required ...string) json.RawMessage {
+	schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		schema["required"] = required
+	}
+	data, err := json.Marshal(schema)
+	if err != nil {
+		panic(err)
+	}
+	return data
 }
 
 // encoded turns a failure to write a result into an internal error.

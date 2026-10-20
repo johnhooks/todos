@@ -9,25 +9,33 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"todos/internal/errs"
 )
 
-// read decodes a tool's arguments into v. Unknown keys, a key given twice and
-// a value of the wrong type are refused, naming the key, as request bodies and
-// views are, so a typo never slips through as a smaller request. Absent
-// arguments are an empty object.
+// read decodes a tool's arguments into v. Unknown keys, a key given twice, a
+// value of the wrong type and null are refused, naming the key, as request
+// bodies and views are, so a typo never slips through as a smaller request.
+// Only an optional argument takes null, to clear its field. Absent arguments
+// are an empty object.
 func read(args []byte, v any) error {
-	trimmed := bytes.TrimSpace(args)
-	if len(trimmed) == 0 {
+	if len(bytes.TrimSpace(args)) == 0 {
 		return nil
 	}
-	// Unmarshal reads null as nothing given, so it is refused here.
-	if string(trimmed) == "null" {
-		return errs.Field("arguments", "The arguments must be a JSON object.")
-	}
-	return argError(jsonv2.Unmarshal(args, v, jsonv2.RejectUnknownMembers(true)))
+	return argError(jsonv2.Unmarshal(args, v, refuseNull, jsonv2.RejectUnknownMembers(true)))
 }
+
+var errNull = errors.New("null")
+
+// refuseNull refuses null for any value but an optional one, which reads it
+// itself. Without it, null reads as the zero value, as if it were left out.
+var refuseNull = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(dec *jsontext.Decoder, v any) error {
+	if _, ok := v.(clearable); ok || dec.PeekKind() != 'n' {
+		return errors.ErrUnsupported
+	}
+	return errNull
+}))
 
 func argError(err error) error {
 	if err == nil {
@@ -36,6 +44,12 @@ func argError(err error) error {
 	var sem *jsonv2.SemanticError
 	var syn *jsontext.SyntacticError
 	switch {
+	case errors.As(err, &sem) && errors.Is(err, errNull):
+		key, path := keyOf(sem.JSONPointer)
+		if key == "" {
+			return errs.Field("arguments", "The arguments must be a JSON object.")
+		}
+		return errs.Field(key, fmt.Sprintf("%s cannot be null.", path))
 	case errors.As(err, &syn) && errors.Is(err, jsontext.ErrDuplicateName):
 		key, path := keyOf(syn.JSONPointer)
 		return errs.Field(key, fmt.Sprintf("The arguments give %q more than once.", path))
@@ -83,6 +97,8 @@ func kindName(t reflect.Type) string {
 		return "a string"
 	case reflect.Int64:
 		return "a whole number"
+	case reflect.Slice:
+		return "a list"
 	}
 	return "another type"
 }
@@ -96,4 +112,50 @@ func issueID(id *int64) (int64, error) {
 		return 0, errs.Field("id", "id must be a whole number above 0.")
 	}
 	return *id, nil
+}
+
+// readTime checks if_updated_at: required, and an RFC 3339 time.
+func readTime(v *string) (time.Time, error) {
+	if v == nil {
+		return time.Time{}, errs.Field("if_updated_at", "if_updated_at is required: the issue's updated_at as last read.")
+	}
+	t, err := time.Parse(time.RFC3339, *v)
+	if err != nil {
+		return time.Time{}, errs.Field("if_updated_at", "if_updated_at must be the updated_at read, an RFC 3339 time with an offset.")
+	}
+	return t, nil
+}
+
+// optional is an argument that can be absent, null or a value. An update
+// needs all three: absent leaves a field alone and null clears it.
+type optional[T any] struct {
+	Set   bool
+	Null  bool
+	Value T
+}
+
+type clearable interface{ clearable() }
+
+func (*optional[T]) clearable() {}
+
+func (o *optional[T]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	o.Set = true
+	if dec.PeekKind() == 'n' {
+		_, err := dec.ReadToken()
+		o.Null = true
+		return err
+	}
+	return jsonv2.UnmarshalDecode(dec, &o.Value)
+}
+
+// orClear returns a patch field: nil when absent, clear when null, and the
+// value otherwise.
+func (o optional[T]) orClear(clear T) *T {
+	switch {
+	case !o.Set:
+		return nil
+	case o.Null:
+		return &clear
+	}
+	return &o.Value
 }

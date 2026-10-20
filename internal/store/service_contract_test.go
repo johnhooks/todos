@@ -96,6 +96,9 @@ func TestServicesAgree(t *testing.T) {
 		{"refuse a priority", errs.CodeInvalid, func(ctx context.Context, s store.Service) (any, error) {
 			return s.UpdateIssue(ctx, 1, store.IssuePatch{Priority: &critical})
 		}},
+		{"refuse a stale update", errs.CodeConflict, func(ctx context.Context, s store.Service) (any, error) {
+			return s.UpdateIssue(ctx, 1, store.IssuePatch{Notes: ptr("stale"), IfUpdatedAt: ptr(at.Add(-time.Hour))})
+		}},
 		{"add comment", "", func(ctx context.Context, s store.Service) (any, error) { return s.AddComment(ctx, 1, "note") }},
 		{"delete comment", "", func(ctx context.Context, s store.Service) (any, error) { return s.DeleteComment(ctx, 1) }},
 		{"refuse deleting it twice", errs.CodeConflict, func(ctx context.Context, s store.Service) (any, error) { return s.DeleteComment(ctx, 1) }},

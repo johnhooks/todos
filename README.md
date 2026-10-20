@@ -8,6 +8,7 @@ sessions in front of it. A web page comes next; see `docs/roadmap.md`.
 
 ```shell
 make build   # ./todos
+make dev     # todos serve under air, rebuilt and restarted on Go changes
 make test    # go test ./...
 make fmt     # gofmt -w cmd internal
 make check   # Go and Worker checks and tests; run before committing
@@ -54,6 +55,7 @@ GET  /api/projects/named/:name                         ignoring case, deleted or
 
 `make check` needs golangci-lint v2 built with Go 1.27 or later:
 `GOTOOLCHAIN=go1.27.2 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.
+`make dev` needs air: `go install github.com/air-verse/air@latest`.
 
 ## Usage
 
@@ -135,6 +137,10 @@ POST /api/projects/{id}/restore  /api/projects/{id}/purge
 GET  /api/projects/named/{name}                        ignoring case, deleted or not
 ```
 
+An issue `PATCH` may give `if_updated_at`, the issue's `updated_at` as the
+caller read it. If the issue has changed since, by any write, a comment, label,
+link or relation included, the patch is refused with 409 and nothing changes.
+
 ## MCP
 
 `todos serve` also serves MCP at `/mcp`, for Claude sessions, behind the same
@@ -145,14 +151,29 @@ restarts. Register it once for every project:
 claude mcp add --scope user --transport http todos http://127.0.0.1:8090/mcp
 ```
 
-The tools read the list; results are the HTTP API's JSON:
+The tools read and write the list; results are the HTTP API's JSON, and every
+write answers with the issue as `get_todo` reads it:
 
 ```text
 list_todos   the list, through an optional view, as --view takes one
 get_todo     one issue by id, with its parent, sub-issues, links, comments and relations
+add_todo     a new issue with its links, project by name
+update_todo  the fields given, null clearing one; needs if_updated_at
+add_link     a URL or path on an issue
+remove_link  a link by URL, path or ref
 ```
 
+Writes record entry point `mcp` and take an optional `reason`. `update_todo`
+requires the `updated_at` the agent last read, so a change made since, from any
+entry point, is never silently replaced; the agent reads the issue again.
+
+Under `make dev` a session stays connected while air rebuilds and restarts the
+server, which keeps running the last good build when one fails. A tool added or
+removed reaches a session once it reconnects (`/mcp`); a changed description,
+schema or instructions only a new conversation.
+
 The server sends its own instructions, so a session needs no `CLAUDE.md` entry
-to use it.
+to use it. They hold the capture rule, when and how an agent adds an item, in
+`internal/mcpserver/server.go`.
 
 The module needs Go 1.27; an older `go` downloads that toolchain on its own.

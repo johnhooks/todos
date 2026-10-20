@@ -376,3 +376,42 @@ func TestUpdateIssue(t *testing.T) {
 		}
 	})
 }
+
+func TestUpdateFromTheVersionRead(t *testing.T) {
+	t.Parallel()
+
+	t.Run("changed since it was read", func(t *testing.T) {
+		s, c := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "Reply on ABC-123"})
+		c.advance(time.Minute)
+		if _, err := s.AddComment(context.Background(), is.ID, "Asked again"); err != nil {
+			t.Fatal(err)
+		}
+		before := changesetCount(t, s)
+		_, err := s.UpdateIssue(context.Background(), is.ID, IssuePatch{Status: ptr(StatusDone), IfUpdatedAt: &is.UpdatedAt})
+		if !errors.Is(err, errs.Conflict) || errs.FieldOf(err) != "if_updated_at" {
+			t.Fatalf("UpdateIssue() error = %v, want a conflict naming if_updated_at", err)
+		}
+		if got, _ := s.GetIssue(context.Background(), is.ID); got.Status != StatusOpen {
+			t.Errorf("status = %s, want it unchanged", got.Status)
+		}
+		if after := changesetCount(t, s); after != before {
+			t.Errorf("changesets = %d, want %d", after, before)
+		}
+		// A stale patch is refused even when it would change nothing.
+		if _, err := s.UpdateIssue(context.Background(), is.ID, IssuePatch{IfUpdatedAt: &is.UpdatedAt}); !errors.Is(err, errs.Conflict) {
+			t.Errorf("empty UpdateIssue() error = %v, want a conflict", err)
+		}
+	})
+
+	t.Run("unchanged since it was read", func(t *testing.T) {
+		s, c := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "Reply on ABC-123"})
+		c.advance(time.Minute)
+		read := is.UpdatedAt.In(time.FixedZone("", -7*60*60))
+		got := mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDone), IfUpdatedAt: &read})
+		if got.Status != StatusDone {
+			t.Errorf("status = %s, want done", got.Status)
+		}
+	})
+}

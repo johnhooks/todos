@@ -45,7 +45,7 @@ Alternative: a section in the owner's global `CLAUDE.md`. It reaches only Claude
 
 ### Arguments
 
-The write tools use the reader from `add-mcp-server`. Patch arguments use an optional type like the HTTP API's, telling absent, null and a value apart, written again in `internal/mcpserver` rather than exported from `httpapi`, as each package words its own refusals. `mcpserver.New` takes a `Service` interface of its own embedding `store.Issues`, `store.Links` and `store.Projects`, the pieces it uses.
+The write tools use the reader from `add-mcp-server`. Patch arguments use an optional type like the HTTP API's, telling absent, null and a value apart, written again in `internal/mcpserver` rather than exported from `httpapi`, as each package words its own refusals. The reader refuses null for every argument but an optional one, through an unmarshaler passed to `encoding/json/v2`, since null otherwise reads as the zero value, as if left out; so each tool refuses null the same way without a check per field. `mcpserver.New` takes a `Service` interface of its own embedding `store.Issues`, `store.Links` and `store.Projects`, the pieces it uses.
 
 ## Tests
 
@@ -53,7 +53,7 @@ Following `docs/testing.md`, each behaviour is tested in the layer that owns it:
 
 - `internal/store`: the read-time check, with the Changed since it was read and Unchanged since it was read scenarios. The offset case is the store's, since it does the comparison.
 - `internal/httpapi`: what the API adds, the `if_updated_at` key, 409 and the refusal of a bad value. `TestServicesAgree` gains one step, a stale update, which proves the client sends the read time and reads the conflict back as the store gives it.
-- `internal/mcpserver`: what MCP adds: each tool's arguments and their refusals, the read time required and passed through, project by name, the issue answered after each write, entry point `mcp` with the reason, the annotations and the capture rule. Store rules, link parsing and the details of the time comparison are not tested again.
+- `internal/mcpserver`: what MCP adds: each tool's arguments and their refusals, every accepted call checked against the tool's advertised schema with `jsonschema-go` (already in the module through the SDK), so a client that validates first is never refused what the tool takes, the read time required and passed through, project by name, the issue answered after each write, entry point `mcp` with the reason, the annotations and the capture rule. Store rules, link parsing and the details of the time comparison are not tested again.
 
 ## Risks / Trade-offs
 

@@ -252,6 +252,9 @@ func (c *Client) UpdateIssue(ctx context.Context, id int64, p store.IssuePatch) 
 		DueOn: given(p.DueOn), SnoozedUntil: given(p.SnoozedUntil),
 		ParentID: given(p.ParentID), ProjectID: given(p.ProjectID),
 	}
+	if p.IfUpdatedAt != nil {
+		body.IfUpdatedAt = some(p.IfUpdatedAt.Format(time.RFC3339Nano))
+	}
 	var d issueDetailJSON
 	err := c.do(ctx, "update_issue", http.MethodPatch, issuePath(id), nil, body, &d)
 	return d.store().Issue, err

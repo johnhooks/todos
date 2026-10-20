@@ -109,6 +109,9 @@ type IssuePatch struct {
 	SnoozedUntil *string
 	ParentID     *int64
 	ProjectID    *int64
+	// IfUpdatedAt, when set, is the issue's updated time as the caller read
+	// it; the update is refused if the issue has changed since.
+	IfUpdatedAt *time.Time
 }
 
 // issueRow is the stored form of an issue, comparable so updates can diff it.
@@ -223,6 +226,13 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 		if err != nil {
 			return false, err
 		}
+		// Checked before the patch, so a stale patch that would change nothing
+		// is still refused.
+		if p.IfUpdatedAt != nil {
+			if err := unchangedSince(ctx, tx, id, *p.IfUpdatedAt); err != nil {
+				return false, err
+			}
+		}
 		row := old
 		if p.Title != nil {
 			row.Title = *p.Title
@@ -285,6 +295,21 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 		return Issue{}, err
 	}
 	return s.issue(ctx, id)
+}
+
+// unchangedSince refuses a write to an issue whose updated time is no longer
+// read, compared to the second as it is stored. Any write that touches the
+// issue moves that time, a comment or a link included.
+func unchangedSince(ctx context.Context, tx *sql.Tx, id int64, read time.Time) error {
+	var updated string
+	if err := tx.QueryRowContext(ctx, `SELECT updated_at FROM issues WHERE id = ?`, id).Scan(&updated); err != nil {
+		return fmt.Errorf("could not load issue, %w", err)
+	}
+	if formatTime(read) != updated {
+		return &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "if_updated_at",
+			Msg: fmt.Sprintf("Issue %d has changed since it was read; read it again.", id)}
+	}
+	return nil
 }
 
 // saveIssue stores row over old and records the fields that changed.

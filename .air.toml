@@ -1,0 +1,26 @@
+# make dev: rebuild and restart `todos serve` when Go code changes. It serves
+# whatever database TODOS_DB names, the real one when unset.
+root = "."
+# Not tmp/, which holds personal notes.
+tmp_dir = ".air"
+
+[build]
+  cmd = "make build BINARY=.air/todos"
+  bin = ".air/todos"
+  args_bin = ["serve"]
+  include_ext = ["go"]
+  exclude_dir = [".air", "tmp", "worker", "openspec", "docs", "testdata"]
+  exclude_regex = ["_test\\.go$"]
+  delay = 500
+  # An interrupt lets requests in flight finish; every tool answers in
+  # milliseconds, so the wait before a kill is short.
+  send_interrupt = true
+  kill_delay = "500ms"
+  # On a failed build the last good server keeps running.
+  stop_on_error = false
+
+[log]
+  main_only = true
+
+[misc]
+  clean_on_exit = true

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -225,6 +226,9 @@ type issuePatchBody struct {
 	SnoozedUntil optional[string] `json:"snoozed_until,omitzero"`
 	ParentID     optional[int64]  `json:"parent_id,omitzero"`
 	ProjectID    optional[int64]  `json:"project_id,omitzero"`
+	// A string, parsed here, so a bad time is refused in the API's words
+	// rather than the JSON package's.
+	IfUpdatedAt optional[string] `json:"if_updated_at,omitzero"`
 }
 
 func (b issuePatchBody) patch() (store.IssuePatch, error) {
@@ -249,6 +253,13 @@ func (b issuePatchBody) patch() (store.IssuePatch, error) {
 	if pri := b.Priority.orClear(string(store.PriorityNone)); pri != nil {
 		v := store.Priority(*pri)
 		p.Priority = &v
+	}
+	if b.IfUpdatedAt.Set {
+		t, err := time.Parse(time.RFC3339, b.IfUpdatedAt.Value)
+		if err != nil {
+			return store.IssuePatch{}, errs.Field("if_updated_at", "if_updated_at must be the updated_at read, an RFC 3339 time with an offset.")
+		}
+		p.IfUpdatedAt = &t
 	}
 	return p, nil
 }

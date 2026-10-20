@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"log/slog"
@@ -12,6 +13,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"todos/internal/errs"
 	"todos/internal/httpapi"
@@ -23,25 +27,44 @@ import (
 // env is the MCP endpoint mounted on the API server, as todos serve mounts
 // it, over a fresh store in a temporary file, with its log kept.
 type env struct {
-	t   *testing.T
-	st  *store.Store
-	api *httpapi.Server
-	log *bytes.Buffer
+	t    *testing.T
+	path string
+	st   *store.Store
+	api  *httpapi.Server
+	log  *bytes.Buffer
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "todos.db"))
+	path := filepath.Join(t.TempDir(), "todos.db")
+	st, err := store.Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	e := &env{t: t, st: st, log: &bytes.Buffer{}}
+	e := &env{t: t, path: path, st: st, log: &bytes.Buffer{}}
 	e.mount(st)
 	return e
 }
 
-func (e *env) mount(svc store.Issues) {
+// backdate sets an issue's updated time back to a day long past, as if it
+// were read then. The store keeps the time to the second, so without it a
+// write in the same second as the read would leave the time where it was.
+func (e *env) backdate(id int64) string {
+	e.t.Helper()
+	const past = "2026-01-01T00:00:00Z"
+	db, err := sql.Open("sqlite", e.path)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`UPDATE issues SET updated_at = ? WHERE id = ?`, past, id); err != nil {
+		e.t.Fatal(err)
+	}
+	return past
+}
+
+func (e *env) mount(svc Service) {
 	e.api = httpapi.NewServer(e.st, e.st.SchemaVersion)
 	e.api.Mount("/mcp", New(svc, "test"))
 }
@@ -112,7 +135,46 @@ func (e *env) call(tool, args string) result {
 	if content, ok := res["content"].([]any); ok && len(content) == 1 {
 		r.text, _ = content[0].(map[string]any)["text"].(string)
 	}
+	if !r.isError {
+		conforms(e.t, tool, args)
+	}
 	return r
+}
+
+var toolsByName = map[string]*mcp.Tool{}
+
+func init() {
+	for _, t := range []*mcp.Tool{listTodosTool, getTodoTool, addTodoTool, updateTodoTool, addLinkTool, removeLinkTool} {
+		toolsByName[t.Name] = t
+	}
+}
+
+// conforms checks that arguments a tool accepted also satisfy the input
+// schema it advertises, so a client that checks the schema before calling is
+// never kept from what the tool takes.
+func conforms(t *testing.T, tool, args string) {
+	t.Helper()
+	data, err := jsonv2.Marshal(toolsByName[tool].InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema jsonschema.Schema
+	if err := jsonv2.Unmarshal(data, &schema); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		t.Fatalf("%s schema: %v", tool, err)
+	}
+	instance := map[string]any{}
+	if args != "" {
+		if err := jsonv2.Unmarshal([]byte(args), &instance); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := resolved.Validate(instance); err != nil {
+		t.Errorf("%s accepted %s, which its schema refuses: %v", tool, args, err)
+	}
 }
 
 // refused checks that r is a tool error with code and field.
@@ -135,7 +197,7 @@ func TestServingScenarios(t *testing.T) {
 			names = append(names, tool.(map[string]any)["name"].(string))
 		}
 		slices.Sort(names)
-		if !slices.Equal(names, []string{"get_todo", "list_todos"}) {
+		if !slices.Equal(names, []string{"add_link", "add_todo", "get_todo", "list_todos", "remove_link", "update_todo"}) {
 			t.Errorf("tools = %v", names)
 		}
 		if header.Get("Mcp-Session-Id") != "" || listHeader.Get("Mcp-Session-Id") != "" {
@@ -166,7 +228,13 @@ func TestServingScenarios(t *testing.T) {
 		for _, tool := range res["tools"].([]any) {
 			tool := tool.(map[string]any)
 			a, _ := tool["annotations"].(map[string]any)
-			if a["readOnlyHint"] != true || a["openWorldHint"] != false {
+			readOnly := tool["name"] == "list_todos" || tool["name"] == "get_todo"
+			destructive := tool["name"] == "update_todo" || tool["name"] == "remove_link"
+			ok := a["readOnlyHint"] == readOnly && a["openWorldHint"] == false
+			if !readOnly {
+				ok = ok && a["destructiveHint"] == destructive
+			}
+			if !ok {
 				t.Errorf("%s annotations = %v", tool["name"], a)
 			}
 		}
@@ -177,6 +245,20 @@ func TestServingScenarios(t *testing.T) {
 		text, _ := res["instructions"].(string)
 		if !strings.Contains(text, "list_todos") || !strings.Contains(text, "get_todo") {
 			t.Errorf("instructions = %q", text)
+		}
+	})
+
+	t.Run("capture rule sent", func(t *testing.T) {
+		res, _ := e.initialize()
+		text, _ := res["instructions"].(string)
+		for _, word := range []string{"add_todo", "source", "if_updated_at"} {
+			if !strings.Contains(text, word) {
+				t.Errorf("the instructions do not name %s", word)
+			}
+		}
+		// They reach every session, so they stay short.
+		if len(text) >= 2048 {
+			t.Errorf("instructions are %d bytes, want under 2 KB", len(text))
 		}
 	})
 }
@@ -192,6 +274,7 @@ func TestToolArguments(t *testing.T) {
 		{"argument of the wrong type", "get_todo", `{"id":"4"}`, "id"},
 		{"view as a string", "list_todos", `{"view":"{\"perPage\":1}"}`, "view"},
 		{"view as null", "list_todos", `{"view":null}`, "view"},
+		{"null argument", "add_todo", `{"title":"Reply on ABC-123","notes":null}`, "notes"},
 		{"arguments that are not an object", "list_todos", `[]`, "arguments"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -215,7 +298,7 @@ func TestInternalFailure(t *testing.T) {
 }
 
 // brokenIssues fails listing issues with an unexpected error.
-type brokenIssues struct{ store.Issues }
+type brokenIssues struct{ Service }
 
 func (brokenIssues) ListIssues(context.Context, query.View) (query.Page[store.Issue], error) {
 	return query.Page[store.Issue]{}, errs.Unexpected(errors.New("disk on fire"))
@@ -239,6 +322,57 @@ func TestToolLog(t *testing.T) {
 		}
 		if entries != 1 || strings.Contains(e.log.String(), "Launch") {
 			t.Errorf("want one tool entry and no search text:\n%s", e.log)
+		}
+	})
+}
+
+func TestWriteScenarios(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEnv(t)
+
+	t.Run("chained writes", func(t *testing.T) {
+		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
+		e.backdate(id)
+		linked := e.call("add_link", `{"id":`+itoa(id)+`,"url":"https://github.com/acme/repo/pull/12"}`)
+		at, _ := linked.get("updated_at").(string)
+		if r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_updated_at":"`+at+`","status":"done"}`); r.isError || r.get("status") != "done" {
+			t.Errorf("answered %s", r.text)
+		}
+	})
+
+	t.Run("entry point recorded", func(t *testing.T) {
+		added := e.call("add_todo", `{"title":"Ship the release"}`)
+		id := int64(added.get("id").(float64))
+		e.call("add_link", `{"id":`+itoa(id)+`,"url":"https://github.com/acme/repo/pull/12"}`)
+		removed := e.call("remove_link", `{"id":`+itoa(id)+`,"link":"acme/repo#12"}`)
+		at, _ := removed.get("updated_at").(string)
+		if r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_updated_at":"`+at+`","priority":"high","reason":"shipped"}`); r.isError {
+			t.Fatalf("answered %s", r.text)
+		}
+		p, err := e.st.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", id)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reasons := map[string]string{}
+		for _, cs := range p.Items {
+			if cs.Via != "mcp" {
+				t.Errorf("%s recorded entry point %q", cs.Op, cs.Via)
+			}
+			reasons[cs.Op] = cs.Reason
+		}
+		if len(reasons) != 4 || reasons["update_issue"] != "shipped" {
+			t.Errorf("changesets = %v", reasons)
+		}
+	})
+
+	t.Run("reason that is not one line", func(t *testing.T) {
+		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
+		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
+		r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_updated_at":"`+at+`","status":"done","reason":"one\ntwo"}`)
+		refused(t, r, errs.CodeInvalid, "reason")
+		if is, _ := e.st.GetIssue(ctx, id); is.Status != store.StatusOpen {
+			t.Errorf("status = %s, want it unchanged", is.Status)
 		}
 	})
 }

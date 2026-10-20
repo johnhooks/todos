@@ -2,10 +2,16 @@ BINARY  := todos
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build test fmt check fuzz clean worker-install worker-dev
+.PHONY: build dev test fmt check fuzz clean worker-install worker-dev
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) ./cmd/todos
+
+# dev serves the list with air, rebuilt and restarted on every Go change; see
+# .air.toml. An MCP session stays connected across a restart, as the server is
+# stateless, but sees new tools or instructions only once it reconnects.
+dev:
+	air
 
 test:
 	go test ./...

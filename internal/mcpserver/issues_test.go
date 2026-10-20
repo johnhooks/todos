@@ -182,3 +182,100 @@ func TestListTodosScenarios(t *testing.T) {
 		}
 	})
 }
+
+func TestAddTodoScenarios(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEnv(t)
+
+	t.Run("capture with a link", func(t *testing.T) {
+		r := e.call("add_todo", `{"title":"Reply on ABC-123","source":"acme/repo","links":["https://linear.app/acme/issue/ABC-123"]}`)
+		links, _ := r.get("links").([]any)
+		if r.isError || r.get("status") != "open" || r.get("source") != "acme/repo" || len(links) != 1 {
+			t.Fatalf("answered %s", r.text)
+		}
+		if l := links[0].(map[string]any); l["kind"] != "linear_issue" || l["ref"] != "ABC-123" {
+			t.Errorf("link = %v", l)
+		}
+	})
+
+	t.Run("unknown project", func(t *testing.T) {
+		before, err := e.st.ListIssues(ctx, query.View{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused(t, e.call("add_todo", `{"title":"Plan the launch","project":"Nowhere"}`), errs.CodeNotFound, "project")
+		if after, _ := e.st.ListIssues(ctx, query.View{}); after.Total != before.Total {
+			t.Errorf("issues went from %d to %d", before.Total, after.Total)
+		}
+	})
+
+	t.Run("deleted project", func(t *testing.T) {
+		p, err := e.st.CreateProject(ctx, store.NewProject{Name: "Gone"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.st.DeleteProject(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, e.call("add_todo", `{"title":"Plan the launch","project":"Gone"}`), errs.CodeConflict, "project")
+	})
+}
+
+func TestUpdateTodoScenarios(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEnv(t)
+	update := func(id int64, at, fields string) result {
+		return e.call("update_todo", `{"id":`+itoa(id)+`,"if_updated_at":"`+at+`",`+fields+`}`)
+	}
+
+	t.Run("done from the time read", func(t *testing.T) {
+		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
+		e.backdate(id)
+		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
+		r := update(id, at, `"status":"done"`)
+		if r.isError || r.get("id") != float64(id) || r.get("status") != "done" {
+			t.Fatalf("answered %s", r.text)
+		}
+		if later, _ := r.get("updated_at").(string); later <= at {
+			t.Errorf("updated_at = %s, want later than %s", later, at)
+		}
+	})
+
+	t.Run("changed since it was read", func(t *testing.T) {
+		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
+		e.backdate(id)
+		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
+		if _, err := e.st.AddComment(ctx, id, "Asked again"); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, update(id, at, `"status":"done"`), errs.CodeConflict, "if_updated_at")
+		if is, _ := e.st.GetIssue(ctx, id); is.Status != store.StatusOpen {
+			t.Errorf("status = %s, want it unchanged", is.Status)
+		}
+	})
+
+	t.Run("read time missing", func(t *testing.T) {
+		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
+		refused(t, e.call("update_todo", `{"id":`+itoa(id)+`,"status":"done"}`), errs.CodeInvalid, "if_updated_at")
+	})
+
+	t.Run("clearing with null", func(t *testing.T) {
+		if _, err := e.st.CreateProject(ctx, store.NewProject{Name: "Launch"}); err != nil {
+			t.Fatal(err)
+		}
+		added := e.call("add_todo", `{"title":"Send the notes","notes":"Draft attached","owed_to":"Sam","project":"Launch","priority":"high"}`)
+		if added.isError || added.get("project_id") == nil {
+			t.Fatalf("answered %s", added.text)
+		}
+		id := int64(added.get("id").(float64))
+		r := update(id, added.get("updated_at").(string), `"owed_to":null,"project":null,"priority":null`)
+		if r.isError || r.get("owed_to") != "" || r.get("project_id") != nil || r.get("priority") != "none" {
+			t.Fatalf("answered %s", r.text)
+		}
+		if r.get("title") != "Send the notes" || r.get("notes") != "Draft attached" {
+			t.Errorf("other fields changed: %s", r.text)
+		}
+	})
+}
