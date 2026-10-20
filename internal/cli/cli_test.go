@@ -177,7 +177,7 @@ func TestErrors(t *testing.T) {
 		{name: "id not a number", argv: []string{"done", "four"}, wantCode: 2, wantStderr: `todos: "four" is not an issue id`},
 		{name: "missing issue", argv: []string{"show", "99"}, wantCode: 1, wantStderr: "todos: Issue 99 does not exist.\n"},
 		{name: "error as JSON", json: true, argv: []string{"show", "99"}, wantCode: 1,
-			wantStderr: `{"error":{"code":"not_found","message":"Issue 99 does not exist."}}` + "\n"},
+			wantStderr: `{"error":{"code":"issue_not_found","message":"Issue 99 does not exist."}}` + "\n"},
 		{name: "invalid input as JSON names the field", json: true, argv: []string{"add", "x", "-p", "critical"}, wantCode: 1,
 			wantStderr: `{"error":{"code":"invalid","message":"Priority must be urgent, high, medium, low or none.","field":"priority"}}` + "\n"},
 	}

@@ -125,11 +125,7 @@ func checkVersion(ctx context.Context, path string, latest int) error {
 		return errs.Unexpected(fmt.Errorf("could not read schema version, %w", err), slog.String("path", path))
 	}
 	if current > latest {
-		return &errs.Error{
-			Code: errs.CodeInternal,
-			Safe: true,
-			Msg:  fmt.Sprintf("The database is at schema version %d, but this version of todos only knows up to %d. Upgrade todos.", current, latest),
-		}
+		return errs.New(errs.UpgradeNeeded, fmt.Sprintf("The database is at schema version %d, but this version of todos only knows up to %d. Upgrade todos.", current, latest))
 	}
 	return nil
 }
@@ -291,10 +287,10 @@ func (s *Store) logWrite(ctx context.Context, start time.Time, changed bool, err
 		outcome = "changed"
 	}
 	if err != nil {
-		outcome = errs.CodeOf(err)
+		outcome = string(errs.CodeOf(err))
 	}
 	attrs = append(attrs, slog.String("outcome", outcome), durationMS(start))
-	if outcome == errs.CodeInternal {
+	if outcome == string(errs.Internal) {
 		level, attrs = slog.LevelError, append(attrs, slog.Any("err", err))
 	} else if field := errs.FieldOf(err); field != "" {
 		attrs = append(attrs, slog.String("field", field))
@@ -308,8 +304,8 @@ func (s *Store) logRead(ctx context.Context, op string, start time.Time, errp *e
 	level, outcome := slog.LevelDebug, "ok"
 	attrs = append([]slog.Attr{slog.String("op", op)}, attrs...)
 	if err := *errp; err != nil {
-		outcome = errs.CodeOf(err)
-		if outcome == errs.CodeInternal {
+		outcome = string(errs.CodeOf(err))
+		if outcome == string(errs.Internal) {
 			level, attrs = slog.LevelError, append(attrs, slog.Any("err", err))
 		}
 	}

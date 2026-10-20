@@ -111,7 +111,7 @@ func (s *Store) AddRelation(ctx context.Context, issueID int64, kind RelationKin
 			return false, err
 		}
 		if existing != nil {
-			return false, errs.New(errs.CodeConflict, existing.phrase(issueID)+" already; remove that relation first.")
+			return false, errs.New(errs.RelationExists, existing.phrase(issueID)+" already; remove that relation first.")
 		}
 		switch rel.kind {
 		case "blocks":
@@ -152,7 +152,7 @@ func (s *Store) RemoveRelation(ctx context.Context, a, b int64) error {
 			return false, err
 		}
 		if rel == nil {
-			return false, errs.New(errs.CodeNotFound, fmt.Sprintf("Issues %d and %d are not related.", a, b))
+			return false, errs.New(errs.RelationNotFound, fmt.Sprintf("Issues %d and %d are not related.", a, b))
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM issue_relations WHERE issue_id = ? AND related_id = ?`, rel.from, rel.to); err != nil {
 			return false, fmt.Errorf("could not remove relation, %w", err)
@@ -210,7 +210,7 @@ func checkBlockingLoop(ctx context.Context, tx *sql.Tx, rel relationRow) error {
 		return fmt.Errorf("could not check blocking loop, %w", err)
 	}
 	if found > 0 {
-		return errs.New(errs.CodeConflict, fmt.Sprintf("Issue %d already blocks issue %d through other issues, so it cannot be blocked by it.", rel.to, rel.from))
+		return errs.New(errs.RelationCycle, fmt.Sprintf("Issue %d already blocks issue %d through other issues, so it cannot be blocked by it.", rel.to, rel.from))
 	}
 	return nil
 }
@@ -232,20 +232,20 @@ func checkDuplicate(ctx context.Context, tx *sql.Tx, rel relationRow) error {
 		return fmt.Errorf("could not check duplicate, %w", err)
 	}
 	if o != 0 {
-		return errs.New(errs.CodeConflict, fmt.Sprintf("Issue %d is already a duplicate of issue %d.", rel.from, o))
+		return errs.New(errs.RelationExists, fmt.Sprintf("Issue %d is already a duplicate of issue %d.", rel.from, o))
 	}
 	if o, err = original(rel.to); err != nil {
 		return fmt.Errorf("could not check duplicate, %w", err)
 	}
 	if o != 0 {
-		return errs.New(errs.CodeConflict, fmt.Sprintf("Issue %d is a duplicate of issue %d; mark it a duplicate of %d instead.", rel.to, o, o))
+		return errs.New(errs.RelationChain, fmt.Sprintf("Issue %d is a duplicate of issue %d; mark it a duplicate of %d instead.", rel.to, o, o))
 	}
 	var dups int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM issue_relations WHERE related_id = ? AND kind = 'duplicate'`, rel.from).Scan(&dups); err != nil {
 		return fmt.Errorf("could not check duplicate, %w", err)
 	}
 	if dups > 0 {
-		return errs.New(errs.CodeConflict, fmt.Sprintf("Issue %d has duplicates of its own, so it cannot be marked a duplicate.", rel.from))
+		return errs.New(errs.RelationChain, fmt.Sprintf("Issue %d has duplicates of its own, so it cannot be marked a duplicate.", rel.from))
 	}
 	return nil
 }

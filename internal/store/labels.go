@@ -63,7 +63,7 @@ func (s *Store) RemoveLabel(ctx context.Context, issueID int64, name string) err
 		var stored string
 		err = tx.QueryRowContext(ctx, `SELECT id, name FROM labels WHERE name_key = ?`, fold(name)).Scan(&labelID, &stored)
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, errs.New(errs.CodeNotFound, fmt.Sprintf("Label %q does not exist.", name))
+			return false, errs.New(errs.LabelNotFound, fmt.Sprintf("Label %q does not exist.", name))
 		}
 		if err != nil {
 			return false, fmt.Errorf("could not find label, %w", err)

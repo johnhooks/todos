@@ -138,21 +138,22 @@ func TestProjectNames(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tests := []struct {
-		name    string
-		run     func(t *testing.T, s *Store) error
-		wantErr error
-		wantMsg string
+		name      string
+		run       func(t *testing.T, s *Store) error
+		wantErr   error
+		wantField string
+		wantMsg   string
 	}{
 		{name: "error on duplicate name", run: func(t *testing.T, s *Store) error {
 			mustProject(t, s, "Billing migration")
 			_, err := s.CreateProject(ctx, NewProject{Name: "billing migration"})
 			return err
-		}, wantErr: errs.Conflict, wantMsg: `A project named "billing migration" already exists.`},
+		}, wantErr: errs.ProjectExists, wantField: "name", wantMsg: `A project named "billing migration" already exists.`},
 		{name: "error on duplicate name with accents", run: func(t *testing.T, s *Store) error {
 			mustProject(t, s, "Équipe")
 			_, err := s.CreateProject(ctx, NewProject{Name: "équipe"})
 			return err
-		}, wantErr: errs.Conflict},
+		}, wantErr: errs.ProjectExists, wantField: "name"},
 		{name: "error on name held by a deleted project", run: func(t *testing.T, s *Store) error {
 			p := mustProject(t, s, "Équipe")
 			if err := s.DeleteProject(ctx, p.ID); err != nil {
@@ -160,13 +161,13 @@ func TestProjectNames(t *testing.T) {
 			}
 			_, err := s.CreateProject(ctx, NewProject{Name: "ÉQUIPE"})
 			return err
-		}, wantErr: errs.Conflict, wantMsg: `A deleted project is named "ÉQUIPE"; restore or purge it.`},
+		}, wantErr: errs.ProjectExists, wantField: "name", wantMsg: `A deleted project is named "ÉQUIPE"; restore or purge it.`},
 		{name: "error on accented rename clash", run: func(t *testing.T, s *Store) error {
 			mustProject(t, s, "Équipe")
 			p := mustProject(t, s, "Other")
 			_, err := s.UpdateProject(ctx, p.ID, ProjectPatch{Name: ptr("ÉQUIPE")})
 			return err
-		}, wantErr: errs.Conflict},
+		}, wantErr: errs.ProjectExists, wantField: "name"},
 		{name: "renaming to another case of its own name", run: func(t *testing.T, s *Store) error {
 			p := mustProject(t, s, "équipe")
 			got, err := s.UpdateProject(ctx, p.ID, ProjectPatch{Name: ptr("Équipe")})
@@ -178,7 +179,7 @@ func TestProjectNames(t *testing.T) {
 		{name: "error on name of digits", run: func(t *testing.T, s *Store) error {
 			_, err := s.CreateProject(ctx, NewProject{Name: "2026"})
 			return err
-		}, wantErr: errs.Invalid, wantMsg: "Project name cannot be only digits; it would be read as an id."},
+		}, wantErr: errs.Invalid, wantField: "name", wantMsg: "Project name cannot be only digits; it would be read as an id."},
 		{name: "name with digits", run: func(t *testing.T, s *Store) error {
 			_, err := s.CreateProject(ctx, NewProject{Name: "Plan 2026"})
 			return err
@@ -187,7 +188,7 @@ func TestProjectNames(t *testing.T) {
 			p := mustProject(t, s, "Plan")
 			_, err := s.UpdateProject(ctx, p.ID, ProjectPatch{Name: ptr("12")})
 			return err
-		}, wantErr: errs.Invalid},
+		}, wantErr: errs.Invalid, wantField: "name"},
 		{name: "editing a project already named with digits", run: func(t *testing.T, s *Store) error {
 			p := mustProject(t, s, "Plan")
 			if _, err := s.db.ExecContext(ctx, `UPDATE projects SET name = '2026', name_key = '2026' WHERE id = ?`, p.ID); err != nil {
@@ -210,14 +211,14 @@ func TestProjectNames(t *testing.T) {
 		{name: "error on finding an unknown name", run: func(t *testing.T, s *Store) error {
 			_, err := s.ProjectByName(ctx, "Nope")
 			return err
-		}, wantErr: errs.NotFound, wantMsg: `Project "Nope" does not exist.`},
+		}, wantErr: errs.ProjectNotFound, wantMsg: `Project "Nope" does not exist.`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s, _ := newTestStore(t)
 			err := tt.run(t, s)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("error = %v, want %v", err, tt.wantErr)
+			if !errors.Is(err, tt.wantErr) || errs.FieldOf(err) != tt.wantField {
+				t.Fatalf("error = %v (field %q), want %v naming %q", err, errs.FieldOf(err), tt.wantErr, tt.wantField)
 			}
 			if tt.wantMsg != "" && err.Error() != tt.wantMsg {
 				t.Errorf("message = %q, want %q", err.Error(), tt.wantMsg)

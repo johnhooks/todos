@@ -29,7 +29,7 @@ func decodeBody(r *http.Request, v any, optional bool) error {
 	data, err := io.ReadAll(r.Body)
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
-		return errs.New(codeTooLarge, fmt.Sprintf("The body is larger than %d bytes.", maxBody))
+		return errs.New(errs.TooLarge, fmt.Sprintf("The body is larger than %d bytes.", maxBody))
 	}
 	if err != nil {
 		return errs.Unexpected(fmt.Errorf("could not read the body, %w", err))

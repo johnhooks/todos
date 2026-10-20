@@ -22,7 +22,7 @@ import (
 // code the store refuses it with, or "" when it succeeds.
 type step struct {
 	name    string
-	refused string
+	refused errs.Code
 	run     func(ctx context.Context, s store.Service) (any, error)
 }
 
@@ -74,17 +74,17 @@ func TestServicesAgree(t *testing.T) {
 		{"add sub-issue with no project", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.AddIssue(ctx, store.NewIssue{Title: "Loose", ParentID: 1, ProjectID: ptr(int64(0))})
 		}},
-		{"refuse an empty title", errs.CodeInvalid, func(ctx context.Context, s store.Service) (any, error) {
+		{"refuse an empty title", errs.Invalid, func(ctx context.Context, s store.Service) (any, error) {
 			return s.AddIssue(ctx, store.NewIssue{Title: " "})
 		}},
 		{"get issue", "", func(ctx context.Context, s store.Service) (any, error) { return s.GetIssue(ctx, 1) }},
-		{"get a missing issue", errs.CodeNotFound, func(ctx context.Context, s store.Service) (any, error) { return s.GetIssue(ctx, 99) }},
+		{"get a missing issue", errs.IssueNotFound, func(ctx context.Context, s store.Service) (any, error) { return s.GetIssue(ctx, 99) }},
 		{"list issues", "", func(ctx context.Context, s store.Service) (any, error) { return s.ListIssues(ctx, query.View{}) }},
 		{"list issues through a view", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.ListIssues(ctx, query.View{Filters: []query.Filter{query.IsAny("status", store.Statuses())},
 				Sort: &query.Sort{Field: "title", Direction: query.Desc}, PerPage: 2, Page: 1})
 		}},
-		{"refuse a bad view", errs.CodeInvalid, func(ctx context.Context, s store.Service) (any, error) {
+		{"refuse a bad view", errs.Invalid, func(ctx context.Context, s store.Service) (any, error) {
 			return s.ListIssues(ctx, query.View{Filters: []query.Filter{query.Is("colour", "red")}})
 		}},
 		{"update issue", "", func(ctx context.Context, s store.Service) (any, error) {
@@ -93,17 +93,17 @@ func TestServicesAgree(t *testing.T) {
 		{"move to the top level and out of the project", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.UpdateIssue(ctx, 2, store.IssuePatch{ParentID: ptr(int64(0)), ProjectID: ptr(int64(0)), Notes: ptr("")})
 		}},
-		{"refuse a priority", errs.CodeInvalid, func(ctx context.Context, s store.Service) (any, error) {
+		{"refuse a priority", errs.Invalid, func(ctx context.Context, s store.Service) (any, error) {
 			return s.UpdateIssue(ctx, 1, store.IssuePatch{Priority: &critical})
 		}},
-		{"refuse a stale update", errs.CodeConflict, func(ctx context.Context, s store.Service) (any, error) {
+		{"refuse a stale update", errs.IssueStale, func(ctx context.Context, s store.Service) (any, error) {
 			return s.UpdateIssue(ctx, 1, store.IssuePatch{Notes: ptr("stale"), IfUpdatedAt: ptr(at.Add(-time.Hour))})
 		}},
 		{"add comment", "", func(ctx context.Context, s store.Service) (any, error) { return s.AddComment(ctx, 1, "note") }},
 		{"delete comment", "", func(ctx context.Context, s store.Service) (any, error) { return s.DeleteComment(ctx, 1) }},
-		{"refuse deleting it twice", errs.CodeConflict, func(ctx context.Context, s store.Service) (any, error) { return s.DeleteComment(ctx, 1) }},
+		{"refuse deleting it twice", errs.CommentDeleted, func(ctx context.Context, s store.Service) (any, error) { return s.DeleteComment(ctx, 1) }},
 		{"restore comment", "", func(ctx context.Context, s store.Service) (any, error) { return s.RestoreComment(ctx, 1) }},
-		{"refuse purging a live comment", errs.CodeConflict, func(ctx context.Context, s store.Service) (any, error) { return ignore(s.PurgeComment(ctx, 1)) }},
+		{"refuse purging a live comment", errs.CommentNotDeleted, func(ctx context.Context, s store.Service) (any, error) { return ignore(s.PurgeComment(ctx, 1)) }},
 		{"delete and purge comment", "", func(ctx context.Context, s store.Service) (any, error) {
 			if _, err := s.DeleteComment(ctx, 1); err != nil {
 				return nil, err
@@ -119,33 +119,33 @@ func TestServicesAgree(t *testing.T) {
 		{"remove label", "", func(ctx context.Context, s store.Service) (any, error) {
 			return ignore(s.RemoveLabel(ctx, 1, "review"))
 		}},
-		{"refuse removing a missing label", errs.CodeNotFound, func(ctx context.Context, s store.Service) (any, error) { return ignore(s.RemoveLabel(ctx, 1, "nope")) }},
+		{"refuse removing a missing label", errs.LabelNotFound, func(ctx context.Context, s store.Service) (any, error) { return ignore(s.RemoveLabel(ctx, 1, "nope")) }},
 		{"list labels", "", func(ctx context.Context, s store.Service) (any, error) { return s.ListLabels(ctx) }},
 		{"add link", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.AddLink(ctx, 1, "https://linear.app/acme/issue/abc-9")
 		}},
-		{"refuse the same link", errs.CodeConflict, func(ctx context.Context, s store.Service) (any, error) {
+		{"refuse the same link", errs.LinkExists, func(ctx context.Context, s store.Service) (any, error) {
 			return s.AddLink(ctx, 1, "https://linear.app/acme/issue/ABC-9/slug")
 		}},
 		{"remove link", "", func(ctx context.Context, s store.Service) (any, error) { return s.RemoveLink(ctx, 1, "abc-9") }},
-		{"refuse removing it again", errs.CodeNotFound, func(ctx context.Context, s store.Service) (any, error) { return s.RemoveLink(ctx, 1, "abc-9") }},
+		{"refuse removing it again", errs.LinkNotFound, func(ctx context.Context, s store.Service) (any, error) { return s.RemoveLink(ctx, 1, "abc-9") }},
 		{"add relation", "", func(ctx context.Context, s store.Service) (any, error) {
 			return ignore(s.AddRelation(ctx, 1, store.RelationBlocks, 2))
 		}},
-		{"refuse a second relation", errs.CodeConflict, func(ctx context.Context, s store.Service) (any, error) {
+		{"refuse a second relation", errs.RelationExists, func(ctx context.Context, s store.Service) (any, error) {
 			return ignore(s.AddRelation(ctx, 2, store.RelationRelated, 1))
 		}},
 		{"read the blocked issue", "", func(ctx context.Context, s store.Service) (any, error) { return s.GetIssue(ctx, 2) }},
 		{"remove relation", "", func(ctx context.Context, s store.Service) (any, error) { return ignore(s.RemoveRelation(ctx, 2, 1)) }},
-		{"refuse removing it again", errs.CodeNotFound, func(ctx context.Context, s store.Service) (any, error) { return ignore(s.RemoveRelation(ctx, 2, 1)) }},
+		{"refuse removing it again", errs.RelationNotFound, func(ctx context.Context, s store.Service) (any, error) { return ignore(s.RemoveRelation(ctx, 2, 1)) }},
 		{"get project", "", func(ctx context.Context, s store.Service) (any, error) { return s.GetProject(ctx, 1) }},
 		{"project by name", "", func(ctx context.Context, s store.Service) (any, error) { return s.ProjectByName(ctx, "LAUNCH") }},
-		{"refuse a missing name", errs.CodeNotFound, func(ctx context.Context, s store.Service) (any, error) { return s.ProjectByName(ctx, "Lunch") }},
+		{"refuse a missing name", errs.ProjectNotFound, func(ctx context.Context, s store.Service) (any, error) { return s.ProjectByName(ctx, "Lunch") }},
 		{"list projects", "", func(ctx context.Context, s store.Service) (any, error) { return s.ListProjects(ctx, query.View{}) }},
 		{"update project", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.UpdateProject(ctx, 1, store.ProjectPatch{Status: &paused, TargetOn: ptr("")})
 		}},
-		{"refuse an empty name", errs.CodeInvalid, func(ctx context.Context, s store.Service) (any, error) {
+		{"refuse an empty name", errs.Invalid, func(ctx context.Context, s store.Service) (any, error) {
 			return s.UpdateProject(ctx, 1, store.ProjectPatch{Name: ptr(" ")})
 		}},
 		{"delete, restore, delete and purge issue", "", func(ctx context.Context, s store.Service) (any, error) {
@@ -156,7 +156,7 @@ func TestServicesAgree(t *testing.T) {
 			}
 			return ignore(s.PurgeIssue(ctx, 3))
 		}},
-		{"refuse purging a live issue", errs.CodeConflict, func(ctx context.Context, s store.Service) (any, error) { return ignore(s.PurgeIssue(ctx, 1)) }},
+		{"refuse purging a live issue", errs.IssueNotDeleted, func(ctx context.Context, s store.Service) (any, error) { return ignore(s.PurgeIssue(ctx, 1)) }},
 		{"delete, restore, delete and purge project", "", func(ctx context.Context, s store.Service) (any, error) {
 			for _, op := range []func(context.Context, int64) error{s.DeleteProject, s.RestoreProject, s.DeleteProject} {
 				if err := op(ctx, 1); err != nil {
@@ -169,7 +169,7 @@ func TestServicesAgree(t *testing.T) {
 		{"history of an issue", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", 1)}})
 		}},
-		{"refuse a purged issue's history", errs.CodeNotFound, func(ctx context.Context, s store.Service) (any, error) {
+		{"refuse a purged issue's history", errs.IssueNotFound, func(ctx context.Context, s store.Service) (any, error) {
 			return s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", 3)}})
 		}},
 	}
@@ -179,8 +179,9 @@ func TestServicesAgree(t *testing.T) {
 	// view is the caller's, as applied, with values in whatever types they
 	// were given, so it is compared as the JSON it prints as.
 	type outcome struct {
-		value                  any
-		view, code, field, msg string
+		value            any
+		code             errs.Code
+		view, field, msg string
 	}
 	viewJSON := func(v query.View) string {
 		data, err := jsonv2.Marshal(v, jsonv2.Deterministic(true))

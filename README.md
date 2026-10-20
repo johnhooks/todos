@@ -93,7 +93,8 @@ echo '{"filters":[{"field":"priority","operator":"is_any","value":["urgent","hig
 Every command takes `--json`, and writes take `--reason`, which is kept in the
 issue's history. `todos --help` lists the commands and `todos --version`
 prints the version. Exit codes: 0 on success, 1 when the store rejects or
-fails a command, 2 for a usage error.
+fails a command, 2 for a usage error. With `--json` an error carries a code,
+such as `issue_not_found` or `project_deleted`; `docs/errors.md` explains them.
 
 The database lives at `~/.local/share/todos/todos.db`. Set `TODOS_DB` to use
 another file. The log, `todos.log`, is JSON lines in the same directory;
@@ -139,7 +140,8 @@ GET  /api/projects/named/{name}                        ignoring case, deleted or
 
 An issue `PATCH` may give `if_updated_at`, the issue's `updated_at` as the
 caller read it. If the issue has changed since, by any write, a comment, label,
-link or relation included, the patch is refused with 409 and nothing changes.
+link or relation included, the patch is refused with 409 and code
+`issue_stale`, and nothing changes.
 
 ## MCP
 

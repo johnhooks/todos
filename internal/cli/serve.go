@@ -46,7 +46,7 @@ func (a *app) serveCmd() *cobra.Command {
 			}
 			ln, err := net.Listen("tcp", addr)
 			if errors.Is(err, syscall.EADDRINUSE) {
-				return errs.Wrap(err, errs.CodeConflict, fmt.Sprintf("Could not listen on %s; something else is using it.", addr))
+				return errs.Wrap(err, errs.AddressInUse, fmt.Sprintf("Could not listen on %s; something else is using it.", addr))
 			}
 			if err != nil {
 				return unexpected(fmt.Errorf("could not listen on %s, %w", addr, err))

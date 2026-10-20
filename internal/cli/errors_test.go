@@ -4,6 +4,8 @@ import (
 	"encoding/json/jsontext"
 	"strings"
 	"testing"
+
+	"todos/internal/errs"
 )
 
 // oneJSONObject fails unless s is exactly one JSON object on one line.
@@ -71,7 +73,7 @@ func TestSeveralFailures(t *testing.T) {
 			t.Errorf("error = %+v, want the failure for 98 without a target", got.Error)
 		}
 		if len(got.Errors) != 2 || got.Errors[0].Target != "98" || got.Errors[1].Target != "99" ||
-			got.Errors[1].Code != "not_found" || got.Errors[1].Message != "Issue 99 does not exist." {
+			got.Errors[1].Code != "issue_not_found" || got.Errors[1].Message != "Issue 99 does not exist." {
 			t.Errorf("errors = %+v, want 98 and 99", got.Errors)
 		}
 	})
@@ -80,7 +82,7 @@ func TestSeveralFailures(t *testing.T) {
 		newDB(t)
 		mustRun(t, "add", "x")
 		r := run(t, "done", "1", "98", "--json")
-		if r.code != 1 || r.stderr != `{"error":{"code":"not_found","message":"Issue 98 does not exist."}}`+"\n" {
+		if r.code != 1 || r.stderr != `{"error":{"code":"issue_not_found","message":"Issue 98 does not exist."}}`+"\n" {
 			t.Errorf("exit %d stderr %q", r.code, r.stderr)
 		}
 		if got := decode[[]issueOut](t, r.stdout); len(got) != 1 || got[0].Status != "done" {
@@ -130,5 +132,21 @@ func TestBadReasonOverSeveralIDs(t *testing.T) {
 	}
 	if n := len(listJSON(t)); n != 2 {
 		t.Errorf("%d open issues, want 2", n)
+	}
+}
+
+// TestNewerDatabase checks that a database from a newer todos is reported as
+// such, not as a failure whose details are in the log.
+func TestNewerDatabase(t *testing.T) {
+	localOnly(t, "the server opens the database before the command runs")
+	newDB(t)
+	mustRun(t, "add", "x")
+	storeRaw(t, "PRAGMA user_version = 999")
+	r := run(t, "list", "--json")
+	body := decode[struct {
+		Error errorBody `json:"error"`
+	}](t, r.stderr)
+	if r.code != 1 || body.Error.Code != errs.UpgradeNeeded || !strings.Contains(body.Error.Message, "999") || strings.Contains(body.Error.Message, "Details are in") {
+		t.Errorf("exit %d stderr %q; want 1, upgrade_needed and no log path", r.code, r.stderr)
 	}
 }

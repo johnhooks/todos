@@ -18,7 +18,7 @@ The store SHALL keep its data in one SQLite file. The file SHALL be `~/.local/sh
 - **THEN** it uses `/tmp/x/test.db` and does not touch the default location
 
 ### Requirement: Schema upgrades
-Opening the store SHALL bring an older database up to the current schema without losing data. Opening a database written by a newer version SHALL fail with an error that says so and SHALL leave the file unchanged. An upgrade that cannot be applied to the data, such as two project or label names that become duplicates under the current rules, SHALL fail and leave the file unchanged.
+Opening the store SHALL bring an older database up to the current schema without losing data. Opening a database written by a newer version SHALL fail with `upgrade_needed` and a message that says so, and SHALL leave the file unchanged. An upgrade that cannot be applied to the data, such as two project or label names that become duplicates under the current rules, SHALL fail and leave the file unchanged.
 
 #### Scenario: Older database
 - **WHEN** a database created by an earlier version is opened
@@ -26,7 +26,7 @@ Opening the store SHALL bring an older database up to the current schema without
 
 #### Scenario: Newer database
 - **WHEN** a database whose schema version is higher than the store knows is opened
-- **THEN** opening fails with an error naming both versions, and the file is not modified
+- **THEN** opening fails with `upgrade_needed` and a message naming both versions, and the file is not modified
 
 #### Scenario: Names that clash under the new rules
 - **WHEN** a database holding projects `Équipe` and `équipe` is upgraded to a version that folds case in any script
@@ -285,7 +285,7 @@ Every returned issue SHALL carry its parent id, its project, its labels, and the
 - **THEN** issue 7 is listed before issue 4
 
 ### Requirement: Errors
-Every failed operation SHALL report a code, one of `not_found`, `invalid`, `conflict` or `internal`, and a message safe to show a user. An `invalid` error SHALL name the field at fault. An `internal` error's message SHALL NOT include database details, SQL, file paths or values; those SHALL be available to the caller for logging only.
+Every failed operation SHALL report a code from `errors` and a message safe to show a user. An error about one input SHALL name it in `field`. An `internal` error's message SHALL NOT include database details, SQL, file paths or values; those SHALL be available to the caller for logging only.
 
 #### Scenario: Invalid input
 - **WHEN** an issue is added with an empty title
@@ -293,7 +293,7 @@ Every failed operation SHALL report a code, one of `not_found`, `invalid`, `conf
 
 #### Scenario: Missing record
 - **WHEN** issue 999 is read and does not exist
-- **THEN** the error has code `not_found` and a message naming issue 999
+- **THEN** the error has code `issue_not_found` and a message naming issue 999
 
 #### Scenario: Internal failure
 - **WHEN** the database file cannot be written during an update
@@ -307,7 +307,7 @@ All timestamps SHALL be stored in UTC with second precision.
 - **THEN** its created timestamp is stored in UTC
 
 ### Requirement: Deleting an issue
-Deleting an issue SHALL mark it deleted with the time of the change and SHALL keep all of its data. Deleting SHALL also mark deleted, with the same time, every sub-issue below it at any depth that is not already deleted. Deleting an issue that is already deleted SHALL fail with a conflict error. Deleting an issue that does not exist SHALL fail with a not-found error.
+Deleting an issue SHALL mark it deleted with the time of the change and SHALL keep all of its data. Deleting SHALL also mark deleted, with the same time, every sub-issue below it at any depth that is not already deleted. Deleting an issue that is already deleted SHALL fail with `issue_deleted`. Deleting an issue that does not exist SHALL fail with `issue_not_found`.
 
 #### Scenario: Deleting a sub-tree
 - **WHEN** issue 4 has sub-issue 5, which has sub-issue 6, and issue 4 is deleted
@@ -315,10 +315,10 @@ Deleting an issue SHALL mark it deleted with the time of the change and SHALL ke
 
 #### Scenario: Deleting twice
 - **WHEN** issue 4 is deleted and then deleted again
-- **THEN** the second delete fails with a conflict error and the deleted time is unchanged
+- **THEN** the second delete fails with `issue_deleted` and the deleted time is unchanged
 
 ### Requirement: Restoring an issue
-Restoring a deleted issue SHALL clear its deleted mark and SHALL clear it on every sub-issue that was deleted at the same time as it. Sub-issues deleted at another time SHALL stay deleted. Restoring an issue whose parent is deleted SHALL fail with a conflict error. Restoring an issue that is not deleted SHALL fail with a conflict error.
+Restoring a deleted issue SHALL clear its deleted mark and SHALL clear it on every sub-issue that was deleted at the same time as it. Sub-issues deleted at another time SHALL stay deleted. Restoring an issue whose parent is deleted SHALL fail with `issue_deleted`, naming `parent_id`. Restoring an issue that is not deleted SHALL fail with `issue_not_deleted`.
 
 #### Scenario: Restoring a sub-tree
 - **WHEN** issue 4 with sub-issues 5 and 6 is deleted and then restored
@@ -330,10 +330,14 @@ Restoring a deleted issue SHALL clear its deleted mark and SHALL clear it on eve
 
 #### Scenario: Parent still deleted
 - **WHEN** issue 4 and its sub-issue 5 are deleted and issue 5 is restored
-- **THEN** the restore fails with a conflict error and issue 5 stays deleted
+- **THEN** the restore fails with `issue_deleted` naming `parent_id`, and issue 5 stays deleted
+
+#### Scenario: Restoring a live issue
+- **WHEN** issue 4 is not deleted and is restored
+- **THEN** the restore fails with `issue_not_deleted` and issue 4 is unchanged
 
 ### Requirement: Purging an issue
-Purging SHALL permanently remove a deleted issue and every sub-issue below it at any depth, with their comments, links and label assignments. Labels themselves SHALL remain. Purging an issue that is not deleted SHALL fail with a conflict error and remove nothing.
+Purging SHALL permanently remove a deleted issue and every sub-issue below it at any depth, with their comments, links and label assignments. Labels themselves SHALL remain. Purging an issue that is not deleted SHALL fail with `issue_not_deleted` and remove nothing.
 
 #### Scenario: Purging a deleted issue
 - **WHEN** deleted issue 4 with deleted sub-issue 5, two comments, a link and the label `review` is purged
@@ -341,10 +345,10 @@ Purging SHALL permanently remove a deleted issue and every sub-issue below it at
 
 #### Scenario: Purging a live issue
 - **WHEN** issue 4 is not deleted and is purged
-- **THEN** the purge fails with a conflict error and issue 4 is unchanged
+- **THEN** the purge fails with `issue_not_deleted` and issue 4 is unchanged
 
 ### Requirement: Deleted issues
-A deleted issue SHALL be left out of every listing, filter and count of issues, including sub-issue counts, project issue counts and the link-ref filter, unless the listing asks for deleted issues only. Getting a deleted issue by id SHALL return it with its deleted time. Getting an issue that is not deleted SHALL leave out its deleted sub-issues. Updating a deleted issue, or adding a comment, link or label to it, SHALL fail with a conflict error. A deleted issue SHALL NOT be accepted as a parent.
+A deleted issue SHALL be left out of every listing, filter and count of issues, including sub-issue counts, project issue counts and the link-ref filter, unless the listing asks for deleted issues only. Getting a deleted issue by id SHALL return it with its deleted time. Getting an issue that is not deleted SHALL leave out its deleted sub-issues. Updating a deleted issue, or adding a comment, link, label or relation to it, SHALL fail with `issue_deleted`. A deleted issue SHALL NOT be accepted as a parent; giving one SHALL fail with `issue_deleted`, naming `parent_id`.
 
 #### Scenario: Hidden from the list
 - **WHEN** open issue 4 is deleted and issues are listed with no filters
@@ -364,14 +368,14 @@ A deleted issue SHALL be left out of every listing, filter and count of issues, 
 
 #### Scenario: Updating a deleted issue
 - **WHEN** deleted issue 4 is set to `done`
-- **THEN** the update fails with a conflict error and issue 4 is unchanged
+- **THEN** the update fails with `issue_deleted` and issue 4 is unchanged
 
 #### Scenario: Deleted parent
 - **WHEN** an issue is added with parent 4 and issue 4 is deleted
-- **THEN** it is rejected and nothing is stored
+- **THEN** it fails with `issue_deleted` naming `parent_id`, and nothing is stored
 
 ### Requirement: Deleting a comment
-Deleting a comment SHALL mark it deleted and leave it out when its issue is read. Restoring it SHALL bring it back unchanged. Purging SHALL permanently remove a deleted comment and SHALL fail with a conflict error on one that is not deleted. Deleting, restoring and purging a comment SHALL set its issue's updated timestamp. A comment on a deleted issue SHALL NOT be deleted, restored or purged on its own; it follows its issue.
+Deleting a comment SHALL mark it deleted and leave it out when its issue is read. Restoring it SHALL bring it back unchanged. Purging SHALL permanently remove a deleted comment. Deleting a comment that is already deleted SHALL fail with `comment_deleted`, and restoring or purging one that is not deleted SHALL fail with `comment_not_deleted`. Deleting, restoring and purging a comment SHALL set its issue's updated timestamp. A comment on a deleted issue SHALL NOT be deleted, restored or purged on its own; it follows its issue, and trying SHALL fail with `issue_deleted`.
 
 #### Scenario: Deleted comment hidden
 - **WHEN** issue 4 has two comments and one is deleted
@@ -383,7 +387,11 @@ Deleting a comment SHALL mark it deleted and leave it out when its issue is read
 
 #### Scenario: Purging a live comment
 - **WHEN** a comment that is not deleted is purged
-- **THEN** the purge fails with a conflict error and the comment is unchanged
+- **THEN** the purge fails with `comment_not_deleted` and the comment is unchanged
+
+#### Scenario: Deleting a comment twice
+- **WHEN** a comment is deleted and then deleted again
+- **THEN** the second delete fails with `comment_deleted`
 
 ### Requirement: Text values
 Every text value the store keeps SHALL be valid UTF-8. Single-line values are an issue's title, who it waits on, who it is owed to and its source; a project's name; a label's name; and a write's reason and entry point. They SHALL be trimmed and SHALL NOT hold a control character (tab, DEL and the C1 range included), U+2028, U+2029, or a bidirectional embedding, override or isolate character. Multi-line values are an issue's notes, a project's description and a comment's body. They SHALL keep line breaks and tabs, SHALL store `\r\n` as `\n`, and SHALL NOT hold any other control character or a bidirectional character listed above. A required value made only of whitespace and invisible formatting characters, such as a zero-width space or a byte order mark, SHALL count as empty. A value that breaks these rules SHALL be rejected as `invalid`, naming its field. The rules SHALL apply to the values a write sets; a stored value carried over unchanged SHALL NOT be checked again.
@@ -425,11 +433,11 @@ Every text value the store keeps SHALL be valid UTF-8. Single-line values are an
 - **THEN** the issue is marked done and its title is unchanged
 
 ### Requirement: Updating from the version read
-An update SHALL accept the updated timestamp of the issue as the caller read it. When given, and the issue's updated timestamp differs from it, compared as instants to the second, the update SHALL be rejected as a conflict naming `if_updated_at`, before anything changes, and SHALL record no history. Every write that moves an issue's updated timestamp SHALL count as a change, including adding or deleting a comment, a label, a link or a relation. An update without it SHALL behave as before.
+An update SHALL accept the updated timestamp of the issue as the caller read it. When given, and the issue's updated timestamp differs from it, compared as instants to the second, the update SHALL be rejected as `issue_stale` naming `if_updated_at`, before anything changes, and SHALL record no history. Every write that moves an issue's updated timestamp SHALL count as a change, including adding or deleting a comment, a label, a link or a relation. An update without it SHALL behave as before.
 
 #### Scenario: Changed since it was read
 - **WHEN** an issue is read, a comment is then added to it, and it is updated with the updated timestamp first read
-- **THEN** the update is rejected as a conflict naming `if_updated_at`, its fields are unchanged, and no changeset is recorded for the update
+- **THEN** the update is rejected as `issue_stale` naming `if_updated_at`, its fields are unchanged, and no changeset is recorded for the update
 
 #### Scenario: Unchanged since it was read
 - **WHEN** an issue is updated with its current updated timestamp written in another offset

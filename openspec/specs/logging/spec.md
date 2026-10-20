@@ -40,7 +40,7 @@ Each log entry SHALL be one line holding one JSON object with at least the time 
 - **THEN** the log level is `info` and a warning naming `verbose` is logged
 
 ### Requirement: Operations
-Every store write SHALL be logged with its operation name, the ids of the records it concerns, its outcome and its duration. The outcome SHALL be `changed`, `unchanged`, or the error code. A rejected write (`invalid`, `not_found` or `conflict`) SHALL be logged at `info`. An `internal` error SHALL be logged once at `error`, with its cause and detail. A successful read SHALL be logged at `debug`; a read that fails with an internal error SHALL be logged at `error`.
+Every store write SHALL be logged with its operation name, the ids of the records it concerns, its outcome and its duration. The outcome SHALL be `changed`, `unchanged`, or the error code. A rejected write, with any code but `internal`, SHALL be logged at `info`. An `internal` error SHALL be logged once at `error`, with its cause and detail. A successful read SHALL be logged at `debug`; a read that fails with an internal error SHALL be logged at `error`.
 
 #### Scenario: Successful write
 - **WHEN** issue 4 is set to `done`
@@ -48,7 +48,7 @@ Every store write SHALL be logged with its operation name, the ids of the record
 
 #### Scenario: Rejected write
 - **WHEN** a deleted issue is updated
-- **THEN** an `info` entry records the operation, the issue and outcome `conflict`
+- **THEN** an `info` entry records the operation, the issue and outcome `issue_deleted`
 
 #### Scenario: Internal failure
 - **WHEN** a write fails because the database cannot be written

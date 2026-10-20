@@ -172,19 +172,19 @@ func TestAddRelation(t *testing.T) {
 			want1: []string{}, want2: []string{}},
 		{name: "itself", issue: 1, kind: RelationRelated, other: 1, wantErr: errs.Invalid,
 			want1: []string{}, want2: []string{}},
-		{name: "missing issue", issue: 1, kind: RelationBlocks, other: 99, wantErr: errs.NotFound,
+		{name: "missing issue", issue: 1, kind: RelationBlocks, other: 99, wantErr: errs.IssueNotFound,
 			want1: []string{}, want2: []string{}},
 		{name: "second relation between the same issues",
 			setup: func(s *Store) { relate(t, s, 1, RelationBlocks, 2) },
-			issue: 2, kind: RelationRelated, other: 1, wantErr: errs.Conflict,
+			issue: 2, kind: RelationRelated, other: 1, wantErr: errs.RelationExists,
 			want1: []string{"blocks 2"}, want2: []string{"blocked_by 1"}},
 		{name: "same relation again",
 			setup: func(s *Store) { relate(t, s, 1, RelationBlocks, 2) },
-			issue: 1, kind: RelationBlocks, other: 2, wantErr: errs.Conflict,
+			issue: 1, kind: RelationBlocks, other: 2, wantErr: errs.RelationExists,
 			want1: []string{"blocks 2"}, want2: []string{"blocked_by 1"}},
 		{name: "deleted issue",
 			setup: func(s *Store) { mustDelete(t, s, 2) },
-			issue: 1, kind: RelationRelated, other: 2, wantErr: errs.Conflict,
+			issue: 1, kind: RelationRelated, other: 2, wantErr: errs.IssueDeleted,
 			want1: []string{}, want2: []string{}},
 	}
 	for _, tt := range tests {
@@ -255,8 +255,8 @@ func TestRelationChanges(t *testing.T) {
 	})
 
 	t.Run("removing a missing relation", func(t *testing.T) {
-		if err := s.RemoveRelation(ctx, 1, 2); !errors.Is(err, errs.NotFound) {
-			t.Errorf("RemoveRelation() error = %v, want not found", err)
+		if err := s.RemoveRelation(ctx, 1, 2); !errors.Is(err, errs.RelationNotFound) {
+			t.Errorf("RemoveRelation() error = %v, want relation_not_found", err)
 		}
 	})
 }
@@ -296,13 +296,13 @@ func TestDuplicates(t *testing.T) {
 		}, issue: 1, other: 2, wantStatus: StatusDone},
 		{name: "duplicate of a duplicate", setup: func(s *Store) {
 			relate(t, s, 1, RelationDuplicateOf, 2)
-		}, issue: 3, other: 1, wantErr: errs.Conflict, wantMsg: "issue 2", wantStatus: StatusOpen},
+		}, issue: 3, other: 1, wantErr: errs.RelationChain, wantMsg: "issue 2", wantStatus: StatusOpen},
 		{name: "second original", setup: func(s *Store) {
 			relate(t, s, 1, RelationDuplicateOf, 2)
-		}, issue: 1, other: 3, wantErr: errs.Conflict, wantStatus: StatusDropped},
+		}, issue: 1, other: 3, wantErr: errs.RelationExists, wantStatus: StatusDropped},
 		{name: "issue with duplicates", setup: func(s *Store) {
 			relate(t, s, 3, RelationDuplicateOf, 1)
-		}, issue: 1, other: 2, wantErr: errs.Conflict, wantStatus: StatusOpen},
+		}, issue: 1, other: 2, wantErr: errs.RelationChain, wantStatus: StatusOpen},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -547,8 +547,8 @@ func TestBlockingLoopAfterDelete(t *testing.T) {
 			if kind == RelationBlockedBy {
 				from, to = to, from
 			}
-			if err := s.AddRelation(ctx, from, kind, to); !errors.Is(err, errs.Conflict) {
-				t.Fatalf("AddRelation() = %v, want conflict", err)
+			if err := s.AddRelation(ctx, from, kind, to); !errors.Is(err, errs.RelationCycle) {
+				t.Fatalf("AddRelation() = %v, want relation_cycle", err)
 			}
 			if !reflect.DeepEqual(mustGet(t, s, 1), before1) || !reflect.DeepEqual(mustGet(t, s, 3), before3) {
 				t.Error("rejection changed an endpoint")
@@ -583,8 +583,8 @@ func TestBlockingLoopPreservedPaths(t *testing.T) {
 			relate(t, s, 1, RelationBlocks, 2)
 			relate(t, s, 2, RelationBlocks, 3)
 			mustUpdate(t, s, 2, IssuePatch{Status: &status})
-			if err := s.AddRelation(ctx, 3, RelationBlocks, 1); !errors.Is(err, errs.Conflict) {
-				t.Fatalf("AddRelation() = %v, want conflict", err)
+			if err := s.AddRelation(ctx, 3, RelationBlocks, 1); !errors.Is(err, errs.RelationCycle) {
+				t.Fatalf("AddRelation() = %v, want relation_cycle", err)
 			}
 		})
 	}

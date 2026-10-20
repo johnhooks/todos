@@ -93,7 +93,7 @@ func (s *Store) commentWrite(ctx context.Context, op string, id int64, wantDelet
 			Scan(&c.ID, &c.IssueID, &c.Body, &created, &deleted)
 		issueID := c.IssueID
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, errs.New(errs.CodeNotFound, fmt.Sprintf("Comment %d does not exist.", id))
+			return false, errs.New(errs.CommentNotFound, fmt.Sprintf("Comment %d does not exist.", id))
 		}
 		if err != nil {
 			return false, fmt.Errorf("could not find comment, %w", err)
@@ -103,9 +103,9 @@ func (s *Store) commentWrite(ctx context.Context, op string, id int64, wantDelet
 		}
 		switch {
 		case wantDeleted && !deleted.Valid:
-			return false, errs.New(errs.CodeConflict, fmt.Sprintf("Comment %d is not deleted.", id))
+			return false, errs.New(errs.CommentNotDeleted, fmt.Sprintf("Comment %d is not deleted.", id))
 		case !wantDeleted && deleted.Valid:
-			return false, errs.New(errs.CodeConflict, fmt.Sprintf("Comment %d is already deleted.", id))
+			return false, errs.New(errs.CommentDeleted, fmt.Sprintf("Comment %d is already deleted.", id))
 		}
 		if err := change(tx, now, issueID); err != nil {
 			return false, fmt.Errorf("could not change comment, %w", err)

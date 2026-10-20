@@ -2,7 +2,7 @@ package cli
 
 import (
 	"context"
-	"fmt"
+	"errors"
 
 	"github.com/spf13/cobra"
 
@@ -27,23 +27,20 @@ func (a *app) linkCmd(use, short string, change func(s store.Links, ctx context.
 			if err != nil {
 				return err
 			}
-			// A missing or deleted issue would fail once per link; checking
-			// first reports it once.
-			d, err := s.GetIssue(ctx, id)
-			if err != nil {
-				return err
-			}
-			if !d.DeletedAt.IsZero() {
-				return errs.New(errs.CodeConflict, fmt.Sprintf("Issue %d is deleted.", id))
-			}
 			failed := false
 			for _, in := range argv[1:] {
 				if _, err := change(s, ctx, id, in); err != nil {
+					// The issue is why every write would fail, so it is
+					// reported once, not once per link.
+					if errors.Is(err, errs.IssueNotFound) || errors.Is(err, errs.IssueDeleted) {
+						return err
+					}
 					a.fail(in, err)
 					failed = true
 				}
 			}
-			if d, err = s.GetIssue(ctx, id); err != nil {
+			d, err := s.GetIssue(ctx, id)
+			if err != nil {
 				return err
 			}
 			if err := a.printLinks(d.Links); err != nil {

@@ -92,14 +92,31 @@ func TestLinkCommands(t *testing.T) {
 	}
 }
 
+// TestLinkDeletedIssue checks that an issue every link would fail on is
+// reported once, not once per link.
 func TestLinkDeletedIssue(t *testing.T) {
-	newDB(t)
-	addJSON(t, "x", "--link", prURL)
-	mustRun(t, "rm", "1")
-	r := run(t, "link", "1", prURL, ticketURL)
-	if want := "todos: Issue 1 is deleted.\n"; r.code != 1 || r.stderr != want || r.stdout != "" {
-		t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing and %q", r.code, r.stdout, r.stderr, want)
-	}
+	t.Run("deleted issue", func(t *testing.T) {
+		newDB(t)
+		addJSON(t, "x", "--link", prURL)
+		mustRun(t, "rm", "1")
+		for _, cmd := range []string{"link", "unlink"} {
+			r := run(t, cmd, "1", prURL, ticketURL)
+			if want := "todos: Issue 1 is deleted.\n"; r.code != 1 || r.stderr != want || r.stdout != "" {
+				t.Errorf("%s: exit %d, stdout %q, stderr %q; want 1, nothing and %q", cmd, r.code, r.stdout, r.stderr, want)
+			}
+		}
+		r := run(t, "link", "1", prURL, ticketURL, "--json")
+		if want := `{"error":{"code":"issue_deleted","message":"Issue 1 is deleted."}}` + "\n"; r.code != 1 || r.stderr != want {
+			t.Errorf("exit %d, stderr %q; want 1 and %q", r.code, r.stderr, want)
+		}
+	})
+	t.Run("missing issue", func(t *testing.T) {
+		newDB(t)
+		r := run(t, "link", "99", prURL, ticketURL)
+		if want := "todos: Issue 99 does not exist.\n"; r.code != 1 || r.stderr != want || r.stdout != "" {
+			t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing and %q", r.code, r.stdout, r.stderr, want)
+		}
+	})
 }
 
 func TestLinksAsJSON(t *testing.T) {

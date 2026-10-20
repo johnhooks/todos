@@ -57,33 +57,34 @@ func TestDeletedIssueRefusesWrites(t *testing.T) {
 	ctx := context.Background()
 
 	tests := []struct {
-		name string
-		run  func(s *Store, a Issue) error
+		name      string
+		run       func(s *Store, a Issue) error
+		wantField string
 	}{
 		{"update", func(s *Store, a Issue) error {
 			_, err := s.UpdateIssue(ctx, a.ID, IssuePatch{Status: ptr(StatusDone)})
 			return err
-		}},
-		{"add comment", func(s *Store, a Issue) error { _, err := s.AddComment(ctx, a.ID, "late"); return err }},
-		{"add label", func(s *Store, a Issue) error { return s.AddLabel(ctx, a.ID, "later") }},
-		{"remove label", func(s *Store, a Issue) error { return s.RemoveLabel(ctx, a.ID, "review") }},
+		}, ""},
+		{"add comment", func(s *Store, a Issue) error { _, err := s.AddComment(ctx, a.ID, "late"); return err }, ""},
+		{"add label", func(s *Store, a Issue) error { return s.AddLabel(ctx, a.ID, "later") }, ""},
+		{"remove label", func(s *Store, a Issue) error { return s.RemoveLabel(ctx, a.ID, "review") }, ""},
 		{"add link", func(s *Store, a Issue) error {
 			_, err := s.AddLink(ctx, a.ID, "https://github.com/acme/repo/pull/13")
 			return err
-		}},
+		}, ""},
 		{"remove link", func(s *Store, a Issue) error {
 			_, err := s.RemoveLink(ctx, a.ID, "acme/repo#12")
 			return err
-		}},
+		}, ""},
 		{"add with deleted parent", func(s *Store, a Issue) error {
 			_, err := s.AddIssue(ctx, NewIssue{Title: "child", ParentID: a.ID})
 			return err
-		}},
+		}, "parent_id"},
 		{"move under deleted parent", func(s *Store, a Issue) error {
 			other := mustAdd(t, s, NewIssue{Title: "other"})
 			_, err := s.UpdateIssue(ctx, other.ID, IssuePatch{ParentID: ptr(a.ID)})
 			return err
-		}},
+		}, "parent_id"},
 	}
 
 	for _, tt := range tests {
@@ -94,8 +95,8 @@ func TestDeletedIssueRefusesWrites(t *testing.T) {
 			before := mustGet(t, s, a.ID)
 			c.advance(time.Hour)
 
-			if err := tt.run(s, a); !errors.Is(err, errs.Conflict) {
-				t.Fatalf("error = %v, want conflict", err)
+			if err := tt.run(s, a); !errors.Is(err, errs.IssueDeleted) || errs.FieldOf(err) != tt.wantField {
+				t.Fatalf("error = %v (field %q), want issue_deleted naming %q", err, errs.FieldOf(err), tt.wantField)
 			}
 			if after := mustGet(t, s, a.ID); !reflect.DeepEqual(after, before) {
 				t.Errorf("issue changed:\n got %+v\nwant %+v", after, before)
@@ -139,8 +140,8 @@ func TestDeleteIssue(t *testing.T) {
 			mustDelete(t, s, a.ID)
 			c.advance(time.Hour)
 			return s.DeleteIssue(ctx, a.ID)
-		}, errs.Conflict},
-		{"missing issue", func(s *Store, c *clock, a Issue) error { return s.DeleteIssue(ctx, 999) }, errs.NotFound},
+		}, errs.IssueDeleted},
+		{"missing issue", func(s *Store, c *clock, a Issue) error { return s.DeleteIssue(ctx, 999) }, errs.IssueNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -202,21 +203,22 @@ func TestRestoreIssue(t *testing.T) {
 		name         string
 		run          func(s *Store, a, b Issue) error
 		wantErr      error
+		wantField    string
 		wantBDeleted bool
 	}{
 		{"parent still deleted", func(s *Store, a, b Issue) error {
 			mustDelete(t, s, a.ID)
 			return s.RestoreIssue(ctx, b.ID)
-		}, errs.Conflict, true},
-		{"live issue", func(s *Store, a, b Issue) error { return s.RestoreIssue(ctx, b.ID) }, errs.Conflict, false},
-		{"missing issue", func(s *Store, a, b Issue) error { return s.RestoreIssue(ctx, 999) }, errs.NotFound, false},
+		}, errs.IssueDeleted, "parent_id", true},
+		{"restoring a live issue", func(s *Store, a, b Issue) error { return s.RestoreIssue(ctx, b.ID) }, errs.IssueNotDeleted, "", false},
+		{"missing issue", func(s *Store, a, b Issue) error { return s.RestoreIssue(ctx, 999) }, errs.IssueNotFound, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s, _ := newTestStore(t)
 			a, b, _ := tree(t, s)
-			if err := tt.run(s, a, b); !errors.Is(err, tt.wantErr) {
-				t.Fatalf("RestoreIssue() error = %v, wantErr %v", err, tt.wantErr)
+			if err := tt.run(s, a, b); !errors.Is(err, tt.wantErr) || errs.FieldOf(err) != tt.wantField {
+				t.Fatalf("RestoreIssue() error = %v (field %q), want %v naming %q", err, errs.FieldOf(err), tt.wantErr, tt.wantField)
 			}
 			if got := !mustGet(t, s, b.ID).DeletedAt.IsZero(); got != tt.wantBDeleted {
 				t.Errorf("issue b deleted = %v, want %v", got, tt.wantBDeleted)
@@ -254,7 +256,7 @@ func TestPurgeIssue(t *testing.T) {
 			t.Fatalf("PurgeIssue() error = %v", err)
 		}
 		for _, id := range []int64{a.ID, b.ID, c.ID} {
-			if _, err := s.GetIssue(ctx, id); !errors.Is(err, errs.NotFound) {
+			if _, err := s.GetIssue(ctx, id); !errors.Is(err, errs.IssueNotFound) {
 				t.Errorf("GetIssue(%d) error = %v, want not found", id, err)
 			}
 		}
@@ -279,7 +281,7 @@ func TestPurgeIssue(t *testing.T) {
 			t.Fatalf("PurgeIssue() error = %v", err)
 		}
 		for _, id := range []int64{b.ID, c.ID} {
-			if _, err := s.GetIssue(ctx, id); !errors.Is(err, errs.NotFound) {
+			if _, err := s.GetIssue(ctx, id); !errors.Is(err, errs.IssueNotFound) {
 				t.Errorf("GetIssue(%d) error = %v, want not found", id, err)
 			}
 		}
@@ -293,8 +295,8 @@ func TestPurgeIssue(t *testing.T) {
 		s, _ := newTestStore(t)
 		a, _, _ := tree(t, s)
 		before := mustGet(t, s, a.ID)
-		if err := s.PurgeIssue(ctx, a.ID); !errors.Is(err, errs.Conflict) {
-			t.Fatalf("PurgeIssue() error = %v, want conflict", err)
+		if err := s.PurgeIssue(ctx, a.ID); !errors.Is(err, errs.IssueNotDeleted) {
+			t.Fatalf("PurgeIssue() error = %v, want issue_not_deleted", err)
 		}
 		if got := mustGet(t, s, a.ID); !reflect.DeepEqual(got, before) {
 			t.Errorf("issue changed: %+v", got)
@@ -407,7 +409,7 @@ func TestDeleteProject(t *testing.T) {
 		if err := s.PurgeProject(ctx, p.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.GetProject(ctx, p.ID); !errors.Is(err, errs.NotFound) {
+		if _, err := s.GetProject(ctx, p.ID); !errors.Is(err, errs.ProjectNotFound) {
 			t.Errorf("GetProject() error = %v, want not found", err)
 		}
 		got := mustGet(t, s, is.ID)
@@ -468,49 +470,50 @@ func TestDeleteProject(t *testing.T) {
 	})
 
 	tests := []struct {
-		name    string
-		run     func(s *Store, p Project, is Issue) error
-		wantErr error
+		name      string
+		run       func(s *Store, p Project, is Issue) error
+		wantErr   error
+		wantField string
 	}{
 		{"moving an issue into a deleted project", func(s *Store, p Project, is Issue) error {
 			other := mustAdd(t, s, NewIssue{Title: "other"})
 			mustDeleteProject(t, s, p.ID)
 			_, err := s.UpdateIssue(ctx, other.ID, IssuePatch{ProjectID: ptr(p.ID)})
 			return err
-		}, errs.Conflict},
+		}, errs.ProjectDeleted, "project_id"},
 		{"adding an issue to a deleted project", func(s *Store, p Project, is Issue) error {
 			mustDeleteProject(t, s, p.ID)
 			_, err := s.AddIssue(ctx, NewIssue{Title: "new", ProjectID: ptr(p.ID)})
 			return err
-		}, errs.Conflict},
+		}, errs.ProjectDeleted, "project_id"},
 		{"sub-issue inheriting a deleted project", func(s *Store, p Project, is Issue) error {
 			mustDeleteProject(t, s, p.ID)
 			_, err := s.AddIssue(ctx, NewIssue{Title: "new", ParentID: is.ID})
 			return err
-		}, errs.Conflict},
+		}, errs.ProjectDeleted, "project_id"},
 		{"name held by a deleted project", func(s *Store, p Project, is Issue) error {
 			mustDeleteProject(t, s, p.ID)
 			_, err := s.CreateProject(ctx, NewProject{Name: "billing migration"})
 			return err
-		}, errs.Conflict},
+		}, errs.ProjectExists, "name"},
 		{"updating a deleted project", func(s *Store, p Project, is Issue) error {
 			mustDeleteProject(t, s, p.ID)
 			_, err := s.UpdateProject(ctx, p.ID, ProjectPatch{Status: ptr(ProjectDone)})
 			return err
-		}, errs.Conflict},
+		}, errs.ProjectDeleted, ""},
 		{"deleting twice", func(s *Store, p Project, is Issue) error {
 			mustDeleteProject(t, s, p.ID)
 			return s.DeleteProject(ctx, p.ID)
-		}, errs.Conflict},
-		{"purging a live project", func(s *Store, p Project, is Issue) error { return s.PurgeProject(ctx, p.ID) }, errs.Conflict},
-		{"restoring a live project", func(s *Store, p Project, is Issue) error { return s.RestoreProject(ctx, p.ID) }, errs.Conflict},
-		{"missing project", func(s *Store, p Project, is Issue) error { return s.DeleteProject(ctx, 999) }, errs.NotFound},
+		}, errs.ProjectDeleted, ""},
+		{"purging a live project", func(s *Store, p Project, is Issue) error { return s.PurgeProject(ctx, p.ID) }, errs.ProjectNotDeleted, ""},
+		{"restoring a live project", func(s *Store, p Project, is Issue) error { return s.RestoreProject(ctx, p.ID) }, errs.ProjectNotDeleted, ""},
+		{"missing project", func(s *Store, p Project, is Issue) error { return s.DeleteProject(ctx, 999) }, errs.ProjectNotFound, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s, _, p, is := setup(t)
-			if err := tt.run(s, p, is); !errors.Is(err, tt.wantErr) {
-				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
+			if err := tt.run(s, p, is); !errors.Is(err, tt.wantErr) || errs.FieldOf(err) != tt.wantField {
+				t.Fatalf("error = %v (field %q), want %v naming %q", err, errs.FieldOf(err), tt.wantErr, tt.wantField)
 			}
 			got, err := s.GetProject(ctx, p.ID)
 			if err != nil || got.Name != p.Name || got.Status != p.Status {

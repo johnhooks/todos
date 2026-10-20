@@ -122,8 +122,8 @@ func TestWriteLogs(t *testing.T) {
 				_, err := s.UpdateIssue(ctx, id, IssuePatch{Status: ptr(StatusDone)})
 				return err
 			},
-			wantErr: errs.Conflict,
-			want:    map[string]any{"level": "INFO", "op": "update_issue", "issue": float64(1), "outcome": "conflict"},
+			wantErr: errs.IssueDeleted,
+			want:    map[string]any{"level": "INFO", "op": "update_issue", "issue": float64(1), "outcome": "issue_deleted"},
 		},
 		{
 			name: "invalid write names the field",
@@ -238,12 +238,12 @@ func TestReadLogs(t *testing.T) {
 			name:  "not found is debug",
 			level: slog.LevelDebug,
 			read: func(s *Store, id int64) error {
-				if _, err := s.GetIssue(ctx, 99); !errors.Is(err, errs.NotFound) {
+				if _, err := s.GetIssue(ctx, 99); !errors.Is(err, errs.IssueNotFound) {
 					return err
 				}
 				return nil
 			},
-			want: []map[string]any{{"level": "DEBUG", "op": "get_issue", "issue": float64(99), "outcome": "not_found"}},
+			want: []map[string]any{{"level": "DEBUG", "op": "get_issue", "issue": float64(99), "outcome": "issue_not_found"}},
 		},
 		{
 			name:  "info writes nothing",

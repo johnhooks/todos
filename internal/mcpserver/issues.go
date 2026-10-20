@@ -142,7 +142,7 @@ var updateTodoTool = &mcp.Tool{
 	Description: "Change an issue on the todo list. Give only the fields to change; null clears " + either(cleared) +
 		", and a status other than waiting clears waiting_on. " +
 		"if_updated_at is the issue's updated_at as last read, from get_todo, list_todos or a write's answer; " +
-		"if the issue has changed since, the update is refused as a conflict: read it again, then retry. " +
+		"if the issue has changed since, the update is refused as issue_stale: read it again, then retry. " +
 		"Close an issue, done or dropped, only when the owner says so. Answers with the issue as get_todo reads it.",
 	InputSchema: updateSchema(),
 	Annotations: destructive,
@@ -221,9 +221,9 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 // conversation, not its id.
 func (t tools) projectID(ctx context.Context, name string) (int64, error) {
 	p, err := t.svc.ProjectByName(ctx, name)
-	if errors.Is(err, errs.NotFound) {
+	if errors.Is(err, errs.ProjectNotFound) {
 		_, msg := errs.Public(err)
-		return 0, &errs.Error{Code: errs.CodeNotFound, Msg: msg, Safe: true, Field: "project"}
+		return 0, errs.NewField(errs.ProjectNotFound, "project", msg)
 	}
 	if err != nil {
 		return 0, err
@@ -231,8 +231,7 @@ func (t tools) projectID(ctx context.Context, name string) (int64, error) {
 	// ProjectByName finds deleted projects too; the store would refuse one
 	// by an id the agent never gave.
 	if !p.DeletedAt.IsZero() {
-		return 0, &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "project",
-			Msg: fmt.Sprintf("Project %q is deleted; restore it first.", p.Name)}
+		return 0, errs.NewField(errs.ProjectDeleted, "project", fmt.Sprintf("Project %q is deleted; restore it first.", p.Name))
 	}
 	return p.ID, nil
 }

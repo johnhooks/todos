@@ -178,9 +178,9 @@ func conforms(t *testing.T, tool, args string) {
 }
 
 // refused checks that r is a tool error with code and field.
-func refused(t *testing.T, r result, code, field string) {
+func refused(t *testing.T, r result, code errs.Code, field string) {
 	t.Helper()
-	if !r.isError || r.get("error.code") != code || (field != "" && r.get("error.field") != field) {
+	if !r.isError || r.get("error.code") != string(code) || (field != "" && r.get("error.field") != field) {
 		t.Errorf("answered %s, want a tool error %s naming %q", r.text, code, field)
 	}
 }
@@ -251,7 +251,7 @@ func TestServingScenarios(t *testing.T) {
 	t.Run("capture rule sent", func(t *testing.T) {
 		res, _ := e.initialize()
 		text, _ := res["instructions"].(string)
-		for _, word := range []string{"add_todo", "source", "if_updated_at"} {
+		for _, word := range []string{"add_todo", "source", "if_updated_at", "issue_stale"} {
 			if !strings.Contains(text, word) {
 				t.Errorf("the instructions do not name %s", word)
 			}
@@ -278,7 +278,7 @@ func TestToolArguments(t *testing.T) {
 		{"arguments that are not an object", "list_todos", `[]`, "arguments"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			refused(t, e.call(tt.tool, tt.args), errs.CodeInvalid, tt.field)
+			refused(t, e.call(tt.tool, tt.args), errs.Invalid, tt.field)
 		})
 	}
 }
@@ -288,7 +288,7 @@ func TestInternalFailure(t *testing.T) {
 	e := newEnv(t)
 	e.mount(brokenIssues{e.st})
 	r := e.call("list_todos", "")
-	refused(t, r, errs.CodeInternal, "")
+	refused(t, r, errs.Internal, "")
 	if strings.Contains(r.text, "disk on fire") {
 		t.Errorf("the cause reached the agent: %s", r.text)
 	}
@@ -370,7 +370,7 @@ func TestWriteScenarios(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
 		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
 		r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_updated_at":"`+at+`","status":"done","reason":"one\ntwo"}`)
-		refused(t, r, errs.CodeInvalid, "reason")
+		refused(t, r, errs.Invalid, "reason")
 		if is, _ := e.st.GetIssue(ctx, id); is.Status != store.StatusOpen {
 			t.Errorf("status = %s, want it unchanged", is.Status)
 		}

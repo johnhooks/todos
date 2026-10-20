@@ -171,7 +171,10 @@ func TestOpenRefusesNewerDatabase(t *testing.T) {
 	if err == nil {
 		t.Fatal("Open() succeeded on a newer database")
 	}
-	_, msg := errs.Public(err)
+	code, msg := errs.Public(err)
+	if code != errs.UpgradeNeeded {
+		t.Errorf("code = %q, want upgrade_needed", code)
+	}
 	if !strings.Contains(msg, "7") || !strings.Contains(msg, strconv.Itoa(latestVersion(t))) {
 		t.Errorf("error %q does not name both versions", msg)
 	}
@@ -296,18 +299,18 @@ func TestErrorCodes(t *testing.T) {
 		wantField string
 	}{
 		{name: "invalid title", call: func() error { _, err := s.AddIssue(ctx, NewIssue{Title: " "}); return err }, wantErr: errs.Invalid, wantField: "title"},
-		{name: "missing issue", call: func() error { _, err := s.GetIssue(ctx, 999); return err }, wantErr: errs.NotFound},
-		{name: "missing issue on update", call: func() error { _, err := s.UpdateIssue(ctx, 999, IssuePatch{Title: ptr("x")}); return err }, wantErr: errs.NotFound},
-		{name: "missing project", call: func() error { _, err := s.GetProject(ctx, 999); return err }, wantErr: errs.NotFound},
-		{name: "duplicate project name", call: func() error { _, err := s.CreateProject(ctx, NewProject{Name: "billing MIGRATION"}); return err }, wantErr: errs.Conflict, wantField: "name"},
+		{name: "missing issue", call: func() error { _, err := s.GetIssue(ctx, 999); return err }, wantErr: errs.IssueNotFound},
+		{name: "missing issue on update", call: func() error { _, err := s.UpdateIssue(ctx, 999, IssuePatch{Title: ptr("x")}); return err }, wantErr: errs.IssueNotFound},
+		{name: "missing project", call: func() error { _, err := s.GetProject(ctx, 999); return err }, wantErr: errs.ProjectNotFound},
+		{name: "duplicate project name", call: func() error { _, err := s.CreateProject(ctx, NewProject{Name: "billing MIGRATION"}); return err }, wantErr: errs.ProjectExists, wantField: "name"},
 		{name: "duplicate link", call: func() error {
 			_, err := s.AddLink(ctx, issue.ID, "https://github.com/acme/repo/pull/12/files")
 			return err
-		}, wantErr: errs.Conflict, wantField: "url"},
+		}, wantErr: errs.LinkExists, wantField: "url"},
 		{name: "unknown project on issue", call: func() error {
 			_, err := s.UpdateIssue(ctx, issue.ID, IssuePatch{ProjectID: ptr(project.ID + 100)})
 			return err
-		}, wantErr: errs.Invalid, wantField: "project_id"},
+		}, wantErr: errs.ProjectNotFound, wantField: "project_id"},
 	}
 
 	for _, tt := range tests {
@@ -351,7 +354,7 @@ func TestInternalErrorsHideDetail(t *testing.T) {
 				t.Fatalf("error = %v, want internal", err)
 			}
 			code, msg := errs.Public(err)
-			if code != errs.CodeInternal || msg != errs.InternalMessage {
+			if code != errs.Internal || msg != errs.InternalMessage {
 				t.Errorf("Public() = %q, %q", code, msg)
 			}
 			if !errors.Is(err, sql.ErrConnDone) && !strings.Contains(err.Error(), "closed") {

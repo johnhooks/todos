@@ -206,7 +206,7 @@ func TestIssuesInProjects(t *testing.T) {
 				_, err := s.UpdateIssue(ctx, is.ID, IssuePatch{ProjectID: ptr(int64(999))})
 				return err
 			},
-			wantErr: errs.Invalid,
+			wantErr: errs.ProjectNotFound,
 		},
 	}
 

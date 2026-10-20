@@ -59,7 +59,7 @@ func TestGetIssueWithEverything(t *testing.T) {
 		t.Errorf("sub-issue counts = %d/%d", got.SubIssueClosedCount, got.SubIssueCount)
 	}
 
-	if _, err := s.GetIssue(ctx, 999); !errors.Is(err, errs.NotFound) {
+	if _, err := s.GetIssue(ctx, 999); !errors.Is(err, errs.IssueNotFound) {
 		t.Errorf("missing issue error = %v", err)
 	}
 }

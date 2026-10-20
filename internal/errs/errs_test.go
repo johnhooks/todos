@@ -17,10 +17,10 @@ func TestIs(t *testing.T) {
 		target error
 		want   bool
 	}{
-		{name: "matches its own code", err: New(CodeNotFound, "Issue 9 does not exist."), target: NotFound, want: true},
-		{name: "matches through fmt.Errorf", err: fmt.Errorf("could not get issue, %w", New(CodeNotFound, "x")), target: NotFound, want: true},
-		{name: "different code does not match", err: New(CodeConflict, "x"), target: NotFound, want: false},
-		{name: "foreign error does not match", err: errors.New("boom"), target: NotFound, want: false},
+		{name: "matches its own code", err: New(IssueNotFound, "Issue 9 does not exist."), target: IssueNotFound, want: true},
+		{name: "matches through fmt.Errorf", err: fmt.Errorf("could not get issue, %w", New(IssueDeleted, "x")), target: IssueDeleted, want: true},
+		{name: "different code does not match", err: New(IssueNotDeleted, "x"), target: IssueDeleted, want: false},
+		{name: "foreign error does not match", err: errors.New("boom"), target: IssueNotFound, want: false},
 	}
 
 	for _, tt := range tests {
@@ -49,13 +49,13 @@ func TestCodeAndField(t *testing.T) {
 	tests := []struct {
 		name      string
 		err       error
-		wantCode  string
+		wantCode  Code
 		wantField string
 	}{
-		{name: "safe error", err: New(CodeConflict, "x"), wantCode: CodeConflict},
-		{name: "field error through a wrap", err: fmt.Errorf("could not x, %w", Field("title", "Title is required.")), wantCode: CodeInvalid, wantField: "title"},
-		{name: "unexpected error", err: Unexpected(errors.New("disk full")), wantCode: CodeInternal},
-		{name: "foreign error is internal", err: errors.New("boom"), wantCode: CodeInternal},
+		{name: "safe error", err: New(IssueStale, "x"), wantCode: IssueStale},
+		{name: "field error through a wrap", err: fmt.Errorf("could not x, %w", Field("title", "Title is required.")), wantCode: Invalid, wantField: "title"},
+		{name: "unexpected error", err: Unexpected(errors.New("disk full")), wantCode: Internal},
+		{name: "foreign error is internal", err: errors.New("boom"), wantCode: Internal},
 	}
 
 	for _, tt := range tests {
@@ -74,14 +74,14 @@ func TestPublic(t *testing.T) {
 	tests := []struct {
 		name     string
 		err      error
-		wantCode string
+		wantCode Code
 		wantMsg  string
 	}{
-		{name: "safe error shows its message", err: New(CodeNotFound, "Issue 9 does not exist."), wantCode: CodeNotFound, wantMsg: "Issue 9 does not exist."},
-		{name: "safe error through a wrap", err: fmt.Errorf("could not x, %w", Field("title", "Title is required.")), wantCode: CodeInvalid, wantMsg: "Title is required."},
-		{name: "wrapped cause stays hidden", err: Wrap(errors.New("UNIQUE constraint failed: projects.name"), CodeConflict, "A project with that name exists."), wantCode: CodeConflict, wantMsg: "A project with that name exists."},
-		{name: "unexpected error is generic", err: Unexpected(errors.New("open /Users/x/todos.db: permission denied")), wantCode: CodeInternal, wantMsg: InternalMessage},
-		{name: "foreign error is generic", err: errors.New("SELECT * FROM issues"), wantCode: CodeInternal, wantMsg: InternalMessage},
+		{name: "safe error shows its message", err: New(IssueNotFound, "Issue 9 does not exist."), wantCode: IssueNotFound, wantMsg: "Issue 9 does not exist."},
+		{name: "safe error through a wrap", err: fmt.Errorf("could not x, %w", Field("title", "Title is required.")), wantCode: Invalid, wantMsg: "Title is required."},
+		{name: "wrapped cause stays hidden", err: Wrap(errors.New("UNIQUE constraint failed: projects.name"), ProjectExists, "A project with that name exists."), wantCode: ProjectExists, wantMsg: "A project with that name exists."},
+		{name: "unexpected error is generic", err: Unexpected(errors.New("open /Users/x/todos.db: permission denied")), wantCode: Internal, wantMsg: InternalMessage},
+		{name: "foreign error is generic", err: errors.New("SELECT * FROM issues"), wantCode: Internal, wantMsg: InternalMessage},
 	}
 
 	for _, tt := range tests {

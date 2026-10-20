@@ -205,7 +205,7 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 			}
 			// Caught here so the message does not name an issue that was never stored.
 			if seen[parsed.Ref] {
-				return false, &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "url", Msg: fmt.Sprintf("Two links name %s.", parsed.Ref)}
+				return false, errs.Field("url", fmt.Sprintf("Two links name %s.", parsed.Ref))
 			}
 			seen[parsed.Ref] = true
 			if _, err := insertLink(ctx, tx, id, parsed, now); err != nil {
@@ -306,8 +306,7 @@ func unchangedSince(ctx context.Context, tx *sql.Tx, id int64, read time.Time) e
 		return fmt.Errorf("could not load issue, %w", err)
 	}
 	if formatTime(read) != updated {
-		return &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "if_updated_at",
-			Msg: fmt.Sprintf("Issue %d has changed since it was read; read it again.", id)}
+		return errs.NewField(errs.IssueStale, "if_updated_at", fmt.Sprintf("Issue %d has changed since it was read; read it again.", id))
 	}
 	return nil
 }
@@ -411,18 +410,22 @@ func liveIssue(ctx context.Context, q queryer, id int64) (issueRow, error) {
 		return r, err
 	}
 	if r.DeletedAt != "" {
-		return r, errs.New(errs.CodeConflict, fmt.Sprintf("Issue %d is deleted.", id))
+		return r, errs.New(errs.IssueDeleted, fmt.Sprintf("Issue %d is deleted.", id))
 	}
 	return r, nil
 }
 
 func issueNotFound(id int64) error {
-	return errs.New(errs.CodeNotFound, fmt.Sprintf("Issue %d does not exist.", id))
+	return errs.New(errs.IssueNotFound, fmt.Sprintf("Issue %d does not exist.", id))
 }
 
+// parentError names parent_id on a parent that cannot be one.
 func parentError(err error, parentID int64) error {
-	if errors.Is(err, errs.NotFound) {
-		return errs.Field("parent_id", fmt.Sprintf("Parent issue %d does not exist.", parentID))
+	switch {
+	case errors.Is(err, errs.IssueNotFound):
+		return errs.NewField(errs.IssueNotFound, "parent_id", fmt.Sprintf("Parent issue %d does not exist.", parentID))
+	case errors.Is(err, errs.IssueDeleted):
+		return errs.NewField(errs.IssueDeleted, "parent_id", fmt.Sprintf("Parent issue %d is deleted.", parentID))
 	}
 	return err
 }
@@ -447,7 +450,7 @@ func checkParent(ctx context.Context, tx *sql.Tx, id, parentID int64) error {
 		return fmt.Errorf("could not check parent, %w", err)
 	}
 	if found > 0 {
-		return errs.Field("parent_id", fmt.Sprintf("Issue %d is a sub-issue of issue %d, so it cannot be its parent.", parentID, id))
+		return errs.NewField(errs.IssueCycle, "parent_id", fmt.Sprintf("Issue %d is a sub-issue of issue %d, so it cannot be its parent.", parentID, id))
 	}
 	return nil
 }

@@ -70,7 +70,7 @@ A tool's arguments SHALL be a JSON object holding only the keys its input schema
 - **THEN** none is refused for its field
 
 ### Requirement: Reading an issue
-`get_todo` SHALL take `id`, a whole number above 0, and SHALL return the issue with its parent, sub-issues, links, comments and relations, with the same result `GET /api/issues/{id}` answers. A missing `id`, or one that is 0, negative or not whole, SHALL be refused as invalid, naming `id`. An issue the store does not return SHALL answer the store's `not_found` error.
+`get_todo` SHALL take `id`, a whole number above 0, and SHALL return the issue with its parent, sub-issues, links, comments and relations, with the same result `GET /api/issues/{id}` answers. A missing `id`, or one that is 0, negative or not whole, SHALL be refused as invalid, naming `id`. An issue the store does not return SHALL answer the store's `issue_not_found` error.
 
 #### Scenario: Issue with its connections
 - **WHEN** `get_todo` is called for issue 4, which has parent 2, one sub-issue, a link to `acme/repo#12`, one comment, and is blocked by issue 7
@@ -78,7 +78,7 @@ A tool's arguments SHALL be a JSON object holding only the keys its input schema
 
 #### Scenario: Unknown issue
 - **WHEN** `get_todo` is called with `{"id":99}` and no issue 99 exists
-- **THEN** it answers a tool error with code `not_found` and the store's message
+- **THEN** it answers a tool error with code `issue_not_found` and the store's message
 
 #### Scenario: Id that is not a whole number above 0
 - **WHEN** `get_todo` is called with `{"id":0}` or `{"id":1.5}`
@@ -99,7 +99,7 @@ A refused or failed call SHALL answer a tool result marked as an error, not a pr
 - **THEN** it answers a tool error with code `internal`, its message does not contain the error's text, and the log holds the cause and `list_todos`
 
 ### Requirement: Instructions
-The server SHALL send instructions when a client initializes, saying that the list holds the owner's follow-ups, that `list_todos` takes a view and starts from open and waiting issues, and that `get_todo` returns an issue with everything connected to it. The instructions SHALL also give the capture rule: add an item when the owner commits to a follow-up, or when a session leaves something the owner must do later; look first for an existing item by its link, snoozed or not; link where the item came from; give a one-line title that says what to do; set `waiting_on` when the next move belongs to someone else; give the session's repository or directory as `source`; pass the `updated_at` last read as `if_updated_at`, and on a conflict read the issue again before retrying; and never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more.
+The server SHALL send instructions when a client initializes, saying that the list holds the owner's follow-ups, that `list_todos` takes a view and starts from open and waiting issues, and that `get_todo` returns an issue with everything connected to it. The instructions SHALL also give the capture rule: add an item when the owner commits to a follow-up, or when a session leaves something the owner must do later; look first for an existing item by its link, snoozed or not; link where the item came from; give a one-line title that says what to do; set `waiting_on` when the next move belongs to someone else; give the session's repository or directory as `source`; pass the `updated_at` last read as `if_updated_at`, and on `issue_stale` read the issue again before retrying; and never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more.
 
 #### Scenario: Instructions sent
 - **WHEN** a client initializes at `/mcp`
@@ -107,7 +107,7 @@ The server SHALL send instructions when a client initializes, saying that the li
 
 #### Scenario: Capture rule sent
 - **WHEN** a client initializes at `/mcp`
-- **THEN** the instructions name `add_todo`, `source` and `if_updated_at`
+- **THEN** the instructions name `add_todo`, `source`, `if_updated_at` and `issue_stale`
 
 ### Requirement: Tool log
 Each tool call SHALL be logged once when it finishes, in the log beside the database, with the tool's name, its outcome, `ok` or the error code, and its duration. The log SHALL NOT hold a call's arguments or its result.
@@ -117,7 +117,7 @@ Each tool call SHALL be logged once when it finishes, in the log beside the data
 - **THEN** the log holds one entry for tool `list_todos` with outcome `ok`, and no entry contains `Launch`
 
 ### Requirement: Adding an issue
-`add_todo` SHALL take `title`, required, and optionally `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `source`, `parent_id`, `project`, a project's name, and `links`, a list of URLs or paths. It SHALL add the issue and its links in one write, as the store adds one, so the store's rules and messages apply unchanged. Without `project`, the issue SHALL take its parent's project, as the store does. A `project` the store does not find by name SHALL be refused as `not_found`, naming `project`, and one that is deleted as `conflict`, naming `project`; in both cases nothing SHALL be added, and a write tool SHALL never create a project. Null for any argument SHALL be refused as invalid, naming it.
+`add_todo` SHALL take `title`, required, and optionally `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `source`, `parent_id`, `project`, a project's name, and `links`, a list of URLs or paths. It SHALL add the issue and its links in one write, as the store adds one, so the store's rules and messages apply unchanged. Without `project`, the issue SHALL take its parent's project, as the store does. A `project` the store does not find by name SHALL be refused as `project_not_found`, naming `project`, and one that is deleted as `project_deleted`, naming `project`; in both cases nothing SHALL be added, and a write tool SHALL never create a project. Null for any argument SHALL be refused as invalid, naming it.
 
 #### Scenario: Capture with a link
 - **WHEN** `add_todo` is called with title `Reply on ABC-123`, source `acme/repo` and links `["https://linear.app/acme/issue/ABC-123"]`
@@ -125,14 +125,14 @@ Each tool call SHALL be logged once when it finishes, in the log beside the data
 
 #### Scenario: Unknown project
 - **WHEN** `add_todo` is called with project `Nowhere` and no project has that name
-- **THEN** it answers a tool error with code `not_found` and field `project`, and no issue is added
+- **THEN** it answers a tool error with code `project_not_found` and field `project`, and no issue is added
 
 #### Scenario: Deleted project
 - **WHEN** `add_todo` is called with project `Gone`, a deleted project
-- **THEN** it answers a tool error with code `conflict` and field `project`
+- **THEN** it answers a tool error with code `project_deleted` and field `project`
 
 ### Requirement: Updating an issue
-`update_todo` SHALL take `id` and `if_updated_at`, both required, and any of `title`, `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `parent_id` and `project`, a project's name. An omitted argument SHALL leave its field unchanged. Null SHALL clear `notes`, `priority`, `owed_to`, `due_on` and `snoozed_until`, make the issue top level for `parent_id`, and remove it from its project for `project`. `waiting_on` SHALL take null too, though only a status other than waiting clears it, as the store requires; null for `title`, `status`, `id` or `if_updated_at` SHALL be refused as invalid, naming it. `if_updated_at`, an RFC 3339 time with an offset, SHALL be passed to the store as the updated timestamp the agent read, so an issue changed since is refused as a conflict naming `if_updated_at`. `project` SHALL be found by name as `add_todo` finds it.
+`update_todo` SHALL take `id` and `if_updated_at`, both required, and any of `title`, `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `parent_id` and `project`, a project's name. An omitted argument SHALL leave its field unchanged. Null SHALL clear `notes`, `priority`, `owed_to`, `due_on` and `snoozed_until`, make the issue top level for `parent_id`, and remove it from its project for `project`. `waiting_on` SHALL take null too, though only a status other than waiting clears it, as the store requires; null for `title`, `status`, `id` or `if_updated_at` SHALL be refused as invalid, naming it. `if_updated_at`, an RFC 3339 time with an offset, SHALL be passed to the store as the updated timestamp the agent read, so an issue changed since is refused as `issue_stale` naming `if_updated_at`. `project` SHALL be found by name as `add_todo` finds it.
 
 #### Scenario: Done from the time read
 - **WHEN** `update_todo` is called for issue 4 with status `done` and the `updated_at` `get_todo` returned for it
@@ -140,7 +140,7 @@ Each tool call SHALL be logged once when it finishes, in the log beside the data
 
 #### Scenario: Changed since it was read
 - **WHEN** issue 4 is read with `get_todo`, a comment is then added to it, and `update_todo` is called with the `updated_at` first read
-- **THEN** it answers a tool error with code `conflict` and field `if_updated_at`, and issue 4 is unchanged
+- **THEN** it answers a tool error with code `issue_stale` and field `if_updated_at`, and issue 4 is unchanged
 
 #### Scenario: Read time missing
 - **WHEN** `update_todo` is called with `id` and `status` but no `if_updated_at`

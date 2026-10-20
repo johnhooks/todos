@@ -87,7 +87,7 @@ func decodeView(raw string) (query.View, bool) {
 // rejected reports whether err is a rejection a caller can act on: invalid
 // naming the part of the view at fault, or for history a missing record.
 func rejected(err error, notFound bool) bool {
-	return (errors.Is(err, errs.Invalid) && errs.FieldOf(err) != "") || (notFound && errors.Is(err, errs.NotFound))
+	return (errors.Is(err, errs.Invalid) && errs.FieldOf(err) != "") || (notFound && errs.Kind(errs.CodeOf(err)) == "not_found")
 }
 
 // limitSeeds are views at and just past each limit, built as values so the

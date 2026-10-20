@@ -12,10 +12,11 @@ import (
 func TestAddIssue(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name    string
-		in      NewIssue
-		wantErr error
-		check   func(t *testing.T, is Issue)
+		name      string
+		in        NewIssue
+		wantErr   error
+		wantField string
+		check     func(t *testing.T, is Issue)
 	}{
 		{
 			name: "minimal issue",
@@ -63,8 +64,8 @@ func TestAddIssue(t *testing.T) {
 		{name: "error on whitespace title", in: NewIssue{Title: "   "}, wantErr: errs.Invalid},
 		{name: "error on multi-line title", in: NewIssue{Title: "one\ntwo"}, wantErr: errs.Invalid},
 		{name: "error on unknown status", in: NewIssue{Title: "x", Status: "blocked"}, wantErr: errs.Invalid},
-		{name: "error on missing parent", in: NewIssue{Title: "x", ParentID: 999}, wantErr: errs.Invalid},
-		{name: "error on missing project", in: NewIssue{Title: "x", ProjectID: ptr(int64(999))}, wantErr: errs.Invalid},
+		{name: "error on missing parent", in: NewIssue{Title: "x", ParentID: 999}, wantErr: errs.IssueNotFound, wantField: "parent_id"},
+		{name: "error on missing project", in: NewIssue{Title: "x", ProjectID: ptr(int64(999))}, wantErr: errs.ProjectNotFound, wantField: "project_id"},
 		{name: "error on snoozed and done", in: NewIssue{Title: "x", Status: StatusDone, SnoozedUntil: "2026-10-21"}, wantErr: errs.Invalid},
 	}
 
@@ -74,6 +75,9 @@ func TestAddIssue(t *testing.T) {
 			is, err := s.AddIssue(context.Background(), tt.in)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("AddIssue() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantField != "" && errs.FieldOf(err) != tt.wantField {
+				t.Errorf("field = %q, want %q", errs.FieldOf(err), tt.wantField)
 			}
 			if tt.wantErr != nil {
 				got, _ := list(context.Background(), s, everyLive...)
@@ -280,25 +284,29 @@ func TestSubIssues(t *testing.T) {
 	})
 
 	tests := []struct {
-		name    string
-		patch   func(a, b, c Issue) (int64, IssuePatch) // issue to change and the patch
-		wantErr error
-		check   func(t *testing.T, s *Store, a, b, c Issue)
+		name      string
+		patch     func(a, b, c Issue) (int64, IssuePatch) // issue to change and the patch
+		wantErr   error
+		wantField string
+		check     func(t *testing.T, s *Store, a, b, c Issue)
 	}{
 		{
-			name:    "error on cycle",
-			patch:   func(a, b, c Issue) (int64, IssuePatch) { return a.ID, IssuePatch{ParentID: ptr(c.ID)} },
-			wantErr: errs.Invalid,
+			name:      "error on cycle",
+			patch:     func(a, b, c Issue) (int64, IssuePatch) { return a.ID, IssuePatch{ParentID: ptr(c.ID)} },
+			wantErr:   errs.IssueCycle,
+			wantField: "parent_id",
 		},
 		{
-			name:    "error on own parent",
-			patch:   func(a, b, c Issue) (int64, IssuePatch) { return a.ID, IssuePatch{ParentID: ptr(a.ID)} },
-			wantErr: errs.Invalid,
+			name:      "error on own parent",
+			patch:     func(a, b, c Issue) (int64, IssuePatch) { return a.ID, IssuePatch{ParentID: ptr(a.ID)} },
+			wantErr:   errs.Invalid,
+			wantField: "parent_id",
 		},
 		{
-			name:    "error on missing parent",
-			patch:   func(a, b, c Issue) (int64, IssuePatch) { return a.ID, IssuePatch{ParentID: ptr(int64(999))} },
-			wantErr: errs.Invalid,
+			name:      "error on missing parent",
+			patch:     func(a, b, c Issue) (int64, IssuePatch) { return a.ID, IssuePatch{ParentID: ptr(int64(999))} },
+			wantErr:   errs.IssueNotFound,
+			wantField: "parent_id",
 		},
 		{
 			name:  "back to top level",
@@ -344,8 +352,8 @@ func TestSubIssues(t *testing.T) {
 			c := mustAdd(t, s, NewIssue{Title: "C", ParentID: b.ID})
 			id, p := tt.patch(a, b, c)
 			_, err := s.UpdateIssue(ctx, id, p)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("UpdateIssue() error = %v, wantErr %v", err, tt.wantErr)
+			if !errors.Is(err, tt.wantErr) || errs.FieldOf(err) != tt.wantField {
+				t.Fatalf("UpdateIssue() error = %v (field %q), want %v naming %q", err, errs.FieldOf(err), tt.wantErr, tt.wantField)
 			}
 			if tt.wantErr != nil {
 				got, _ := s.GetIssue(ctx, id)
@@ -389,8 +397,8 @@ func TestUpdateFromTheVersionRead(t *testing.T) {
 		}
 		before := changesetCount(t, s)
 		_, err := s.UpdateIssue(context.Background(), is.ID, IssuePatch{Status: ptr(StatusDone), IfUpdatedAt: &is.UpdatedAt})
-		if !errors.Is(err, errs.Conflict) || errs.FieldOf(err) != "if_updated_at" {
-			t.Fatalf("UpdateIssue() error = %v, want a conflict naming if_updated_at", err)
+		if !errors.Is(err, errs.IssueStale) || errs.FieldOf(err) != "if_updated_at" {
+			t.Fatalf("UpdateIssue() error = %v, want issue_stale naming if_updated_at", err)
 		}
 		if got, _ := s.GetIssue(context.Background(), is.ID); got.Status != StatusOpen {
 			t.Errorf("status = %s, want it unchanged", got.Status)
@@ -399,8 +407,8 @@ func TestUpdateFromTheVersionRead(t *testing.T) {
 			t.Errorf("changesets = %d, want %d", after, before)
 		}
 		// A stale patch is refused even when it would change nothing.
-		if _, err := s.UpdateIssue(context.Background(), is.ID, IssuePatch{IfUpdatedAt: &is.UpdatedAt}); !errors.Is(err, errs.Conflict) {
-			t.Errorf("empty UpdateIssue() error = %v, want a conflict", err)
+		if _, err := s.UpdateIssue(context.Background(), is.ID, IssuePatch{IfUpdatedAt: &is.UpdatedAt}); !errors.Is(err, errs.IssueStale) {
+			t.Errorf("empty UpdateIssue() error = %v, want issue_stale", err)
 		}
 	})
 

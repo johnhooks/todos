@@ -121,7 +121,7 @@ func TestLabels(t *testing.T) {
 		{name: "error on empty name", run: func(t *testing.T, s *Store, _ *clock, is Issue) error { return s.AddLabel(ctx, is.ID, "  ") }, wantErr: errs.Invalid},
 		{name: "error on removing an empty name", run: func(t *testing.T, s *Store, _ *clock, is Issue) error { return s.RemoveLabel(ctx, is.ID, "  ") }, wantErr: errs.Invalid},
 		{name: "error on multi-line name", run: func(t *testing.T, s *Store, _ *clock, is Issue) error { return s.AddLabel(ctx, is.ID, "a\nb") }, wantErr: errs.Invalid},
-		{name: "error on removing an unknown label", run: func(t *testing.T, s *Store, _ *clock, is Issue) error { return s.RemoveLabel(ctx, is.ID, "nope") }, wantErr: errs.NotFound},
+		{name: "error on removing an unknown label", run: func(t *testing.T, s *Store, _ *clock, is Issue) error { return s.RemoveLabel(ctx, is.ID, "nope") }, wantErr: errs.LabelNotFound},
 	}
 
 	for _, tt := range tests {

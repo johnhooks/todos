@@ -65,7 +65,7 @@ func insertLink(ctx context.Context, tx *sql.Tx, issueID int64, parsed links.Lin
 		return Link{}, fmt.Errorf("could not check link, %w", err)
 	}
 	if dup > 0 {
-		return Link{}, &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "url", Msg: fmt.Sprintf("Issue %d already links to %s.", issueID, parsed.Ref)}
+		return Link{}, errs.NewField(errs.LinkExists, "url", fmt.Sprintf("Issue %d already links to %s.", issueID, parsed.Ref))
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO links (issue_id, kind, ref, url, created_at) VALUES (?, ?, ?, ?, ?)`,
 		issueID, string(parsed.Kind), parsed.Ref, parsed.URL, now)
@@ -94,7 +94,7 @@ func (s *Store) RemoveLink(ctx context.Context, issueID int64, input string) (Li
 		err := tx.QueryRowContext(ctx, `SELECT id, kind, ref, url, created_at FROM links WHERE issue_id = ? AND ref = ?`, issueID, ref).
 			Scan(&l.ID, &kind, &l.Ref, &l.URL, &created)
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, errs.New(errs.CodeNotFound, fmt.Sprintf("Issue %d has no link to %s.", issueID, ref))
+			return false, errs.New(errs.LinkNotFound, fmt.Sprintf("Issue %d has no link to %s.", issueID, ref))
 		}
 		if err != nil {
 			return false, fmt.Errorf("could not find link, %w", err)

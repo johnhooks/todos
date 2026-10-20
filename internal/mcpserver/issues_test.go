@@ -59,7 +59,7 @@ func TestGetTodoScenarios(t *testing.T) {
 	t.Run("unknown issue", func(t *testing.T) {
 		_, want := e.st.GetIssue(ctx, 99)
 		r := e.call("get_todo", `{"id":99}`)
-		refused(t, r, errs.CodeNotFound, "")
+		refused(t, r, errs.IssueNotFound, "")
 		if _, msg := errs.Public(want); r.get("error.message") != msg {
 			t.Errorf("message = %v, want the store's %q", r.get("error.message"), msg)
 		}
@@ -67,7 +67,7 @@ func TestGetTodoScenarios(t *testing.T) {
 
 	t.Run("id that is not a whole number above 0", func(t *testing.T) {
 		for _, args := range []string{`{"id":0}`, `{"id":-1}`, `{"id":1.5}`, `{}`} {
-			refused(t, e.call("get_todo", args), errs.CodeInvalid, "id")
+			refused(t, e.call("get_todo", args), errs.Invalid, "id")
 		}
 	})
 
@@ -145,7 +145,7 @@ func TestListTodosScenarios(t *testing.T) {
 		r := e.call("list_todos", `{"view":{"filters":[
 			{"field":"status","operator":"is","value":"open"},
 			{"field":"priority","operator":"is","value":"critical"}]}}`)
-		refused(t, r, errs.CodeInvalid, "filters[1]")
+		refused(t, r, errs.Invalid, "filters[1]")
 		detail, _ := r.get("error.filter.detail").(string)
 		if r.get("error.filter.index") != float64(1) || detail == "" || strings.HasPrefix(detail, "Filter 2") {
 			t.Errorf("filter = %v", r.get("error.filter"))
@@ -210,7 +210,7 @@ func TestAddTodoScenarios(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		refused(t, e.call("add_todo", `{"title":"Plan the launch","project":"Nowhere"}`), errs.CodeNotFound, "project")
+		refused(t, e.call("add_todo", `{"title":"Plan the launch","project":"Nowhere"}`), errs.ProjectNotFound, "project")
 		if after, _ := e.st.ListIssues(ctx, query.View{}); after.Total != before.Total {
 			t.Errorf("issues went from %d to %d", before.Total, after.Total)
 		}
@@ -224,7 +224,7 @@ func TestAddTodoScenarios(t *testing.T) {
 		if err := e.st.DeleteProject(ctx, p.ID); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, e.call("add_todo", `{"title":"Plan the launch","project":"Gone"}`), errs.CodeConflict, "project")
+		refused(t, e.call("add_todo", `{"title":"Plan the launch","project":"Gone"}`), errs.ProjectDeleted, "project")
 	})
 }
 
@@ -256,7 +256,7 @@ func TestUpdateTodoScenarios(t *testing.T) {
 		if _, err := e.st.AddComment(ctx, id, "Asked again"); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, update(id, at, `"status":"done"`), errs.CodeConflict, "if_updated_at")
+		refused(t, update(id, at, `"status":"done"`), errs.IssueStale, "if_updated_at")
 		if is, _ := e.st.GetIssue(ctx, id); is.Status != store.StatusOpen {
 			t.Errorf("status = %s, want it unchanged", is.Status)
 		}
@@ -264,7 +264,7 @@ func TestUpdateTodoScenarios(t *testing.T) {
 
 	t.Run("read time missing", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
-		refused(t, e.call("update_todo", `{"id":`+itoa(id)+`,"status":"done"}`), errs.CodeInvalid, "if_updated_at")
+		refused(t, e.call("update_todo", `{"id":`+itoa(id)+`,"status":"done"}`), errs.Invalid, "if_updated_at")
 	})
 
 	t.Run("clearing with null", func(t *testing.T) {

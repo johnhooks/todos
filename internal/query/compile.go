@@ -231,7 +231,7 @@ func (e *FilterError) Error() string { return fmt.Sprintf("filter %d: %s", e.Ind
 func (d Definition) filter(i int, f Filter) (string, []any, error) {
 	fail := func(format string, args ...any) (string, []any, error) {
 		cause := &FilterError{Index: i, Detail: fmt.Sprintf(format, args...)}
-		e := errs.Wrap(cause, errs.CodeInvalid, fmt.Sprintf("Filter %d: %s", i+1, cause.Detail))
+		e := errs.Wrap(cause, errs.Invalid, fmt.Sprintf("Filter %d: %s", i+1, cause.Detail))
 		e.Field = fmt.Sprintf("filters[%d]", i)
 		return "", nil, e
 	}

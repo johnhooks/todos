@@ -536,7 +536,7 @@ func TestPurgeErasesHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, id := range []int64{a.ID, b.ID, c.ID} {
-			if _, err := s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", id)}}); !errors.Is(err, errs.NotFound) {
+			if _, err := s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", id)}}); !errors.Is(err, errs.IssueNotFound) {
 				t.Errorf("History(issue %d) error = %v, want not found", id, err)
 			}
 		}
@@ -740,8 +740,8 @@ func TestHistoryRead(t *testing.T) {
 		filter  query.View
 		wantErr error
 	}{
-		{"missing issue", query.View{Filters: []query.Filter{query.Is("issue_id", 999)}}, errs.NotFound},
-		{"missing project", query.View{Filters: []query.Filter{query.Is("project_id", 999)}}, errs.NotFound},
+		{"missing issue", query.View{Filters: []query.Filter{query.Is("issue_id", 999)}}, errs.IssueNotFound},
+		{"missing project", query.View{Filters: []query.Filter{query.Is("project_id", 999)}}, errs.ProjectNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

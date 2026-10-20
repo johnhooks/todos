@@ -44,8 +44,8 @@ func (s *Store) RestoreIssue(ctx context.Context, id int64) error {
 		}
 		if row.ParentID != 0 {
 			if _, err := liveIssue(ctx, tx, row.ParentID); err != nil {
-				if errors.Is(err, errs.Conflict) {
-					return false, errs.New(errs.CodeConflict, fmt.Sprintf("Issue %d is under deleted issue %d; restore that first.", id, row.ParentID))
+				if errors.Is(err, errs.IssueDeleted) {
+					return false, errs.NewField(errs.IssueDeleted, "parent_id", fmt.Sprintf("Issue %d is under deleted issue %d; restore that first.", id, row.ParentID))
 				}
 				return false, err
 			}
@@ -108,7 +108,7 @@ func deletedIssue(ctx context.Context, q queryer, id int64) (issueRow, error) {
 		return r, err
 	}
 	if r.DeletedAt == "" {
-		return r, errs.New(errs.CodeConflict, fmt.Sprintf("Issue %d is not deleted.", id))
+		return r, errs.New(errs.IssueNotDeleted, fmt.Sprintf("Issue %d is not deleted.", id))
 	}
 	return r, nil
 }

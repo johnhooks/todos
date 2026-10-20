@@ -91,7 +91,7 @@ func text[T ~string](p *T) optional[string] {
 // operation, never the URL, which can hold a name or a title.
 func (c *Client) do(ctx context.Context, op, method, path string, params url.Values, body, out any) error {
 	err := c.send(ctx, method, path, params, body, out)
-	if err != nil && errs.CodeOf(err) == errs.CodeInternal && !errors.Is(err, ErrServer) {
+	if err != nil && errs.CodeOf(err) == errs.Internal && !errors.Is(err, ErrServer) {
 		logging.LoggerFromContext(ctx).LogAttrs(ctx, slog.LevelError, "server request failed",
 			slog.String("op", op), slog.Any("err", err))
 	}
@@ -168,8 +168,8 @@ func failure(status int, data []byte) error {
 	if err := jsonv2.Unmarshal(data, &answer); err != nil || answer.Error.Code == "" {
 		return errs.Unexpected(fmt.Errorf("the server answered %d without the error shape", status))
 	}
-	if answer.Error.Code == errs.CodeInternal {
-		return &errs.Error{Code: errs.CodeInternal, Err: ErrServer}
+	if answer.Error.Code == errs.Internal {
+		return &errs.Error{Code: errs.Internal, Err: ErrServer}
 	}
 	e := &errs.Error{Code: answer.Error.Code, Msg: answer.Error.Message, Safe: true, Field: answer.Error.Field}
 	// The cause the store gave locally, so the command line names the flag

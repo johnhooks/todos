@@ -129,21 +129,21 @@ func TestDeleteComment(t *testing.T) {
 		run     func(s *Store, is Issue, cm Comment) error
 		wantErr error
 	}{
-		{"purging a live comment", func(s *Store, is Issue, cm Comment) error { return s.PurgeComment(ctx, cm.ID) }, errs.Conflict},
-		{"restoring a live comment", func(s *Store, is Issue, cm Comment) error { _, err := s.RestoreComment(ctx, cm.ID); return err }, errs.Conflict},
-		{"deleting twice", func(s *Store, is Issue, cm Comment) error {
+		{"purging a live comment", func(s *Store, is Issue, cm Comment) error { return s.PurgeComment(ctx, cm.ID) }, errs.CommentNotDeleted},
+		{"restoring a live comment", func(s *Store, is Issue, cm Comment) error { _, err := s.RestoreComment(ctx, cm.ID); return err }, errs.CommentNotDeleted},
+		{"deleting a comment twice", func(s *Store, is Issue, cm Comment) error {
 			if _, err := s.DeleteComment(ctx, cm.ID); err != nil {
 				t.Fatal(err)
 			}
 			_, err := s.DeleteComment(ctx, cm.ID)
 			return err
-		}, errs.Conflict},
+		}, errs.CommentDeleted},
 		{"comment on a deleted issue", func(s *Store, is Issue, cm Comment) error {
 			mustDelete(t, s, is.ID)
 			_, err := s.DeleteComment(ctx, cm.ID)
 			return err
-		}, errs.Conflict},
-		{"missing comment", func(s *Store, is Issue, cm Comment) error { _, err := s.DeleteComment(ctx, 999); return err }, errs.NotFound},
+		}, errs.IssueDeleted},
+		{"missing comment", func(s *Store, is Issue, cm Comment) error { _, err := s.DeleteComment(ctx, 999); return err }, errs.CommentNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

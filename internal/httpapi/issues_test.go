@@ -112,7 +112,7 @@ func TestIssueScenarios(t *testing.T) {
 		id := a.add(`{"title":"read long ago"}`)
 		path := "/api/issues/" + itoa(id)
 		r := a.do("PATCH", path, `{"status":"done","if_updated_at":"2000-01-01T00:00:00Z"}`)
-		if r.status != 409 || r.field("error.code") != "conflict" || r.field("error.field") != "if_updated_at" {
+		if r.status != 409 || r.field("error.code") != "issue_stale" || r.field("error.field") != "if_updated_at" {
 			t.Errorf("reply = %d %s", r.status, r.raw)
 		}
 		if r := a.do("GET", path, ""); r.field("status") != "open" {

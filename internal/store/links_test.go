@@ -25,10 +25,11 @@ func TestIssueLinks(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		run     func(t *testing.T, s *Store, c *clock, a, b Issue) error
-		wantErr error
-		wantMsg string
+		name      string
+		run       func(t *testing.T, s *Store, c *clock, a, b Issue) error
+		wantErr   error
+		wantField string
+		wantMsg   string
 	}{
 		{
 			name: "new link has empty cached state",
@@ -64,7 +65,8 @@ func TestIssueLinks(t *testing.T) {
 				_, err := s.AddLink(ctx, a.ID, "https://github.com/Acme/repo/pull/12/files")
 				return err
 			},
-			wantErr: errs.Conflict,
+			wantErr:   errs.LinkExists,
+			wantField: "url",
 		},
 		{
 			name: "shared ref on two issues",
@@ -149,21 +151,25 @@ func TestIssueLinks(t *testing.T) {
 				_, err := s.RemoveLink(ctx, a.ID, "ABC-123")
 				return err
 			},
-			wantErr: errs.NotFound,
+			wantErr: errs.LinkNotFound,
 			wantMsg: "Issue 1 has no link to ABC-123.",
 		},
 		{name: "error on not a link", run: func(t *testing.T, s *Store, _ *clock, a, _ Issue) error {
 			_, err := s.AddLink(ctx, a.ID, "see the thing")
 			return err
-		}, wantErr: errs.Invalid, wantMsg: `Link "see the thing" is not a URL or an absolute path.`},
+		}, wantErr: errs.Invalid, wantField: "url", wantMsg: `Link "see the thing" is not a URL or an absolute path.`},
 		{name: "error on control character is quoted", run: func(t *testing.T, s *Store, _ *clock, a, _ Issue) error {
 			_, err := s.AddLink(ctx, a.ID, "/notes/a\nb.md")
 			return err
-		}, wantErr: errs.Invalid, wantMsg: `Link "/notes/a\nb.md" is not a URL or an absolute path.`},
+		}, wantErr: errs.Invalid, wantField: "url", wantMsg: `Link "/notes/a\nb.md" is not a URL or an absolute path.`},
 		{name: "error on missing issue", run: func(t *testing.T, s *Store, _ *clock, _, _ Issue) error {
 			_, err := s.AddLink(ctx, 999, "https://example.com")
 			return err
-		}, wantErr: errs.NotFound},
+		}, wantErr: errs.IssueNotFound},
+		{name: "link on a missing issue", run: func(t *testing.T, s *Store, _ *clock, _, _ Issue) error {
+			_, err := s.RemoveLink(ctx, 999, "ABC-123")
+			return err
+		}, wantErr: errs.IssueNotFound},
 	}
 
 	for _, tt := range tests {
@@ -172,8 +178,8 @@ func TestIssueLinks(t *testing.T) {
 			a := mustAdd(t, s, NewIssue{Title: "a"})
 			b := mustAdd(t, s, NewIssue{Title: "b"})
 			err := tt.run(t, s, c, a, b)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
+			if !errors.Is(err, tt.wantErr) || errs.FieldOf(err) != tt.wantField {
+				t.Fatalf("error = %v (field %q), want %v naming %q", err, errs.FieldOf(err), tt.wantErr, tt.wantField)
 			}
 			if tt.wantMsg != "" && err.Error() != tt.wantMsg {
 				t.Errorf("message = %q, want %q", err.Error(), tt.wantMsg)
@@ -197,7 +203,7 @@ func TestAddIssueWithLinks(t *testing.T) {
 		{name: "links with a new issue", links: []string{pr, ticket}, wantRefs: []string{"acme/repo#12", "ABC-123"}},
 		{name: "error on bad link with a new issue", links: []string{pr, "see the thing"}, wantErr: errs.Invalid,
 			wantMsg: `Link "see the thing" is not a URL or an absolute path.`},
-		{name: "error on two links with the same ref", links: []string{pr, "https://github.com/Acme/Repo/pull/012/files"}, wantErr: errs.Conflict,
+		{name: "error on two links with the same ref", links: []string{pr, "https://github.com/Acme/Repo/pull/012/files"}, wantErr: errs.Invalid,
 			wantMsg: "Two links name acme/repo#12."},
 	}
 
@@ -209,6 +215,9 @@ func TestAddIssueWithLinks(t *testing.T) {
 				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if tt.wantErr != nil {
+				if f := errs.FieldOf(err); f != "url" {
+					t.Errorf("field = %q, want url", f)
+				}
 				if err.Error() != tt.wantMsg {
 					t.Errorf("message = %q, want %q", err.Error(), tt.wantMsg)
 				}

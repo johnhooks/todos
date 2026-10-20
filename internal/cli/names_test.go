@@ -18,8 +18,8 @@ func TestProjectByNameAsByID(t *testing.T) {
 	}{
 		{name: "deleted project by name", deleted: true, argv: func(ref string) []string { return []string{"project", "show", ref} },
 			wantOut: "deleted"},
-		{name: "wrong state by name", argv: func(ref string) []string { return []string{"project", "restore", ref} },
-			wantCode: 1, wantErr: "todos: Project 2 is not deleted."},
+		{name: "wrong state by name", argv: func(ref string) []string { return []string{"project", "restore", ref, "--json"} },
+			wantCode: 1, wantErr: `{"error":{"code":"project_not_deleted","message":"Project 2 is not deleted."}}`},
 		{name: "purge by name", deleted: true, argv: func(ref string) []string { return []string{"project", "purge", ref, "--yes"} },
 			wantOut: "Purged project 2, Équipe."},
 	}

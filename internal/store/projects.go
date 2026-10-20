@@ -170,9 +170,9 @@ func applyProjectRules(ctx context.Context, tx *sql.Tx, id int64, old, row *proj
 	case err != nil:
 		return fmt.Errorf("could not check project name, %w", err)
 	case clashDeleted.Valid:
-		return &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "name", Msg: fmt.Sprintf("A deleted project is named %q; restore or purge it.", row.Name)}
+		return errs.NewField(errs.ProjectExists, "name", fmt.Sprintf("A deleted project is named %q; restore or purge it.", row.Name))
 	}
-	return &errs.Error{Code: errs.CodeConflict, Safe: true, Field: "name", Msg: fmt.Sprintf("A project named %q already exists.", row.Name)}
+	return errs.NewField(errs.ProjectExists, "name", fmt.Sprintf("A project named %q already exists.", row.Name))
 }
 
 func allDigits(s string) bool {
@@ -186,7 +186,7 @@ func (s *Store) ProjectByName(ctx context.Context, name string) (_ Project, err 
 	var id int64
 	err = s.db.QueryRowContext(ctx, `SELECT id FROM projects WHERE name_key = ?`, fold(strings.TrimSpace(name))).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Project{}, errs.New(errs.CodeNotFound, fmt.Sprintf("Project %q does not exist.", strings.TrimSpace(name)))
+		return Project{}, errs.New(errs.ProjectNotFound, fmt.Sprintf("Project %q does not exist.", strings.TrimSpace(name)))
 	}
 	if err != nil {
 		return Project{}, errs.Unexpected(fmt.Errorf("could not find project, %w", err))
@@ -201,7 +201,7 @@ func loadProjectRow(ctx context.Context, q queryer, id int64) (projectRow, error
 	err := q.QueryRowContext(ctx, `SELECT name, description, status, target_on, closed_at, deleted_at FROM projects WHERE id = ?`, id).
 		Scan(&r.Name, &r.Description, &status, &target, &closed, &deleted)
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, errs.New(errs.CodeNotFound, fmt.Sprintf("Project %d does not exist.", id))
+		return r, errs.New(errs.ProjectNotFound, fmt.Sprintf("Project %d does not exist.", id))
 	}
 	if err != nil {
 		return r, fmt.Errorf("could not load project, %w", err)
@@ -218,7 +218,7 @@ func liveProject(ctx context.Context, q queryer, id int64) (projectRow, error) {
 		return r, err
 	}
 	if r.DeletedAt != "" {
-		return r, errs.New(errs.CodeConflict, fmt.Sprintf("Project %d is deleted.", id))
+		return r, errs.New(errs.ProjectDeleted, fmt.Sprintf("Project %d is deleted.", id))
 	}
 	return r, nil
 }
@@ -228,8 +228,9 @@ func projectExists(ctx context.Context, q queryer, id int64) error {
 		return nil
 	}
 	if _, err := liveProject(ctx, q, id); err != nil {
-		if errors.Is(err, errs.NotFound) {
-			return errs.Field("project_id", fmt.Sprintf("Project %d does not exist.", id))
+		var e *errs.Error
+		if errors.As(err, &e) && (e.Code == errs.ProjectNotFound || e.Code == errs.ProjectDeleted) {
+			return errs.NewField(e.Code, "project_id", e.Msg)
 		}
 		return err
 	}
@@ -267,7 +268,7 @@ func (s *Store) GetProject(ctx context.Context, id int64) (_ Project, err error)
 func (s *Store) project(ctx context.Context, id int64) (Project, error) {
 	p, err := scanProject(s.db.QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects p WHERE p.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return p, errs.New(errs.CodeNotFound, fmt.Sprintf("Project %d does not exist.", id))
+		return p, errs.New(errs.ProjectNotFound, fmt.Sprintf("Project %d does not exist.", id))
 	}
 	if err != nil {
 		return p, errs.Unexpected(fmt.Errorf("could not get project, %w", err), slog.Int64("project", id))
@@ -397,7 +398,7 @@ func deletedProject(ctx context.Context, q queryer, id int64) (projectRow, error
 		return r, err
 	}
 	if r.DeletedAt == "" {
-		return r, errs.New(errs.CodeConflict, fmt.Sprintf("Project %d is not deleted.", id))
+		return r, errs.New(errs.ProjectNotDeleted, fmt.Sprintf("Project %d is not deleted.", id))
 	}
 	return r, nil
 }

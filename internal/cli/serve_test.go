@@ -71,8 +71,9 @@ func TestServeAddressInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	if r := run(t, "serve", "--addr", held.Addr().String()); r.code != 1 || !strings.Contains(r.stderr, "something else is using it") {
-		t.Errorf("exit %d, stderr %q; want 1 saying something else is using it", r.code, r.stderr)
+	r := run(t, "serve", "--addr", held.Addr().String(), "--json")
+	if r.code != 1 || !strings.Contains(r.stderr, `"code":"address_in_use"`) || !strings.Contains(r.stderr, held.Addr().String()) {
+		t.Errorf("exit %d, stderr %q; want 1, address_in_use and the address", r.code, r.stderr)
 	}
 }
 

@@ -28,7 +28,7 @@ Call add_todo when the owner commits to a follow-up, or when the session leaves 
 - When the next move belongs to someone else, set status waiting and waiting_on.
 - Give the session's repository or directory as source.
 
-When changing an item with update_todo, pass the updated_at last read as if_updated_at; on a conflict, read the item again before retrying. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more.`
+When changing an item with update_todo, pass the updated_at last read as if_updated_at; on issue_stale, read the item again before retrying. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more.`
 
 // Service is what the tools use of the list.
 type Service interface {
@@ -80,8 +80,8 @@ func add(s *mcp.Server, t *mcp.Tool, h handler) {
 		body, err := h(ctx, req.Params.Arguments)
 		outcome := "ok"
 		if err != nil {
-			outcome = errs.CodeOf(err)
-			if outcome == errs.CodeInternal {
+			outcome = string(errs.CodeOf(err))
+			if outcome == string(errs.Internal) {
 				log.LogAttrs(ctx, slog.LevelError, "tool failed", slog.String("tool", t.Name), slog.Any("err", err))
 			}
 			body = httpapi.EncodeError(err)

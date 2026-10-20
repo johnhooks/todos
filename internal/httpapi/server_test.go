@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -175,10 +176,6 @@ func TestErrors(t *testing.T) {
 	if allow := a.do("POST", "/api/labels", "").header.Get("Allow"); allow != "GET, HEAD" {
 		t.Errorf("Allow on /api/labels = %q, want GET, HEAD", allow)
 	}
-	if r := a.do("GET", "/nowhere", ""); r.status != 404 || r.field("error.code") != "not_found" ||
-		!strings.Contains(r.field("error.message").(string), "/nowhere") {
-		t.Errorf("unknown path: %d %s", r.status, r.raw)
-	}
 	r := a.do("POST", "/api/issues", `{"title":" "}`)
 	if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "title" || r.field("error.message") != "Title is required." {
 		t.Errorf("store rule: %d %s", r.status, r.raw)
@@ -193,6 +190,39 @@ func TestErrors(t *testing.T) {
 	}
 	if r := a.do("GET", "/nowhere", ""); r.field("error.filter") != nil {
 		t.Errorf("filter set on another error: %s", r.raw)
+	}
+
+	t.Run("missing record and missing path", func(t *testing.T) {
+		if r := a.do("GET", "/api/issues/99", ""); r.status != 404 || r.field("error.code") != "issue_not_found" {
+			t.Errorf("missing record: %d %s", r.status, r.raw)
+		}
+		if r := a.do("GET", "/nowhere", ""); r.status != 404 || r.field("error.code") != "not_found" ||
+			!strings.Contains(r.field("error.message").(string), "/nowhere") {
+			t.Errorf("missing path: %d %s", r.status, r.raw)
+		}
+	})
+
+	t.Run("deleted record", func(t *testing.T) {
+		id := a.add(`{"title":"gone"}`)
+		if r := a.do("DELETE", "/api/issues/"+itoa(id), ""); r.status != 200 {
+			t.Fatalf("delete: %d %s", r.status, r.raw)
+		}
+		if r := a.do("POST", "/api/issues/"+itoa(id)+"/comments", `{"body":"late"}`); r.status != 409 || r.field("error.code") != "issue_deleted" {
+			t.Errorf("comment on a deleted issue: %d %s", r.status, r.raw)
+		}
+	})
+}
+
+// TestEveryCodeHasAStatus fails when a code is added whose kind has no
+// status, which would answer 500. internal is meant to; the others arise
+// only outside a request.
+func TestEveryCodeHasAStatus(t *testing.T) {
+	t.Parallel()
+	outside := []errs.Code{errs.Internal, errs.Usage, errs.AddressInUse, errs.UpgradeNeeded}
+	for _, code := range errs.Codes {
+		if !slices.Contains(outside, code) && status(code) == http.StatusInternalServerError {
+			t.Errorf("%s answers 500", code)
+		}
 	}
 }
 

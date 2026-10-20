@@ -115,7 +115,7 @@ func TestClientRefusesRedirects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.DeleteIssue(context.Background(), 1); err == nil || errs.CodeOf(err) != errs.CodeInternal || errors.Is(err, ErrServer) {
+	if err := c.DeleteIssue(context.Background(), 1); err == nil || errs.CodeOf(err) != errs.Internal || errors.Is(err, ErrServer) {
 		t.Errorf("DeleteIssue error = %v, want an unexpected error", err)
 	}
 	if n := followed.Load(); n != 0 {
@@ -138,14 +138,14 @@ func TestClientLogsFailuresOnly(t *testing.T) {
 	if _, err := c.AddIssue(ctx, store.NewIssue{Title: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.GetIssue(ctx, 404); !errors.Is(err, errs.NotFound) {
+	if _, err := c.GetIssue(ctx, 404); !errors.Is(err, errs.IssueNotFound) {
 		t.Fatalf("GetIssue error = %v", err)
 	}
 	if log.Len() != 0 {
 		t.Errorf("logged a success or the server's refusal:\n%s", log.String())
 	}
 	srv.Close()
-	if _, err := c.GetIssue(ctx, 1); errs.CodeOf(err) != errs.CodeInternal {
+	if _, err := c.GetIssue(ctx, 1); errs.CodeOf(err) != errs.Internal {
 		t.Fatalf("GetIssue error = %v", err)
 	}
 	if !strings.Contains(log.String(), `"op":"get_issue"`) {

@@ -57,7 +57,7 @@ func (a *app) report(err error) int {
 	}
 	var u usageError
 	if errors.As(err, &u) {
-		a.printError("usage", u.Error()+"; see todos --help", "")
+		a.printError(errs.Usage, u.Error()+"; see todos --help", "")
 		return 2
 	}
 	a.printStoreError(err)
@@ -65,10 +65,10 @@ func (a *app) report(err error) int {
 }
 
 type errorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Field   string `json:"field,omitempty"`
-	Target  string `json:"target,omitempty"`
+	Code    errs.Code `json:"code"`
+	Message string    `json:"message"`
+	Field   string    `json:"field,omitempty"`
+	Target  string    `json:"target,omitempty"`
 }
 
 // storeError holds only what errs.Public allows. The detail of an internal
@@ -77,7 +77,7 @@ func (a *app) storeError(err error) errorBody {
 	code, msg := errs.Public(err)
 	field := ""
 	switch {
-	case code != errs.CodeInternal:
+	case code != errs.Internal:
 		field = errs.FieldOf(err)
 	case errors.Is(err, httpapi.ErrServer):
 		msg += " Details are in the server's log."
@@ -92,7 +92,7 @@ func (a *app) printStoreError(err error) {
 	a.printError(b.Code, b.Message, b.Field)
 }
 
-func (a *app) printError(code, msg, field string) {
+func (a *app) printError(code errs.Code, msg, field string) {
 	if !a.json {
 		fmt.Fprintln(a.stderr, "todos: "+clean(msg))
 		return

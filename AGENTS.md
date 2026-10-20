@@ -43,6 +43,10 @@ always apply:
 - Coverage is not a goal. No tests of trivial getters, the standard library or a
   dependency.
 
+## Errors
+
+Before adding an error or an error code, read `docs/errors.md`.
+
 ## Rules for agents
 
 - Add an item when John commits to a follow-up, or when a session leaves something he
