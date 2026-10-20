@@ -13,18 +13,18 @@ A person SHALL have a name that is a single non-empty line, trimmed, and unique 
 
 #### Scenario: Duplicate name
 - **WHEN** a person named `sam lee` is created and `Sam Lee` exists
-- **THEN** it is rejected
+- **THEN** it fails with `person_exists` naming `name`
 
 #### Scenario: Name of digits
 - **WHEN** a person named `42` is created
-- **THEN** it is rejected
+- **THEN** it fails with `invalid` naming `name`
 
 ### Requirement: Identities
-A person's email, GitHub login, Linear id and Slack id SHALL each be unique among people, deleted people included, so each value names one person in its service. An email SHALL be one line with exactly one `@`, text on both sides of it and no whitespace, and SHALL match ignoring case. A GitHub login SHALL be 1 to 39 letters, digits and single hyphens, neither starting nor ending with a hyphen; a leading `@` SHALL be dropped; it SHALL match ignoring case. A Linear id SHALL be a UUID and SHALL be stored in lowercase. A Slack id SHALL be `U` or `W` followed by letters and digits, and SHALL be stored in capitals. A value that breaks these rules SHALL be rejected as invalid, naming its field: `email`, `github`, `linear_id` or `slack_id`. A value another person already holds SHALL be rejected as a conflict, naming its field.
+A person's email, GitHub login, Linear id and Slack id SHALL each be unique among people, deleted people included, so each value names one person in its service. An email SHALL be one line with exactly one `@`, text on both sides of it and no whitespace, and SHALL match ignoring case. A GitHub login SHALL be 1 to 39 letters, digits and single hyphens, neither starting nor ending with a hyphen; a leading `@` SHALL be dropped; it SHALL match ignoring case. A Linear id SHALL be a UUID and SHALL be stored in lowercase. A Slack id SHALL be `U` or `W` followed by letters and digits, and SHALL be stored in capitals. A value that breaks these rules SHALL fail with `invalid`, naming its field: `email`, `github`, `linear_id` or `slack_id`. A value another person already holds SHALL fail with `person_exists`, naming its field.
 
 #### Scenario: Email held by another person
 - **WHEN** a person is created with the email `SAM@example.com` and another person has `sam@example.com`
-- **THEN** it is rejected as a conflict naming `email`
+- **THEN** it fails with `person_exists` naming `email`
 
 #### Scenario: GitHub login written with an at sign
 - **WHEN** a person is created with the GitHub login `@samlee`
@@ -32,7 +32,7 @@ A person's email, GitHub login, Linear id and Slack id SHALL each be unique amon
 
 #### Scenario: Not a Linear id
 - **WHEN** a person is created with the Linear id `abc`
-- **THEN** it is rejected as invalid naming `linear_id`
+- **THEN** it fails with `invalid` naming `linear_id`
 
 #### Scenario: Slack id in lower case
 - **WHEN** a person is created with the Slack id `u0123abcd`
@@ -47,10 +47,10 @@ An update SHALL change only the fields it names, apply the same rules as creatin
 
 #### Scenario: Renaming to a name in use
 - **WHEN** a person is renamed to the name of another person, ignoring case
-- **THEN** the change is rejected and the person is unchanged
+- **THEN** it fails with `person_exists` naming `name`, and the person is unchanged
 
 ### Requirement: Reading people
-The store SHALL return a person by id, and SHALL find a live or deleted person by their name ignoring case. People SHALL be listed through a view (see `list-query`) with the fields `email`, `github`, `linear_id` and `slack_id` (`is` a value, or null for none), `created_at` and `updated_at` (`before`, `after`, `before_inc`, `after_inc` and `on` a date or time) and `deleted` (`is`, true or false). A value given for an identity SHALL be read as it is when written, so `@SamLee` finds the login `samlee`. The default filter SHALL be `deleted` `is` false. People SHALL be sortable by `name` (ignoring case), `created_at`, `updated_at` and `id`; the default sort SHALL be `name` `asc`. `search` SHALL match text anywhere in a person's name, email or notes, ignoring case in any script.
+The store SHALL return a person by id, and SHALL find a live or deleted person by their name ignoring case; a person it does not have SHALL fail with `person_not_found`. People SHALL be listed through a view (see `list-query`) with the fields `email`, `github`, `linear_id` and `slack_id` (`is` a value, or null for none), `created_at` and `updated_at` (`before`, `after`, `before_inc`, `after_inc` and `on` a date or time) and `deleted` (`is`, true or false). A value given for an identity SHALL be read as it is when written, so `@SamLee` finds the login `samlee`. The default filter SHALL be `deleted` `is` false. People SHALL be sortable by `name` (ignoring case), `created_at`, `updated_at` and `id`; the default sort SHALL be `name` `asc`. `search` SHALL match text anywhere in a person's name, email or notes, ignoring case in any script.
 
 #### Scenario: Default list
 - **WHEN** people `sam Lee`, `Alex Kim` and deleted `Jo Park` exist and people are listed with an empty view
@@ -69,7 +69,7 @@ The store SHALL return a person by id, and SHALL find a live or deleted person b
 - **THEN** the deleted person is returned
 
 ### Requirement: Deleting a person
-Deleting a person SHALL mark them deleted with the time of the change, and restoring them SHALL clear the mark. Purging SHALL permanently remove a deleted person. Deleting a deleted person, or restoring or purging one who is not deleted, SHALL fail with a conflict error. Updating a deleted person SHALL fail with a conflict error.
+Deleting a person SHALL mark them deleted with the time of the change, and restoring them SHALL clear the mark. Purging SHALL permanently remove a deleted person. Deleting or updating a deleted person SHALL fail with `person_deleted`, and restoring or purging one who is not deleted SHALL fail with `person_not_deleted`.
 
 #### Scenario: Purging a person
 - **WHEN** deleted person `Sam Lee` is purged
@@ -77,10 +77,10 @@ Deleting a person SHALL mark them deleted with the time of the change, and resto
 
 #### Scenario: Purging a live person
 - **WHEN** a person who is not deleted is purged
-- **THEN** the purge fails with a conflict error and the person is unchanged
+- **THEN** the purge fails with `person_not_deleted` and the person is unchanged
 
 ### Requirement: Deleted people
-A deleted person SHALL be left out of listings unless the view filters on `deleted`. Getting a deleted person by id SHALL return them with their deleted time. A deleted person SHALL keep their name and identities, so creating or renaming another person to the same name ignoring case, or giving another person one of their identities, SHALL be rejected until they are purged.
+A deleted person SHALL be left out of listings unless the view filters on `deleted`. Getting a deleted person by id SHALL return them with their deleted time. A deleted person SHALL keep their name and identities, so creating or renaming another person to the same name ignoring case, or giving another person one of their identities, SHALL fail with `person_exists`, naming the field, until they are purged.
 
 #### Scenario: Hidden from the list
 - **WHEN** person `Sam Lee` is deleted and people are listed with an empty view
@@ -88,4 +88,4 @@ A deleted person SHALL be left out of listings unless the view filters on `delet
 
 #### Scenario: Identity held by a deleted person
 - **WHEN** person `Sam Lee` with the Slack id `U0123ABCD` is deleted and another person is given `U0123ABCD`
-- **THEN** it is rejected as a conflict naming `slack_id`
+- **THEN** it fails with `person_exists` naming `slack_id`

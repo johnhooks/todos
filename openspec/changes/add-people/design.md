@@ -16,6 +16,12 @@ Email and GitHub login are stored as written, a GitHub login's `@` dropped, with
 
 `People` stays out of `Service` until `add-people-commands` gives it HTTP routes, since every `Service` must be implemented by the HTTP client. Until then only the store has it.
 
+### Codes in the `person` domain
+
+`person` joins the domains in `internal/errs`, with `person_not_found`, `person_deleted`, `person_not_deleted` and `person_exists`, as `docs/errors.md` describes adding a domain. A name and each identity share `person_exists`, naming the field, as `project_exists` names `name`: a client does the same thing whichever value is taken, choosing another or finding the person who holds it, and the field says which. Every kind already has an HTTP status, so `httpapi` needs no change, and `TestEveryCodeHasAStatus` fails if one is missing.
+
+Alternative: a code per identity, such as `person_email_exists`. It would add four codes no client would branch on differently.
+
 ### History by `person_id`
 
 A new migration adds `person_id` to `changes` with an index, beside the `people` table. Person writes record `person_created`, `person_updated`, `person_deleted` and `person_restored`, the history view takes `person_id`, and a purge erases the person's changes, as for a project.
@@ -29,7 +35,7 @@ A new migration adds `person_id` to `changes` with an index, beside the `people`
 
 Following `docs/testing.md`, the store owns every rule here, so every test is in `internal/store`, against a real database:
 
-- `people_test.go`: the scenarios of `people`.
+- `people_test.go`: the scenarios of `people`, each refusal checking its code and field.
 - `history_test.go`: the person scenarios of `history`, and `TestFieldListsMatchColumns` covering the new table.
 - One test that a person's values follow `Text values`, a single-line value with a tab and notes with `\r\n`; the rules themselves are tested once already.
 - Nothing above the store: no command, route or tool reaches people yet.
