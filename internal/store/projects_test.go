@@ -338,6 +338,7 @@ func TestProjectView(t *testing.T) {
 			Filters: []query.Filter{query.IsAny("status", []string{"active", "paused"}), query.Is("deleted", false)},
 			Sort:    &query.Sort{Field: "target_on", Direction: query.Asc},
 			Page:    1,
+			PerPage: query.DefaultPerPage,
 		}
 		g, _ := jsonv2.Marshal(got.View, jsonv2.Deterministic(true))
 		w, _ := jsonv2.Marshal(want, jsonv2.Deterministic(true))

@@ -38,7 +38,18 @@ type Sort struct {
 	Direction Direction `json:"direction"`
 }
 
-// View asks for a list. Page 0 is the first page; PerPage 0 is every match.
+// A view's page size is DefaultPerPage when it gives none, and EveryMatch
+// asks for the whole list on one page, so a list that grows never comes back
+// whole unless someone asked for it.
+const (
+	DefaultPerPage = 30
+	EveryMatch     = -1
+)
+
+// perPageRule is the message for a page size a view cannot have.
+const perPageRule = "perPage must be 1 or more, or -1 for every match."
+
+// View asks for a list. Page 0 is the first page; PerPage 0 is DefaultPerPage.
 type View struct {
 	Search  string   `json:"search,omitempty"`
 	Filters []Filter `json:"filters,omitempty"`
@@ -64,7 +75,8 @@ func NewPage[T any](items []T, total int, v View) Page[T] {
 	p := Page[T]{Items: items, Total: total, Page: v.Page, PerPage: v.PerPage, View: v}
 	switch {
 	case total == 0:
-	case v.PerPage == 0:
+	// EveryMatch; an applied view never holds 0, which would divide by zero.
+	case v.PerPage < 1:
 		p.TotalPages = 1
 	default:
 		// Not (total+perPage-1)/perPage, which overflows for a huge perPage.

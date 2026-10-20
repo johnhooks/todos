@@ -175,7 +175,7 @@ func TestCompileErrors(t *testing.T) {
 		{name: "unsortable field", view: View{Sort: &Sort{"labels", Asc}},
 			wantField: "sort", wantMsg: `cannot be sorted by "labels"`},
 		{name: "bad direction", view: View{Sort: &Sort{"id", "up"}}, wantField: "sort"},
-		{name: "negative perPage", view: View{PerPage: -1}, wantField: "perPage"},
+		{name: "perPage below every match", view: View{PerPage: -2}, wantField: "perPage"},
 		{name: "negative page", view: View{Page: -1}, wantField: "page"},
 		{name: "search where not allowed", view: View{Search: "x"}, noSearch: true, wantField: "search"},
 		{name: "too many filters", view: View{Filters: repeat(Is("status", "open"), MaxFilters+1)},
@@ -431,8 +431,13 @@ func TestCompile(t *testing.T) {
 			if tt.wantOrder != "" && c.OrderBy != tt.wantOrder {
 				t.Errorf("order = %q\nwant    %q", c.OrderBy, tt.wantOrder)
 			}
-			if c.Limit != tt.wantLimit || c.Offset != tt.wantOffset {
-				t.Errorf("limit %d offset %d, want %d and %d", c.Limit, c.Offset, tt.wantLimit, tt.wantOffset)
+			// A view that gives no page size gets the default.
+			wantLimit := tt.wantLimit
+			if tt.view.PerPage == 0 {
+				wantLimit = DefaultPerPage
+			}
+			if c.Limit != wantLimit || c.Offset != tt.wantOffset {
+				t.Errorf("limit %d offset %d, want %d and %d", c.Limit, c.Offset, wantLimit, tt.wantOffset)
 			}
 			if tt.wantFilters != nil && !reflect.DeepEqual(c.View.Filters, tt.wantFilters) {
 				t.Errorf("applied filters = %#v\nwant %#v", c.View.Filters, tt.wantFilters)
@@ -488,8 +493,8 @@ func TestNewPage(t *testing.T) {
 		wantPages int
 	}{
 		{name: "nothing", total: 0, perPage: 20, wantPages: 0},
-		{name: "everything on one page, none", total: 0, perPage: 0, wantPages: 0},
-		{name: "everything on one page", total: 45, perPage: 0, wantPages: 1},
+		{name: "every match, none", total: 0, perPage: EveryMatch, wantPages: 0},
+		{name: "every match", total: 45, perPage: EveryMatch, wantPages: 1},
 		{name: "exact", total: 40, perPage: 20, wantPages: 2},
 		{name: "partial last", total: 45, perPage: 20, wantPages: 3},
 		{name: "huge perPage", total: 3, perPage: math.MaxInt, wantPages: 1},
@@ -512,7 +517,8 @@ func TestSkip(t *testing.T) {
 		wantSkip   bool
 		wantOffset int
 	}{
-		{name: "page 2 with no limit", view: View{Page: 2}, wantSkip: true},
+		{name: "page 2 of every match", view: View{Page: 2, PerPage: EveryMatch}, wantSkip: true},
+		{name: "page 2 of the default size", view: View{Page: 2}, wantOffset: DefaultPerPage},
 		{name: "second page", view: View{Page: 2, PerPage: 20}, wantOffset: 20},
 		{name: "page too far to count", view: View{Page: math.MaxInt, PerPage: 2}, wantSkip: true},
 		{name: "last page that can be counted", view: View{Page: math.MaxInt, PerPage: 1}, wantOffset: math.MaxInt - 1},
@@ -546,6 +552,7 @@ func TestParseView(t *testing.T) {
 				Sort: &Sort{"due_on", Desc}, Page: 2, PerPage: 20}},
 		{name: "error on key in another case", in: `{"PERPAGE":1}`, wantField: "PERPAGE", wantMsg: `"PERPAGE" is not a view key`},
 		{name: "error on repeated key", in: `{"perPage":2,"perPage":3}`, wantField: "perPage", wantMsg: `gives "perPage" more than once`},
+		{name: "page size of 0", in: `{"perPage":0}`, wantField: "perPage", wantMsg: "perPage must be 1 or more, or -1 for every match."},
 		{name: "error on unknown key in a filter", in: `{"filters":[{"field":"status","Field":"x"}]}`, wantField: "filters[0].Field"},
 		{name: "error on repeated key in a filter", in: `{"filters":[{},{"value":1,"value":2}]}`, wantField: "filters[1].value"},
 		{name: "error on unknown key in the sort", in: `{"sort":{"field":"id","dir":"asc"}}`, wantField: "sort.dir"},

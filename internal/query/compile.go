@@ -145,20 +145,26 @@ func Compile(v View, d Definition) (Compiled, error) {
 	c.OrderBy = strings.Join(append(order, d.ID+dir), ", ")
 
 	switch {
-	case v.PerPage < 0:
-		return c, errs.Field("perPage", "perPage must be 0, for every match, or more.")
+	case v.PerPage < EveryMatch:
+		return c, errs.Field("perPage", perPageRule)
 	case v.Page < 0:
 		return c, errs.Field("page", "page must be 1 or more.")
 	}
 	page := max(v.Page, 1)
-	c.Limit = v.PerPage
-	if v.PerPage > 0 && page-1 > math.MaxInt/v.PerPage {
-		c.beyond = true
-	} else {
-		c.Offset = (page - 1) * v.PerPage
+	perPage := v.PerPage
+	if perPage == 0 {
+		perPage = DefaultPerPage
+	}
+	if perPage != EveryMatch {
+		c.Limit = perPage
+		if page-1 > math.MaxInt/perPage {
+			c.beyond = true
+		} else {
+			c.Offset = (page - 1) * perPage
+		}
 	}
 
-	c.View = View{Search: v.Search, Filters: applied, Sort: &sort, Page: page, PerPage: v.PerPage}
+	c.View = View{Search: v.Search, Filters: applied, Sort: &sort, Page: page, PerPage: perPage}
 	return c, nil
 }
 

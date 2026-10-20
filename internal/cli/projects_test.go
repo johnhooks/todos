@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
+
+	"todos/internal/query"
+	"todos/internal/store"
 )
 
 func projectJSON(t *testing.T, argv ...string) projectOut {
@@ -38,6 +42,22 @@ func TestProjects(t *testing.T) {
 		}
 		if out := mustRun(t, "project", "show", "Billing").stdout; !strings.Contains(out, "Draft plan") || !strings.Contains(out, "Move billing") {
 			t.Errorf("text show lacks the issue or description:\n%s", out)
+		}
+	})
+
+	t.Run("issues listed agree with the counts", func(t *testing.T) {
+		newDB(t)
+		p := projectJSON(t, "add", "Billing")
+		withStore(t, func(ctx context.Context, s *store.Store) {
+			for i := range query.DefaultPerPage + 1 {
+				if _, err := s.AddIssue(ctx, store.NewIssue{Title: "issue " + itoa(int64(i+1)), ProjectID: &p.ID}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+		d := decode[projectDetailOut](t, mustRun(t, "project", "show", "Billing", "--json").stdout)
+		if d.OpenIssues != query.DefaultPerPage+1 || len(d.Issues) != d.OpenIssues {
+			t.Errorf("listed %d issues of %d open, want all %d", len(d.Issues), d.OpenIssues, query.DefaultPerPage+1)
 		}
 	})
 

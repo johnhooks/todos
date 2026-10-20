@@ -286,14 +286,14 @@ var listTodosTool = &mcp.Tool{
 
 func listDescription() string {
 	var b strings.Builder
-	b.WriteString(`List issues on the owner's todo list. With no view it returns the open and waiting issues that are neither snoozed nor deleted, most urgent first, every match on one page. A view narrows, searches, sorts and pages the list:
+	fmt.Fprintf(&b, `List issues on the owner's todo list. With no view it returns the open and waiting issues that are neither snoozed nor deleted, most urgent first, %[1]d to a page. A view narrows, searches, sorts and pages the list:
 - search: text found in titles and notes.
 - filters: a list of {field, operator, value}, all applied together. A filter on status, snoozed or deleted replaces that default.
-- sort: {field, direction}, direction asc or desc, by ` + strings.Join(issueSorts, ", ") + `.
-- page, from 1, and perPage. Without perPage every match comes back; set it when the list may be long.
+- sort: {field, direction}, direction asc or desc, by `+strings.Join(issueSorts, ", ")+`.
+- page, from 1, and perPage: %[1]d unless given, -1 for every match. total and total_pages say how many there are.
 Operators: is and isNot take one value, or null for an empty field; isAny, isNone and isAll take a list; before, after, beforeInc and afterInc take a date (YYYY-MM-DD) or an RFC 3339 time; on takes a date.
 Fields:
-`)
+`, query.DefaultPerPage)
 	for _, f := range issueFields {
 		ops := make([]string, len(f.ops))
 		for i, op := range f.ops {
@@ -346,7 +346,7 @@ func listSchema() json.RawMessage {
 					"additionalProperties": false,
 				},
 				"page":    map[string]any{"type": "integer", "minimum": 0},
-				"perPage": map[string]any{"type": "integer", "minimum": 0},
+				"perPage": map[string]any{"type": "integer", "minimum": query.EveryMatch, "not": map[string]any{"const": 0}},
 			},
 			"additionalProperties": false,
 		},

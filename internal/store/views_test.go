@@ -127,7 +127,7 @@ func TestIssuePaging(t *testing.T) {
 	byDue := &query.Sort{Field: "due_on", Direction: query.Asc}
 
 	t.Run("second page", func(t *testing.T) {
-		full, err := s.ListIssues(ctx, query.View{Sort: byDue})
+		full, err := s.ListIssues(ctx, query.View{Sort: byDue, PerPage: query.EveryMatch})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,15 +150,26 @@ func TestIssuePaging(t *testing.T) {
 		}
 	})
 
-	t.Run("everything on one page", func(t *testing.T) {
+	t.Run("default page size", func(t *testing.T) {
 		page, err := s.ListIssues(ctx, query.View{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) != 30 || page.Total != 45 || page.PerPage != 30 || page.TotalPages != 2 || page.View.PerPage != 30 {
+			t.Errorf("got %d items, total %d, per page %d (view %d), %d pages; want 30 of 45, 30 per page, 2 pages",
+				len(page.Items), page.Total, page.PerPage, page.View.PerPage, page.TotalPages)
+		}
+	})
+
+	t.Run("every match", func(t *testing.T) {
+		page, err := s.ListIssues(ctx, query.View{PerPage: query.EveryMatch})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(page.Items) != 45 || page.Total != 45 || page.TotalPages != 1 || page.Page != 1 {
 			t.Errorf("got %d items, total %d, page %d of %d", len(page.Items), page.Total, page.Page, page.TotalPages)
 		}
-		page, err = s.ListIssues(ctx, query.View{Page: 2})
+		page, err = s.ListIssues(ctx, query.View{Page: 2, PerPage: query.EveryMatch})
 		if err != nil || len(page.Items) != 0 || page.Total != 45 {
 			t.Errorf("page 2 of everything: %d items, total %d, err %v", len(page.Items), page.Total, err)
 		}
@@ -210,7 +221,7 @@ func TestIssuePaging(t *testing.T) {
 	})
 
 	t.Run("bad paging", func(t *testing.T) {
-		for _, v := range []query.View{{PerPage: -1}, {Page: -1}} {
+		for _, v := range []query.View{{PerPage: -2}, {Page: -1}} {
 			if _, err := s.ListIssues(ctx, v); !errors.Is(err, errs.Invalid) {
 				t.Errorf("ListIssues(%+v) err = %v, want invalid", v, err)
 			}

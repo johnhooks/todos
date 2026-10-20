@@ -174,7 +174,7 @@ func (a *app) projectShowCmd() *cobra.Command {
 			// listed too.
 			page, err := s.ListIssues(ctx, query.View{Filters: []query.Filter{
 				query.Is("project_id", id), query.IsAny("snoozed", []bool{true, false}),
-			}})
+			}, PerPage: query.EveryMatch})
 			if err != nil {
 				return err
 			}

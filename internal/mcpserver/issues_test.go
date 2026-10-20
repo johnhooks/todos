@@ -135,6 +135,12 @@ func TestListTodosScenarios(t *testing.T) {
 		}
 	})
 
+	t.Run("every match through the schema", func(t *testing.T) {
+		if r := e.call("list_todos", `{"view":{"perPage":-1}}`); r.isError || r.get("per_page") != float64(-1) {
+			t.Errorf("answered %s", r.text)
+		}
+	})
+
 	t.Run("error about a filter", func(t *testing.T) {
 		r := e.call("list_todos", `{"view":{"filters":[
 			{"field":"status","operator":"is","value":"open"},

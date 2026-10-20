@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -27,7 +28,7 @@ func (vf *viewFlags) register(cmd *cobra.Command, sorts, noun string) {
 	fl.StringVar(&vf.sort, "sort", "", "sort by "+sorts)
 	fl.BoolVar(&vf.desc, "desc", false, "sort in descending order")
 	fl.IntVar(&vf.page, "page", 0, "page number, from 1")
-	fl.IntVar(&vf.perPage, "per-page", 0, noun+" per page; 0 lists every match")
+	fl.IntVar(&vf.perPage, "per-page", 0, fmt.Sprintf("%s per page, %d unless given; -1 lists every match", noun, query.DefaultPerPage))
 	fl.StringVar(&vf.view, "view", "", "the whole view as JSON; - reads it from standard input")
 }
 
@@ -58,6 +59,11 @@ func (vf *viewFlags) apply(cmd *cobra.Command, v *query.View, defaultSort string
 		if vf.desc {
 			v.Sort.Direction = query.Desc
 		}
+	}
+	// A View holds 0 for a page size left out, so a flag set to 0 is refused
+	// here, as a JSON view's is.
+	if cmd.Flags().Changed("per-page") && vf.perPage == 0 {
+		return errs.Field("per-page", "--per-page must be 1 or more, or -1 for every match.")
 	}
 	v.Page, v.PerPage = vf.page, vf.perPage
 	return nil

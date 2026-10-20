@@ -47,7 +47,7 @@ func TestListPaging(t *testing.T) {
 	})
 
 	t.Run("every match has no page line", func(t *testing.T) {
-		if out := mustRun(t, "list").stdout; strings.Contains(out, "Page ") {
+		if out := mustRun(t, "list", "--per-page", "-1").stdout; strings.Contains(out, "Page ") {
 			t.Errorf("output has a page line:\n%s", out)
 		}
 	})

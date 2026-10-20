@@ -37,7 +37,7 @@ func ParseView(data []byte) (View, error) {
 	var v View
 	err := jsonv2.Unmarshal(data, &v, jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(keepNumbers))
 	if err == nil {
-		return v, nil
+		return v, zeroPerPage(data, v)
 	}
 	var sem *jsonv2.SemanticError
 	var syn *jsontext.SyntacticError
@@ -56,6 +56,21 @@ func ParseView(data []byte) (View, error) {
 		return View{}, errs.Field(key, fmt.Sprintf("%q in the view must be %s.", key, kindName(sem.GoType)))
 	}
 	return View{}, errs.Field("view", "The view is not valid JSON.")
+}
+
+// zeroPerPage refuses a perPage written as 0. A View holds 0 for a page size
+// left out too, which is the default, so only the JSON tells them apart.
+func zeroPerPage(data []byte, v View) error {
+	if v.PerPage != 0 {
+		return nil
+	}
+	var given struct {
+		PerPage *int `json:"perPage"`
+	}
+	if err := jsonv2.Unmarshal(data, &given); err == nil && given.PerPage != nil {
+		return errs.Field("perPage", perPageRule)
+	}
+	return nil
 }
 
 // keyPath writes a JSON pointer as /filters/0/field becomes filters[0].field.

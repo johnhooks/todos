@@ -39,7 +39,7 @@ func TestLargePage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p, err := s.ListIssues(ctx, query.View{Sort: &query.Sort{Field: "id", Direction: query.Asc}})
+	p, err := s.ListIssues(ctx, query.View{Sort: &query.Sort{Field: "id", Direction: query.Asc}, PerPage: query.EveryMatch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestLargeHistoryPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p, err := s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}})
+	p, err := s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}, PerPage: query.EveryMatch})
 	if err != nil {
 		t.Fatal(err)
 	}

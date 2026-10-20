@@ -17,9 +17,9 @@ func TestPlainMessages(t *testing.T) {
 		{name: "empty view", argv: []string{"list", "--view", ""}, wantCode: 2, want: "todos: --view is empty; see todos --help\n"},
 		{name: "view not JSON", argv: []string{"list", "--view", "{"}, wantCode: 2, want: "--view is not valid JSON at byte 2"},
 		{name: "view key of the wrong type", argv: []string{"list", "--view", `{"search":5}`}, wantCode: 2, want: `--view: "search" must be a string`},
-		{name: "page size from a flag", argv: []string{"list", "--per-page", "-1"}, wantCode: 1, want: "todos: --per-page must be 0, for every match, or more.\n"},
+		{name: "page size from a flag", argv: []string{"list", "--per-page", "0"}, wantCode: 1, want: "todos: --per-page must be 1 or more, or -1 for every match.\n"},
 		{name: "page from a flag", argv: []string{"project", "list", "--page", "-1"}, wantCode: 1, want: "todos: --page must be 1 or more.\n"},
-		{name: "page size from a view keeps its key", argv: []string{"list", "--view", `{"perPage":-1}`}, wantCode: 1, want: "todos: perPage must be"},
+		{name: "page size from a view keeps its key", argv: []string{"list", "--view", `{"perPage":-2}`}, wantCode: 1, want: "todos: perPage must be"},
 		{name: "sort without a field", argv: []string{"list", "--sort", ""}, wantCode: 2, want: "--sort needs a field"},
 		{name: "empty project", argv: []string{"list", "--project", ""}, wantCode: 1, want: "todos: --project takes a project id or name.\n"},
 		{name: "extra argument", argv: []string{"list", "extra"}, wantCode: 2, want: "todos: list takes no arguments; see todos --help\n"},
@@ -43,7 +43,7 @@ func TestPlainMessages(t *testing.T) {
 
 	t.Run("page size from a flag as JSON names the flag", func(t *testing.T) {
 		newDB(t)
-		r := run(t, "list", "--per-page", "-1", "--json")
+		r := run(t, "list", "--per-page", "-2", "--json")
 		if !strings.Contains(r.stderr, `"field":"per-page"`) {
 			t.Errorf("stderr = %q", r.stderr)
 		}
