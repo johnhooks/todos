@@ -156,6 +156,15 @@ func (s *Server) routes() {
 	s.handle("POST /api/projects/{id}/restore", s.projectWrite(s.svc.RestoreProject))
 	s.handle("POST /api/projects/{id}/purge", s.purge(s.svc.PurgeProject))
 
+	s.handle("GET /api/people", s.listPeople)
+	s.handle("POST /api/people", s.addPerson)
+	s.handle("GET /api/people/named/{name}", s.personByName)
+	s.handle("GET /api/people/{id}", s.getPerson)
+	s.handle("PATCH /api/people/{id}", s.updatePerson)
+	s.handle("DELETE /api/people/{id}", s.personWrite(s.svc.DeletePerson))
+	s.handle("POST /api/people/{id}/restore", s.personWrite(s.svc.RestorePerson))
+	s.handle("POST /api/people/{id}/purge", s.purge(s.svc.PurgePerson))
+
 	s.handle("GET /api/history", s.history)
 }
 

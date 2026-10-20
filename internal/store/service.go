@@ -79,11 +79,8 @@ type Service interface {
 	Links
 	Relations
 	Projects
+	People
 	History
 }
 
 var _ Service = (*Store)(nil)
-
-// People joins Service once the HTTP API serves it, since the HTTP client
-// implements every Service.
-var _ People = (*Store)(nil)

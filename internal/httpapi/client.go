@@ -199,6 +199,8 @@ func issuePath(id int64) string { return "/api/issues/" + strconv.FormatInt(id, 
 
 func projectPath(id int64) string { return "/api/projects/" + strconv.FormatInt(id, 10) }
 
+func personPath(id int64) string { return "/api/people/" + strconv.FormatInt(id, 10) }
+
 func commentPath(id int64) string { return "/api/comments/" + strconv.FormatInt(id, 10) }
 
 // segment escapes a name for one path segment. PathEscape leaves . and ..
@@ -384,6 +386,57 @@ func (c *Client) RestoreProject(ctx context.Context, id int64) error {
 
 func (c *Client) PurgeProject(ctx context.Context, id int64) error {
 	return c.do(ctx, "purge_project", http.MethodPost, projectPath(id)+"/purge", nil, metaBody{metaOf(ctx)}, nil)
+}
+
+func (c *Client) CreatePerson(ctx context.Context, in store.NewPerson) (store.Person, error) {
+	body := newPersonBody{meta: metaOf(ctx), Name: in.Name, Email: in.Email, GitHub: in.GitHub, LinearID: in.LinearID, SlackID: in.SlackID, Notes: in.Notes}
+	var j personJSON
+	err := c.do(ctx, "create_person", http.MethodPost, "/api/people", nil, body, &j)
+	return j.store(), err
+}
+
+func (c *Client) GetPerson(ctx context.Context, id int64) (store.Person, error) {
+	var j personJSON
+	err := c.do(ctx, "get_person", http.MethodGet, personPath(id), nil, nil, &j)
+	return j.store(), err
+}
+
+func (c *Client) PersonByName(ctx context.Context, name string) (store.Person, error) {
+	var j personJSON
+	err := c.do(ctx, "person_by_name", http.MethodGet, "/api/people/named/"+segment(name), nil, nil, &j)
+	return j.store(), err
+}
+
+func (c *Client) ListPeople(ctx context.Context, v query.View) (query.Page[store.Person], error) {
+	params, err := viewParams(v)
+	if err != nil {
+		return query.Page[store.Person]{}, err
+	}
+	var p pageJSON[personJSON]
+	err = c.do(ctx, "list_people", http.MethodGet, "/api/people", params, nil, &p)
+	return fromPage(p, personJSON.store), err
+}
+
+func (c *Client) UpdatePerson(ctx context.Context, id int64, p store.PersonPatch) (store.Person, error) {
+	body := personPatchBody{
+		meta: metaOf(ctx), Name: given(p.Name), Email: given(p.Email), GitHub: given(p.GitHub),
+		LinearID: given(p.LinearID), SlackID: given(p.SlackID), Notes: given(p.Notes),
+	}
+	var j personJSON
+	err := c.do(ctx, "update_person", http.MethodPatch, personPath(id), nil, body, &j)
+	return j.store(), err
+}
+
+func (c *Client) DeletePerson(ctx context.Context, id int64) error {
+	return c.do(ctx, "delete_person", http.MethodDelete, personPath(id), nil, metaBody{metaOf(ctx)}, nil)
+}
+
+func (c *Client) RestorePerson(ctx context.Context, id int64) error {
+	return c.do(ctx, "restore_person", http.MethodPost, personPath(id)+"/restore", nil, metaBody{metaOf(ctx)}, nil)
+}
+
+func (c *Client) PurgePerson(ctx context.Context, id int64) error {
+	return c.do(ctx, "purge_person", http.MethodPost, personPath(id)+"/purge", nil, metaBody{metaOf(ctx)}, nil)
 }
 
 func (c *Client) History(ctx context.Context, v query.View) (query.Page[store.Changeset], error) {

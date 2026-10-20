@@ -28,7 +28,7 @@ See proposal.md for why, and the specs for the behaviour. The store has the `Peo
 
 ### Bodies and clearing
 
-`newPersonBody` takes `name` and the five optional strings; `personPatchBody` takes each as an optional value where null clears, except `name`, which null refuses, as a project's `name`. The command line sends an empty `--email ""` as null, as `project edit --target ""` does.
+`newPersonBody` takes `name` and the five optional strings; `personPatchBody` takes each as an optional value where null clears, except `name`, which null refuses, as a project's `name`. The command line passes an empty `--email ""` on as an empty value, which the store clears, as `project edit --target ""` does.
 
 ## Risks / Trade-offs
 

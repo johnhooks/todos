@@ -221,6 +221,8 @@ var (
 		out: toIssues, rows: issueRows, noun: "issues"}
 	projectLister = lister[store.Project, projectOut]{list: store.Service.ListProjects,
 		out: toProjects, rows: projectRows, noun: "projects"}
+	personLister = lister[store.Person, personOut]{list: store.Service.ListPeople,
+		out: toPeople, rows: personRows, noun: "people"}
 )
 
 // printPage prints a list page, or says nothing matched. When the page holds

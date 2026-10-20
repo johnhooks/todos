@@ -304,6 +304,41 @@ func (b projectPatchBody) patch() (store.ProjectPatch, error) {
 	return p, nil
 }
 
+type newPersonBody struct {
+	meta     `json:",inline"`
+	Name     string `json:"name"`
+	Email    string `json:"email,omitzero"`
+	GitHub   string `json:"github,omitzero"`
+	LinearID string `json:"linear_id,omitzero"`
+	SlackID  string `json:"slack_id,omitzero"`
+	Notes    string `json:"notes,omitzero"`
+}
+
+func (b newPersonBody) person() store.NewPerson {
+	return store.NewPerson{Name: b.Name, Email: b.Email, GitHub: b.GitHub, LinearID: b.LinearID, SlackID: b.SlackID, Notes: b.Notes}
+}
+
+type personPatchBody struct {
+	meta     `json:",inline"`
+	Name     optional[string] `json:"name,omitzero"`
+	Email    optional[string] `json:"email,omitzero"`
+	GitHub   optional[string] `json:"github,omitzero"`
+	LinearID optional[string] `json:"linear_id,omitzero"`
+	SlackID  optional[string] `json:"slack_id,omitzero"`
+	Notes    optional[string] `json:"notes,omitzero"`
+}
+
+func (b personPatchBody) patch() (store.PersonPatch, error) {
+	name, err := required(b.Name, "name")
+	if err != nil {
+		return store.PersonPatch{}, err
+	}
+	return store.PersonPatch{
+		Name: name, Email: b.Email.orClear(""), GitHub: b.GitHub.orClear(""),
+		LinearID: b.LinearID.orClear(""), SlackID: b.SlackID.orClear(""), Notes: b.Notes.orClear(""),
+	}, nil
+}
+
 type commentBody struct {
 	meta `json:",inline"`
 	Body optional[string] `json:"body,omitzero"`

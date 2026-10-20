@@ -165,6 +165,33 @@ func TestServicesAgree(t *testing.T) {
 			}
 			return ignore(s.PurgeProject(ctx, 1))
 		}},
+		{"create person", "", func(ctx context.Context, s store.Service) (any, error) {
+			return s.CreatePerson(ctx, store.NewPerson{Name: "Sam Lee", Email: "sam@example.com", GitHub: "@samlee",
+				LinearID: "0f8b2c4e-3d1a-4b5c-9e7f-1a2b3c4d5e6f", SlackID: "u0123abcd", Notes: "Prefers async reviews."})
+		}},
+		{"refuse a taken email", errs.PersonExists, func(ctx context.Context, s store.Service) (any, error) {
+			return s.CreatePerson(ctx, store.NewPerson{Name: "Alex Kim", Email: "SAM@example.com"})
+		}},
+		{"get person", "", func(ctx context.Context, s store.Service) (any, error) { return s.GetPerson(ctx, 1) }},
+		{"person by name", "", func(ctx context.Context, s store.Service) (any, error) { return s.PersonByName(ctx, "SAM LEE") }},
+		{"refuse a missing person", errs.PersonNotFound, func(ctx context.Context, s store.Service) (any, error) { return s.PersonByName(ctx, "Nobody") }},
+		{"list people by an identity", "", func(ctx context.Context, s store.Service) (any, error) {
+			return s.ListPeople(ctx, query.View{Filters: []query.Filter{query.Is("github", "@SamLee")}})
+		}},
+		{"update person", "", func(ctx context.Context, s store.Service) (any, error) {
+			return s.UpdatePerson(ctx, 1, store.PersonPatch{GitHub: ptr(""), Notes: ptr("Prefers calls.")})
+		}},
+		{"history of a person", "", func(ctx context.Context, s store.Service) (any, error) {
+			return s.History(ctx, query.View{Filters: []query.Filter{query.Is("person_id", 1)}})
+		}},
+		{"delete, restore, delete and purge person", "", func(ctx context.Context, s store.Service) (any, error) {
+			for _, op := range []func(context.Context, int64) error{s.DeletePerson, s.RestorePerson, s.DeletePerson} {
+				if err := op(ctx, 1); err != nil {
+					return nil, err
+				}
+			}
+			return ignore(s.PurgePerson(ctx, 1))
+		}},
 		{"history", "", func(ctx context.Context, s store.Service) (any, error) { return s.History(ctx, query.View{}) }},
 		{"history of an issue", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", 1)}})
@@ -204,6 +231,9 @@ func TestServicesAgree(t *testing.T) {
 			view, p.View = viewJSON(p.View), query.View{}
 			v = p
 		case query.Page[store.Changeset]:
+			view, p.View = viewJSON(p.View), query.View{}
+			v = p
+		case query.Page[store.Person]:
 			view, p.View = viewJSON(p.View), query.View{}
 			v = p
 		}

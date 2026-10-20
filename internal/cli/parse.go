@@ -71,6 +71,20 @@ func projectID(ctx context.Context, s store.Projects, ref string) (int64, error)
 	return p.ID, nil
 }
 
+// personID resolves a person given by id or by name ignoring case, among
+// live and deleted people, as projectID resolves a project.
+func personID(ctx context.Context, s store.People, ref string) (int64, error) {
+	ref = strings.TrimSpace(ref)
+	if id, err := strconv.ParseInt(ref, 10, 64); err == nil && id > 0 {
+		return id, nil
+	}
+	p, err := s.PersonByName(ctx, ref)
+	if err != nil {
+		return 0, err
+	}
+	return p.ID, nil
+}
+
 // text returns v, or standard input when v is "-", for long notes and comments.
 func (a *app) text(v string) (string, error) {
 	if v != "-" {

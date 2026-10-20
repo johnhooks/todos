@@ -40,6 +40,9 @@ todos list --blocked                # waiting on an open or waiting blocker
 todos rm 4                          # restore brings it back; purge --yes ends it
 todos project add Billing --target 2026-11-30
 todos add "Draft plan" --project billing
+todos person add "Sam Lee" --github @samlee --slack-id U0123ABCD
+todos person list --github samlee   # by id as written, or --email, --linear-id, --slack-id
+todos person edit "sam lee" --notes -   # notes from standard input
 ```
 
 Every list is a view: filters, a sort and a page, in a shape inspired by
@@ -81,7 +84,7 @@ Every write takes an optional `reason`, and `via` to name where it came from
 
 ```text
 GET  /healthz                                          ok and the schema version
-GET  /api/issues  /api/projects  /api/history          lists, through ?view=
+GET  /api/issues  /api/projects  /api/people  /api/history   lists, through ?view=
 POST /api/issues                                       title, ..., parent_id, source, links
 GET  PATCH DELETE /api/issues/{id}                     null in a PATCH clears a field
 POST /api/issues/{id}/restore  /api/issues/{id}/purge
@@ -98,6 +101,10 @@ POST /api/projects                                     name, description, status
 GET  PATCH DELETE /api/projects/{id}
 POST /api/projects/{id}/restore  /api/projects/{id}/purge
 GET  /api/projects/named/{name}                        ignoring case, deleted or not
+POST /api/people                                       name, email, github, linear_id, slack_id, notes
+GET  PATCH DELETE /api/people/{id}
+POST /api/people/{id}/restore  /api/people/{id}/purge
+GET  /api/people/named/{name}                          ignoring case, deleted or not
 ```
 
 An issue `PATCH` may give `if_updated_at`, the issue's `updated_at` as the

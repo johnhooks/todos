@@ -81,6 +81,10 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 		ID: 3, Name: "Billing migration", Description: "Move every invoice.", Status: store.ProjectDone,
 		TargetOn: "2026-12-01", CreatedAt: t0, UpdatedAt: t1, ClosedAt: t1, DeletedAt: t1, OpenIssues: 2, ClosedIssues: 1,
 	}
+	person := store.Person{
+		ID: 5, Name: "Sam Lee", Email: "sam@example.com", GitHub: "samlee", LinearID: "0f8b2c4e-3d1a-4b5c-9e7f-1a2b3c4d5e6f",
+		SlackID: "U0123ABCD", Notes: "Prefers async reviews.", CreatedAt: t0, UpdatedAt: t1, DeletedAt: t1,
+	}
 	changeset := store.Changeset{
 		ID: 8, At: t1, Op: "update_issue", Via: "cli", Reason: "shipped",
 		Changes: []store.Change{{
@@ -101,7 +105,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 
 	for name, v := range map[string]any{
 		"Issue": detail.Issue, "IssueDetail": detail, "Link": detail.Links[0], "Comment": detail.Comments[0],
-		"Relation": detail.Relations[0], "Project": project, "LabelCount": label, "Changeset": changeset,
+		"Relation": detail.Relations[0], "Project": project, "Person": person, "LabelCount": label, "Changeset": changeset,
 		"Change": changeset.Changes[0], "Page": page,
 	} {
 		noZero(t, name, v)
@@ -115,6 +119,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 	}
 	check("IssueDetail", roundTrip(t, detail, toDetail, issueDetailJSON.store), detail)
 	check("Project", roundTrip(t, project, toProject, projectJSON.store), project)
+	check("Person", roundTrip(t, person, toPerson, personJSON.store), person)
 	check("LabelCount", roundTrip(t, label, toLabel, labelJSON.store), label)
 	check("Changeset", roundTrip(t, changeset, toChangeset, changesetJSON.store), changeset)
 	check("Page", roundTrip(t, page,
@@ -131,6 +136,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 	}{
 		"issue and its detail": {toDetail(detail), issueKeys + " parent sub_issues links comments relations"},
 		"project":              {toProject(project), "id name description status target_on open_issues closed_issues created_at updated_at closed_at deleted_at"},
+		"person":               {toPerson(person), "id name email github linear_id slack_id notes created_at updated_at deleted_at"},
 		"comment":              {toComment(detail.Comments[0]), "id issue_id body created_at"},
 		"link":                 {toLink(detail.Links[0]), "id issue_id kind ref url title state detail checked_at created_at"},
 		"relation":             {toRelation(detail.Relations[0]), "kind issue_id title status"},

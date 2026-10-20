@@ -91,6 +91,19 @@ type projectJSON struct {
 	DeletedAt    *time.Time `json:"deleted_at"`
 }
 
+type personJSON struct {
+	ID        int64      `json:"id"`
+	Name      string     `json:"name"`
+	Email     string     `json:"email"`
+	GitHub    string     `json:"github"`
+	LinearID  string     `json:"linear_id"`
+	SlackID   string     `json:"slack_id"`
+	Notes     string     `json:"notes"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	DeletedAt *time.Time `json:"deleted_at"`
+}
+
 type labelJSON struct {
 	Name       string `json:"name"`
 	OpenIssues int    `json:"open_issues"`
@@ -280,6 +293,20 @@ func (j projectJSON) store() store.Project {
 		OpenIssues: j.OpenIssues, ClosedIssues: j.ClosedIssues,
 		CreatedAt: j.CreatedAt.UTC(), UpdatedAt: j.UpdatedAt.UTC(),
 		ClosedAt: fromWhen(j.ClosedAt), DeletedAt: fromWhen(j.DeletedAt),
+	}
+}
+
+func toPerson(p store.Person) personJSON {
+	return personJSON{
+		ID: p.ID, Name: p.Name, Email: p.Email, GitHub: p.GitHub, LinearID: p.LinearID, SlackID: p.SlackID, Notes: p.Notes,
+		CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(), DeletedAt: when(p.DeletedAt),
+	}
+}
+
+func (j personJSON) store() store.Person {
+	return store.Person{
+		ID: j.ID, Name: j.Name, Email: j.Email, GitHub: j.GitHub, LinearID: j.LinearID, SlackID: j.SlackID, Notes: j.Notes,
+		CreatedAt: j.CreatedAt.UTC(), UpdatedAt: j.UpdatedAt.UTC(), DeletedAt: fromWhen(j.DeletedAt),
 	}
 }
 
