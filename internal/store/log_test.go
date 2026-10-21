@@ -6,11 +6,9 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"todos/internal/errs"
 	"todos/internal/logging"
@@ -51,38 +49,27 @@ func TestOpenLogs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "todos.db")
-	v2 := fstest.MapFS{}
-	for _, name := range []string{"0001_initial.sql", "0002_soft_delete.sql"} {
-		body, err := os.ReadFile("migrations/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		v2[name] = &fstest.MapFile{Data: body}
-	}
-	old, err := open(logging.ContextWithLogger(ctx, slog.New(slog.DiscardHandler)), path, v2)
+	old, err := open(logging.ContextWithLogger(ctx, slog.New(slog.DiscardHandler)), path, testSteps(2))
 	if err != nil {
 		t.Fatal(err)
 	}
 	old.Close()
 
 	var buf bytes.Buffer
-	s, err := Open(logging.ContextWithLogger(ctx, logging.New(&buf, slog.LevelInfo)), path)
+	s, err := open(logging.ContextWithLogger(ctx, logging.New(&buf, slog.LevelInfo)), path, testSteps(3))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 
 	lines := logLines(t, &buf)
-	wantUpgrades := latestVersion(t) - 2
-	if len(lines) != wantUpgrades+1 {
-		t.Fatalf("got %d lines, want %d upgrades then open: %v", len(lines), wantUpgrades, lines)
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines, want an upgrade then open: %v", len(lines), lines)
 	}
-	for i, up := range lines[:wantUpgrades] {
-		if up["msg"] != "upgrade" || up["from"] != float64(2+i) || up["to"] != float64(3+i) {
-			t.Errorf("upgrade entry = %v, want from %d to %d", up, 2+i, 3+i)
-		}
+	if up := lines[0]; up["msg"] != "upgrade" || up["from"] != float64(2) || up["to"] != float64(3) {
+		t.Errorf("upgrade entry = %v, want from 2 to 3", up)
 	}
-	opened := lines[wantUpgrades]
+	opened := lines[1]
 	if opened["msg"] != "open" || opened["path"] != path || opened["level"] != "INFO" {
 		t.Errorf("open entry = %v, want path %s", opened, path)
 	}

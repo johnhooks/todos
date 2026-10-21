@@ -107,7 +107,7 @@ so each behaves the same and none reaches the database another way.
 | `add-people-commands` | `todos person` commands over the store, the HTTP routes and the client, so they work against a server too | done |
 | `add-private-people-notes` | Private notes on a person beside their notes, for the owner alone: kept from search and from any tool that serves an agent, so `notes` can be shared with agents | done |
 | `add-people-mcp` | MCP tools to find, add and update people, so an agent seeds them from the roster in `ideas/` by email, keeps their ids current, and reads and adds to their notes, never their private notes; changing notes needs the version read | done |
-| `squash-migrations` | The eight migrations become one `0001_initial.sql` building the same schema, written as designed; until the first deploy a schema change edits it in place, and local databases are recreated | proposed |
+| `squash-migrations` | The eight migrations become one `0001_initial.sql` building the same schema, written as designed; until real items are stored a schema change edits it in place, and local databases are recreated | done |
 | `add-issue-people` | `issue_people(issue_id, person_id, role)`, roles `waiting_on` and `owed_to`, in place of the text columns: an issue can wait on and be owed to several people; the store, the HTTP API and MCP take ids, an agent finding them with `list_people`; the command line takes an id or a name and refuses a name that matches no one; people listed with what waits on them; whether a set is edited whole or one at a time decided when it is proposed | planned |
 | `add-person-identities` | `person_identities(person_id, service, value, value_key)` in place of the email, GitHub, Linear and Slack columns, so a person can have several of any and a new service needs no column; each service keeps its own rule, and the people view keeps its filter names | planned |
 | `add-mcp-stdio` | `todos mcp`: the same tools over standard input and output, for a client that launches its server; on the database `TODOS_DB` names or through `TODOS_SERVER`, beside `todos serve` rather than instead of it | proposed |
@@ -143,3 +143,7 @@ MCP server like any other client.
   can still reshape them.
 - Specs and tests use made-up examples (`acme/repo#12`, `ABC-123`), never real names,
   tickets or PRs.
+- Until real items are stored (the list moving out of `tmp/TODO.md`), a schema change
+  edits `internal/store/migrations/0001_initial.sql` in place, and its proposal says to
+  recreate local databases: the version stays 1, so an old one opens and fails at its
+  first query. After that, every schema change is a new migration that keeps the data.

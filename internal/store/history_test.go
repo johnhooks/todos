@@ -2,16 +2,12 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"todos/internal/errs"
@@ -64,117 +60,6 @@ func latest(t *testing.T, s *Store, issueID int64) (Changeset, Change) {
 
 func sameFields(got map[string]FieldDiff, want map[string]FieldDiff) bool {
 	return reflect.DeepEqual(got, want)
-}
-
-// dump renders every row of table in id order, for comparing before and after.
-// oldProjects and oldLabels are the columns those tables had before name
-// keys, for comparing them across an upgrade that adds name_key.
-const (
-	oldProjects = `(SELECT id, name, description, status, target_on, created_at, updated_at, closed_at, deleted_at FROM projects)`
-	oldLabels   = `(SELECT id, name FROM labels)`
-)
-
-func dump(t *testing.T, db *sql.DB, table string) string {
-	t.Helper()
-	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY 1, 2`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	cols, _ := rows.Columns()
-	var b strings.Builder
-	for rows.Next() {
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range vals {
-			ptrs[i] = &vals[i]
-		}
-		if err := rows.Scan(ptrs...); err != nil {
-			t.Fatal(err)
-		}
-		for i, c := range cols {
-			fmt.Fprintf(&b, "%s=%v ", c, vals[i])
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
-func TestHistoryUpgrade(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "todos.db")
-	v2 := fstest.MapFS{}
-	for _, name := range []string{"0001_initial.sql", "0002_soft_delete.sql"} {
-		body, err := os.ReadFile("migrations/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		v2[name] = &fstest.MapFile{Data: body}
-	}
-	s, err := open(ctx, path, v2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const at = "'2026-10-01T09:00:00Z'"
-	for _, q := range []string{
-		`INSERT INTO projects (id, name, created_at, updated_at) VALUES (1, 'Billing migration', ` + at + `, ` + at + `)`,
-		`INSERT INTO projects (id, name, created_at, updated_at, deleted_at) VALUES (3, 'Old', ` + at + `, ` + at + `, ` + at + `)`,
-		`INSERT INTO issues (id, project_id, title, priority, created_at, updated_at) VALUES (1, 1, 'Parent', 2, ` + at + `, ` + at + `)`,
-		`INSERT INTO issues (id, parent_id, project_id, title, created_at, updated_at, deleted_at, deleted_with)
-			VALUES (4, 1, 1, 'Child', ` + at + `, ` + at + `, ` + at + `, 4)`,
-		`INSERT INTO labels (id, name) VALUES (1, 'review')`,
-		`INSERT INTO issue_labels (issue_id, label_id) VALUES (1, 1)`,
-		`INSERT INTO links (issue_id, kind, ref, url, created_at) VALUES (1, 'github_pr', 'acme/repo#12', 'https://github.com/acme/repo/pull/12', ` + at + `)`,
-		`INSERT INTO comments (id, issue_id, body, created_at) VALUES (2, 1, 'note', ` + at + `)`,
-	} {
-		if _, err := s.db.ExecContext(ctx, q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	tables := []string{oldProjects, "issues", oldLabels, "issue_labels", "links", "comments"}
-	before := map[string]string{}
-	for _, table := range tables {
-		before[table] = dump(t, s.db, table)
-	}
-	s.Close()
-
-	s, err = Open(ctx, path)
-	if err != nil {
-		t.Fatalf("upgrade Open() error = %v", err)
-	}
-	defer s.Close()
-	if v := userVersion(t, s); v != latestVersion(t) {
-		t.Errorf("user_version = %d, want %d", v, latestVersion(t))
-	}
-	for _, table := range tables {
-		if after := dump(t, s.db, table); after != before[table] {
-			t.Errorf("%s changed by the upgrade:\nbefore\n%safter\n%s", table, before[table], after)
-		}
-	}
-	if n := count(t, s, `SELECT COUNT(*) FROM pragma_foreign_key_check`); n != 0 {
-		t.Errorf("foreign_key_check reports %d rows", n)
-	}
-	if n := changesetCount(t, s); n != 0 {
-		t.Errorf("upgrade back-filled %d changesets", n)
-	}
-
-	t.Run("ids continue past the largest", func(t *testing.T) {
-		p := mustProject(t, s, "New")
-		is := mustAdd(t, s, NewIssue{Title: "new"})
-		if p.ID <= 3 || is.ID <= 4 {
-			t.Errorf("new ids project %d, issue %d; want past 3 and 4", p.ID, is.ID)
-		}
-	})
-
-	t.Run("issue from before", func(t *testing.T) {
-		if _, err := s.UpdateIssue(ctx, 1, IssuePatch{Status: ptr(StatusDone)}); err != nil {
-			t.Fatal(err)
-		}
-		if got := kinds(flat(history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", 1)}}))); !slices.Equal(got, []ChangeKind{IssueUpdated}) {
-			t.Errorf("history = %v, want one issue_updated", got)
-		}
-	})
 }
 
 func TestProvenance(t *testing.T) {

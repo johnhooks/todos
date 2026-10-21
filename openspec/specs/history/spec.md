@@ -122,8 +122,8 @@ Purging an issue SHALL erase the changes of every issue it removes, including th
 - **WHEN** deleted person 3 is purged and history is read with `person_id` `is` 3
 - **THEN** the read fails with a not-found error and no change concerning person 3 remains
 
-### Requirement: Ids are never reused
-An issue, project, comment, link, label, relation, changeset or change SHALL never be given the id of one that existed before, even after that one is removed or purged, so a saved id always names the same record. For links and labels upgraded from the earlier reusable-id schema, this guarantee SHALL cover records present at upgrade and ids assigned afterward; ids removed before upgrade cannot be recovered. The upgrade SHALL preserve existing ids, data and relationships.
+### Requirement: Ids are not reused
+An issue, project, person, comment, link, label, relation, changeset or change SHALL never be given the id of one that existed before, even after that one is removed or purged, so a saved id always names the same record.
 
 #### Scenario: Newest project purged
 - **WHEN** project 2 is the newest project, it is deleted and purged, and a project is created
@@ -136,14 +136,3 @@ An issue, project, comment, link, label, relation, changeset or change SHALL nev
 #### Scenario: Newest label removed
 - **WHEN** the newest label row is removed and another label is created
 - **THEN** the new label has an id greater than the removed label
-
-#### Scenario: Existing links and labels upgraded
-- **WHEN** a database with links, cached link state, labels and label assignments is upgraded
-- **THEN** every existing row and assignment is preserved, and newly generated link and label ids continue above their respective existing maximum ids
-
-### Requirement: Existing records
-Records stored before history existed SHALL keep their ids and data and SHALL have no history back-filled. Their history SHALL begin with their first change after it.
-
-#### Scenario: Issue from before
-- **WHEN** an issue added before the upgrade is set to `done` after it
-- **THEN** its history holds that one changeset

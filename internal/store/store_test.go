@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -232,54 +233,46 @@ func TestOpenWaitsForALockedDatabase(t *testing.T) {
 	}
 }
 
-// The v1 rows are written with SQL because the store's own queries need the
-// columns later migrations add.
+// testSteps returns the first n of three migrations written for the runner's
+// tests: a table of notes, a column added to it, and an index on that column.
+func testSteps(n int) fstest.MapFS {
+	all := []string{
+		`CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);`,
+		`ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`,
+		`CREATE INDEX notes_pinned ON notes(pinned);`,
+	}
+	steps := fstest.MapFS{}
+	for i, sql := range all[:n] {
+		steps[fmt.Sprintf("%04d_step.sql", i+1)] = &fstest.MapFile{Data: []byte(sql)}
+	}
+	return steps
+}
+
 func TestUpgradeKeepsData(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := quiet()
 	path := filepath.Join(t.TempDir(), "todos.db")
-	initial, err := os.ReadFile("migrations/0001_initial.sql")
+	s, err := open(ctx, path, testSteps(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	s, err := open(ctx, path, fstest.MapFS{"0001_initial.sql": {Data: initial}})
-	if err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO notes (body) VALUES ('still here')`); err != nil {
 		t.Fatal(err)
-	}
-	now := "2026-10-14T09:00:00Z"
-	for _, q := range []string{
-		`INSERT INTO projects (id, name, created_at, updated_at) VALUES (1, 'Billing migration', '` + now + `', '` + now + `')`,
-		`INSERT INTO issues (id, project_id, title, created_at, updated_at) VALUES (1, 1, 'Survive the upgrade', '` + now + `', '` + now + `')`,
-		`INSERT INTO comments (issue_id, body, created_at) VALUES (1, 'still here', '` + now + `')`,
-	} {
-		if _, err := s.db.ExecContext(ctx, q); err != nil {
-			t.Fatal(err)
-		}
 	}
 	s.Close()
 
-	s, err = Open(ctx, path)
+	s, err = open(ctx, path, testSteps(2))
 	if err != nil {
-		t.Fatalf("upgrade Open() error = %v", err)
+		t.Fatalf("upgrade open() error = %v", err)
 	}
 	defer s.Close()
-	if v := userVersion(t, s); v != latestVersion(t) {
-		t.Errorf("user_version = %d, want %d", v, latestVersion(t))
+	if v := userVersion(t, s); v != 2 {
+		t.Errorf("user_version = %d, want 2", v)
 	}
-	got, err := s.GetIssue(ctx, 1)
-	if err != nil {
-		t.Fatalf("GetIssue() after upgrade error = %v", err)
-	}
-	if got.Title != "Survive the upgrade" || !got.DeletedAt.IsZero() {
-		t.Errorf("issue after upgrade = %q, deleted %v", got.Title, got.DeletedAt)
-	}
-	if len(got.Comments) != 1 {
-		t.Errorf("comments after upgrade = %d, want 1", len(got.Comments))
-	}
-	projects, err := s.ListProjects(ctx, query.View{})
-	if err != nil || len(projects.Items) != 1 || projects.Items[0].OpenIssues != 1 {
-		t.Errorf("ListProjects() after upgrade = %+v, %v", projects.Items, err)
+	var body string
+	var pinned int
+	if err := s.db.QueryRowContext(ctx, `SELECT body, pinned FROM notes`).Scan(&body, &pinned); err != nil || body != "still here" || pinned != 0 {
+		t.Errorf("note after upgrade = %q, pinned %d, %v; want it kept, not pinned", body, pinned, err)
 	}
 }
 

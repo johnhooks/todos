@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -16,121 +14,39 @@ import (
 	"todos/internal/query"
 )
 
-// beforeNameKeys opens path with the migrations before name keys, runs
-// stmts and closes it, giving a database as an older build left it.
-func beforeNameKeys(t *testing.T, path string, stmts ...string) {
-	t.Helper()
-	ctx := context.Background()
-	migrations, err := fs.Sub(embedded, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := fstest.MapFS{}
-	entries, err := fs.ReadDir(migrations, ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if n, _ := strconv.Atoi(strings.SplitN(e.Name(), "_", 2)[0]); n < 6 {
-			body, err := fs.ReadFile(migrations, e.Name())
-			if err != nil {
-				t.Fatal(err)
-			}
-			old[e.Name()] = &fstest.MapFile{Data: body}
-		}
-	}
-	s, err := open(ctx, path, old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range stmts {
-		if _, err := s.db.ExecContext(ctx, q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-const at = "'2026-10-01T09:00:00Z'"
-
-func TestNameKeysUpgrade(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "todos.db")
-	beforeNameKeys(t, path,
-		`INSERT INTO projects (id, name, created_at, updated_at) VALUES (4, 'Équipe', `+at+`, `+at+`)`,
-		`INSERT INTO projects (id, name, created_at, updated_at, deleted_at) VALUES (9, 'Old', `+at+`, `+at+`, `+at+`)`,
-		`INSERT INTO labels (id, name) VALUES (3, 'Über')`,
-	)
-	s, err := Open(ctx, path)
-	if err != nil {
-		t.Fatalf("upgrade Open() error = %v", err)
-	}
-	defer s.Close()
-	for _, tt := range []struct{ table, want string }{
-		{"projects", "4 Équipe " + fold("Équipe") + "\n9 Old " + fold("Old") + "\n"},
-		{"labels", "3 Über " + fold("Über") + "\n"},
-	} {
-		rows, err := s.db.QueryContext(ctx, `SELECT id, name, name_key FROM `+tt.table+` ORDER BY id`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var b strings.Builder
-		for rows.Next() {
-			var id int64
-			var name, key string
-			if err := rows.Scan(&id, &name, &key); err != nil {
-				t.Fatal(err)
-			}
-			b.WriteString(strconv.FormatInt(id, 10) + " " + name + " " + key + "\n")
-		}
-		rows.Close()
-		if b.String() != tt.want {
-			t.Errorf("%s = %q, want %q", tt.table, b.String(), tt.want)
-		}
-	}
-	// The upgraded label is found by another case, so no second is made.
-	is := mustAdd(t, s, NewIssue{Title: "x"})
-	if err := s.AddLabel(ctx, is.ID, "über"); err != nil {
-		t.Fatal(err)
-	}
-	if got := mustGet(t, s, is.ID).Labels; len(got) != 1 || got[0] != "Über" {
-		t.Errorf("labels = %v, want the existing Über", got)
-	}
-}
-
+// TestNamesThatClashUnderTheNewRules runs a step that folds names into a
+// unique key over two names that fold alike, which the step itself refuses.
 func TestNamesThatClashUnderTheNewRules(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		stmt string
-	}{
-		{name: "projects", stmt: `INSERT INTO projects (name, created_at, updated_at) VALUES ('Équipe', ` + at + `, ` + at + `), ('équipe', ` + at + `, ` + at + `)`},
-		{name: "labels", stmt: `INSERT INTO labels (name) VALUES ('Über'), ('über')`},
+	ctx := quiet()
+	path := filepath.Join(t.TempDir(), "todos.db")
+	projects := &fstest.MapFile{Data: []byte(`CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL);`)}
+	s, err := open(ctx, path, fstest.MapFS{"0001_projects.sql": projects})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "todos.db")
-			beforeNameKeys(t, path, tt.stmt)
-			before, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			s, err := Open(context.Background(), path)
-			if err == nil {
-				s.Close()
-				t.Fatal("Open() succeeded, want the upgrade to fail")
-			}
-			after, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(before, after) {
-				t.Error("the database file changed")
-			}
-		})
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO projects (name) VALUES ('Équipe'), ('équipe')`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keys := &fstest.MapFile{Data: []byte(`ALTER TABLE projects ADD COLUMN name_key TEXT;
+UPDATE projects SET name_key = fold(name);
+CREATE UNIQUE INDEX projects_name_key ON projects(name_key);`)}
+	if s, err := open(ctx, path, fstest.MapFS{"0001_projects.sql": projects, "0002_name_keys.sql": keys}); err == nil {
+		s.Close()
+		t.Fatal("open() succeeded, want the upgrade to fail")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("the database file changed")
 	}
 }
 

@@ -4,113 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"todos/internal/errs"
 	"todos/internal/query"
 )
-
-// openAt opens path with only the first n embedded migrations, to build a
-// database as an earlier version left it.
-func openAt(t *testing.T, path string, n int) *Store {
-	t.Helper()
-	all, err := fs.Sub(embedded, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	entries, err := fs.ReadDir(all, ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := fstest.MapFS{}
-	for _, e := range entries[:n] {
-		body, err := fs.ReadFile(all, e.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		old[e.Name()] = &fstest.MapFile{Data: body}
-	}
-	s, err := open(context.Background(), path, old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
-func TestRelationsUpgrade(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "todos.db")
-	s := openAt(t, path, 4)
-	// Written with SQL because the store's own writes need the new column.
-	const at = `'2026-10-15T09:00:00Z'`
-	for _, q := range []string{
-		`INSERT INTO issues (id, title, created_at, updated_at) VALUES (1, 'Rebase the branch', ` + at + `, ` + at + `)`,
-		`INSERT INTO issues (id, title, created_at, updated_at) VALUES (2, 'Deploy the branch', ` + at + `, ` + at + `)`,
-		`INSERT INTO labels (id, name) VALUES (1, 'review')`,
-		`INSERT INTO issue_labels (issue_id, label_id) VALUES (1, 1)`,
-		`INSERT INTO comments (id, issue_id, body, created_at) VALUES (1, 2, 'after the rebase', ` + at + `)`,
-		`INSERT INTO changesets (id, at, op) VALUES (1, ` + at + `, 'add_issue')`,
-		`INSERT INTO changes (changeset_id, kind, issue_id, fields) VALUES (1, 'issue_created', 1, '{"title":[null,"Rebase the branch"]}')`,
-	} {
-		if _, err := s.db.ExecContext(ctx, q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// changes gains a column, so it is compared on the columns it had.
-	const oldChanges = `(SELECT id, changeset_id, kind, issue_id, project_id, comment_id, fields FROM changes)`
-	tables := []string{"issues", oldProjects, oldLabels, "issue_labels", "links", "comments", "changesets", oldChanges}
-	before := map[string]string{}
-	for _, table := range tables {
-		before[table] = dump(t, s.db, table)
-	}
-	s.Close()
-
-	s, err := Open(ctx, path)
-	if err != nil {
-		t.Fatalf("upgrade Open() error = %v", err)
-	}
-	defer s.Close()
-	if v := userVersion(t, s); v != latestVersion(t) {
-		t.Errorf("user_version = %d, want %d", v, latestVersion(t))
-	}
-	for _, table := range tables {
-		if after := dump(t, s.db, table); after != before[table] {
-			t.Errorf("%s changed by the upgrade:\nbefore\n%safter\n%s", table, before[table], after)
-		}
-	}
-	if n := count(t, s, `SELECT COUNT(*) FROM changes WHERE related_id IS NOT NULL`); n != 0 {
-		t.Errorf("%d old changes name a related issue", n)
-	}
-
-	const add = `INSERT INTO issue_relations (issue_id, related_id, kind, created_at) VALUES (?, ?, ?, '2026-10-15T09:00:00Z')`
-	if _, err := s.db.ExecContext(ctx, add, 1, 2, "blocks"); err != nil {
-		t.Fatal(err)
-	}
-	for _, tt := range []struct {
-		name         string
-		issue, other int64
-		kind         string
-	}{
-		{"same pair reversed", 2, 1, "related"},
-		{"same pair again", 1, 2, "duplicate"},
-		{"itself", 1, 1, "related"},
-		{"unknown kind", 2, 1, "depends"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			if _, err := s.db.ExecContext(ctx, add, tt.issue, tt.other, tt.kind); err == nil {
-				t.Error("insert succeeded, want a constraint failure")
-			}
-		})
-	}
-}
 
 func relate(t *testing.T, s *Store, issue int64, kind RelationKind, other int64) {
 	t.Helper()

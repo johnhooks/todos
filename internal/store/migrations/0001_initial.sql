@@ -1,17 +1,29 @@
+-- The schema as designed. Until real items are stored, a change to it edits
+-- this file and local databases are recreated; after that, each change is a
+-- new migration that keeps the data.
+--
+-- Every id is AUTOINCREMENT, so a removed or purged id is never given out
+-- again and an id in history always names the same record.
+--
+-- Names are unique ignoring case in any script. NOCASE folds ASCII only, so
+-- uniqueness is on name_key, written by the store as fold(name).
+
 CREATE TABLE projects (
-  id          INTEGER PRIMARY KEY,
-  name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT NOT NULL,
+  name_key    TEXT NOT NULL UNIQUE,
   description TEXT NOT NULL DEFAULT '',
   status      TEXT NOT NULL DEFAULT 'active'
               CHECK (status IN ('active','paused','done','dropped')),
   target_on   TEXT,
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL,
-  closed_at   TEXT
+  closed_at   TEXT,
+  deleted_at  TEXT
 );
 
 CREATE TABLE issues (
-  id            INTEGER PRIMARY KEY,
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
   parent_id     INTEGER REFERENCES issues(id),
   project_id    INTEGER REFERENCES projects(id),
   title         TEXT NOT NULL,
@@ -27,16 +39,22 @@ CREATE TABLE issues (
   source        TEXT NOT NULL DEFAULT '',
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL,
-  closed_at     TEXT
+  closed_at     TEXT,
+  deleted_at    TEXT,
+  -- The issue whose delete marked this one, so a restore brings back only
+  -- the issues that went with it.
+  deleted_with  INTEGER
 );
 CREATE INDEX issues_status  ON issues(status);
 CREATE INDEX issues_parent  ON issues(parent_id);
 CREATE INDEX issues_project ON issues(project_id);
 
 CREATE TABLE labels (
-  id   INTEGER PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE COLLATE NOCASE
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  name     TEXT NOT NULL,
+  name_key TEXT NOT NULL UNIQUE
 );
+
 CREATE TABLE issue_labels (
   issue_id INTEGER NOT NULL REFERENCES issues(id),
   label_id INTEGER NOT NULL REFERENCES labels(id),
@@ -44,7 +62,7 @@ CREATE TABLE issue_labels (
 );
 
 CREATE TABLE links (
-  id         INTEGER PRIMARY KEY,
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
   issue_id   INTEGER NOT NULL REFERENCES issues(id),
   kind       TEXT NOT NULL CHECK (kind IN
              ('github_pr','github_issue','linear_issue','slack_thread','file','url')),
@@ -60,9 +78,77 @@ CREATE TABLE links (
 CREATE INDEX links_ref ON links(ref);
 
 CREATE TABLE comments (
-  id         INTEGER PRIMARY KEY,
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
   issue_id   INTEGER NOT NULL REFERENCES issues(id),
   body       TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  deleted_at TEXT
 );
 CREATE INDEX comments_issue ON comments(issue_id);
+
+-- issue_id is the side the kind reads from: it blocks, or it is the duplicate.
+-- A related pair is stored lower id first, so every pair has one spelling.
+CREATE TABLE issue_relations (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  issue_id   INTEGER NOT NULL REFERENCES issues(id),
+  related_id INTEGER NOT NULL REFERENCES issues(id),
+  kind       TEXT NOT NULL CHECK (kind IN ('blocks','related','duplicate')),
+  created_at TEXT NOT NULL,
+  CHECK (issue_id != related_id)
+);
+-- At most one relation per pair, in either direction.
+CREATE UNIQUE INDEX issue_relations_pair
+  ON issue_relations(MIN(issue_id, related_id), MAX(issue_id, related_id));
+CREATE INDEX issue_relations_related ON issue_relations(related_id);
+
+-- People issues wait on or are owed to. The keys hold the folded email and
+-- GitHub login, so each is unique ignoring case; a person without an identity
+-- holds NULL, which a UNIQUE column allows many of.
+CREATE TABLE people (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  name          TEXT NOT NULL,
+  name_key      TEXT NOT NULL UNIQUE,
+  email         TEXT,
+  email_key     TEXT UNIQUE,
+  github        TEXT,
+  github_key    TEXT UNIQUE,
+  linear_id     TEXT UNIQUE,
+  slack_id      TEXT UNIQUE,
+  notes         TEXT NOT NULL DEFAULT '',
+  -- What the owner keeps about a person that no agent reads.
+  private_notes TEXT NOT NULL DEFAULT '',
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  deleted_at    TEXT
+);
+
+-- History: one changeset per write, one change per record it touched.
+CREATE TABLE changesets (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  at     TEXT NOT NULL,
+  op     TEXT NOT NULL,
+  via    TEXT,
+  reason TEXT
+);
+CREATE INDEX changesets_at ON changesets(at);
+
+-- changes has no foreign keys to the records it names: a purge records
+-- changes naming the record it removes, and purges erase changes.
+CREATE TABLE changes (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  changeset_id INTEGER NOT NULL REFERENCES changesets(id),
+  kind         TEXT NOT NULL,
+  issue_id     INTEGER,
+  project_id   INTEGER, -- set only on project changes
+  person_id    INTEGER, -- set only on person changes
+  comment_id   INTEGER,
+  -- The other end of a relation change, so a purge finds it without parsing
+  -- fields.
+  related_id   INTEGER,
+  fields       TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX changes_changeset ON changes(changeset_id);
+CREATE INDEX changes_issue     ON changes(issue_id);
+CREATE INDEX changes_project   ON changes(project_id);
+CREATE INDEX changes_person    ON changes(person_id);
+CREATE INDEX changes_related   ON changes(related_id);

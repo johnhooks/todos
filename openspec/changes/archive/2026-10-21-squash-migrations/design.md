@@ -40,9 +40,9 @@ The runner's behaviour is tested with migrations written in the test, through `o
 
 The tests of the old steps themselves go: `TestHistoryUpgrade`, `TestRelationsUpgrade`, `TestNameKeysUpgrade`, `link_label_ids_test.go`, and the helpers only they use (`openAt`, `beforeNameKeys`, `oldProjects`, `oldLabels`, `oldChanges`).
 
-### Editing in place until the first deploy
+### Editing in place until real items are stored
 
-The roadmap's working rules gain one: until the first deploy, a change that alters the schema edits `0001_initial.sql` and says so, and local databases are recreated. After the first deploy, every schema change is a new migration that keeps data.
+The roadmap's working rules gain one: until real items are stored, which happens when the list moves out of `tmp/TODO.md`, a change that alters the schema edits `0001_initial.sql` and its proposal says to recreate local databases. A deploy is not the trigger: the list can move into a local database long before one. The version stays 1 across such edits, so a database made before one opens as current and fails at its first query; the rule covers that, not the runner. Once real items are stored, every schema change is a new migration that keeps data.
 
 ## Risks / Trades-offs
 
