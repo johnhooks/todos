@@ -39,7 +39,7 @@ The server SHALL send instructions when a client initializes, saying that the li
 - **THEN** the instructions name `list_people`, `add_person`, `update_person` and `person_stale`
 
 ### Requirement: Adding an issue
-`add_todo` SHALL take `title`, required, and optionally `notes`, `status`, `priority`, `waiting_on` and `owed_to`, each a list of person ids, `due_on`, `snoozed_until`, `source`, `parent_id`, `project`, a project's name, and `links`, a list of URLs or paths. It SHALL add the issue and its links in one write, as the store adds one, so the store's rules and messages apply unchanged. Without `project`, the issue SHALL take its parent's project, as the store does. A `project` the store does not find by name SHALL be refused as `project_not_found`, naming `project`, and one that is deleted as `project_deleted`, naming `project`; in both cases nothing SHALL be added, and a write tool SHALL never create a project. Null for any argument SHALL be refused as invalid, naming it.
+`add_todo` SHALL take `title`, required, and optionally `notes`, `status`, `priority`, `waiting_on` and `owed_to`, each a list of person ids, `due_on`, `snoozed_until`, `source`, `parent_id`, `project`, a project's name, and `links`, a list of URLs or paths. It SHALL add the issue and its links in one write, as the store adds one, so the store's rules and messages apply unchanged. Given a non-empty `waiting_on` and no `status`, the issue SHALL be added as `waiting`, as `todos add --wait-on` adds it. Without `project`, the issue SHALL take its parent's project, as the store does. A `project` the store does not find by name SHALL be refused as `project_not_found`, naming `project`, and one that is deleted as `project_deleted`, naming `project`; in both cases nothing SHALL be added, and a write tool SHALL never create a project. Null for any argument SHALL be refused as invalid, naming it.
 
 #### Scenario: Capture with a link
 - **WHEN** `add_todo` is called with title `Reply on ABC-123`, source `acme/repo` and links `["https://linear.app/acme/issue/ABC-123"]`
@@ -56,6 +56,10 @@ The server SHALL send instructions when a client initializes, saying that the li
 #### Scenario: Waiting on a person by id
 - **WHEN** `add_todo` is called with title `Review acme/repo#12`, status `waiting` and `waiting_on` `[3]`, and person 3 is `Sam Lee`
 - **THEN** the result is a waiting issue whose `waiting_on` is `[{"id":3,"name":"Sam Lee"}]`
+
+#### Scenario: Waiting without a status
+- **WHEN** `add_todo` is called with title `Review acme/repo#12` and `waiting_on` `[3]`, and no status
+- **THEN** the result is a waiting issue
 
 ### Requirement: Updating an issue
 `update_todo` SHALL take `id` and `if_updated_at`, both required, and any of `title`, `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `parent_id` and `project`, a project's name. An omitted argument SHALL leave its field unchanged. `waiting_on` and `owed_to` SHALL take lists of person ids that replace who the issue waits on or is owed to, an empty list clearing either as null does. Null SHALL clear `notes`, `priority`, `owed_to`, `due_on` and `snoozed_until`, make the issue top level for `parent_id`, and remove it from its project for `project`. `waiting_on` SHALL take null too, though only a status other than waiting clears it, as the store requires; null for `title`, `status`, `id` or `if_updated_at` SHALL be refused as invalid, naming it. `if_updated_at`, an RFC 3339 time with an offset, SHALL be passed to the store as the updated timestamp the agent read, so an issue changed since is refused as `issue_stale` naming `if_updated_at`. `project` SHALL be found by name as `add_todo` finds it.

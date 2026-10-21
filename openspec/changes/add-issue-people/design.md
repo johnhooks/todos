@@ -101,6 +101,12 @@ Changes that put the person on an issue stay in the issue's history, as a purged
 - On `edit`, a single empty value gives an empty set, which clears. An empty value among others is a usage error, so `--owed-to Sam --owed-to ""` is never read as one of the two.
 - `person show` lists `ListIssues` with `person` `is` the id and `snoozed` `is_any` true and false, every match, the same way `project show` lists its issues. `--json` prints `personDetailOut{personOut, issues}`.
 
+### `add_todo` waits when given people to wait on
+
+`add_todo` sets `status` to `waiting` when `waiting_on` is non-empty and `status` is absent, as `todos add --wait-on` does. Once `waiting_on` takes ids, an agent already has a lookup to get right, and this removes a second step. It's a default at the edge, not a store rule:
+- An explicit status other than `waiting` still fails in the store, naming `waiting_on`.
+- `update_todo` doesn't default, as `todos edit` doesn't.
+
 ## Risks / Trade-offs
 
 - **[Many tests build issues waiting on a name such as `QA`]** They must create the person first. Each package's tests gain a small helper that adds a person and returns the id. Tests about a store rule stay in the store.
@@ -133,6 +139,7 @@ Each behaviour is tested in the layer that owns it (`docs/testing.md`):
 - **HTTP API:** the wire format. Arrays in and people out, an array that holds a name refused as `invalid`, and the empty arrays in a new issue. The client round-trip is covered by the existing service contract test, given a person.
 - **MCP:**
   - the argument schemas taking arrays, and `update_todo`'s null and empty list clearing;
+  - `add_todo` making an issue waiting from `waiting_on` alone;
   - the `person` filter by id in `list_todos`;
   - the instructions naming the rule.
   - Not tested: the store's `person_not_found`, which the store tests already cover.

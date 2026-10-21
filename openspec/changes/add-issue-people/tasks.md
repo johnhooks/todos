@@ -34,7 +34,7 @@
 
 ## 7. MCP
 
-- [ ] 7.1 Take `waiting_on` and `owed_to` as arrays of person ids in `add_todo` and `update_todo`, null or an empty list clearing in `update_todo`; describe `person` as a person id in `list_todos`; verify Waiting on a person by id in `TestAddTodoScenarios`, Clearing with null in `TestUpdateTodoScenarios`, Two filters and Fields named in the description in `TestListTodosScenarios`
+- [ ] 7.1 Take `waiting_on` and `owed_to` as arrays of person ids in `add_todo` and `update_todo`, null or an empty list clearing in `update_todo`; in `add_todo`, set `status` to `waiting` when `waiting_on` is non-empty and `status` is absent, and say so in the `status` description; describe `person` as a person id in `list_todos`; verify Waiting on a person by id and Waiting without a status in `TestAddTodoScenarios`, Clearing with null in `TestUpdateTodoScenarios`, Two filters and Fields named in the description in `TestListTodosScenarios`
 - [ ] 7.2 Add to the instructions that `waiting_on` and `owed_to` take ids found with `list_people`; verify People rule sent in `server_test.go`, and that the instructions stay under 2 KB
 
 ## 8. Wrap up
