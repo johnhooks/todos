@@ -53,6 +53,7 @@ type PersonPatch struct {
 	SlackID      *string
 	Notes        *string
 	PrivateNotes *string
+	IfUpdatedAt  *time.Time
 }
 
 type personRow struct {
@@ -98,6 +99,13 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) (Pers
 		if err != nil {
 			return false, err
 		}
+		// Checked before the patch, so a stale patch that would change nothing
+		// is still refused.
+		if p.IfUpdatedAt != nil {
+			if err := personUnchangedSince(ctx, tx, id, *p.IfUpdatedAt); err != nil {
+				return false, err
+			}
+		}
 		row := old
 		for _, f := range []struct {
 			from *string
@@ -129,6 +137,19 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) (Pers
 		return Person{}, err
 	}
 	return s.person(ctx, id)
+}
+
+// personUnchangedSince refuses a write to a person who has changed since they
+// were read, comparing updated times to the second, as they are stored.
+func personUnchangedSince(ctx context.Context, tx *sql.Tx, id int64, read time.Time) error {
+	var updated string
+	if err := tx.QueryRowContext(ctx, `SELECT updated_at FROM people WHERE id = ?`, id).Scan(&updated); err != nil {
+		return fmt.Errorf("could not load person, %w", err)
+	}
+	if formatTime(read) != updated {
+		return errs.NewField(errs.PersonStale, "if_updated_at", fmt.Sprintf("Person %d has changed since they were read; read them again.", id))
+	}
+	return nil
 }
 
 func applyPersonRules(ctx context.Context, tx *sql.Tx, id int64, old, row *personRow, isNew bool) error {

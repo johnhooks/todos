@@ -42,6 +42,7 @@ const (
 	PersonDeleted    Code = "person_deleted"
 	PersonNotDeleted Code = "person_not_deleted"
 	PersonExists     Code = "person_exists"
+	PersonStale      Code = "person_stale"
 
 	CommentNotFound   Code = "comment_not_found"
 	CommentDeleted    Code = "comment_deleted"
@@ -63,7 +64,7 @@ var Codes = []Code{
 	Invalid, NotFound, Forbidden, MethodNotAllowed, TooLarge, Usage, AddressInUse, UpgradeNeeded, Internal,
 	IssueNotFound, IssueDeleted, IssueNotDeleted, IssueStale, IssueCycle,
 	ProjectNotFound, ProjectDeleted, ProjectNotDeleted, ProjectExists,
-	PersonNotFound, PersonDeleted, PersonNotDeleted, PersonExists,
+	PersonNotFound, PersonDeleted, PersonNotDeleted, PersonExists, PersonStale,
 	CommentNotFound, CommentDeleted, CommentNotDeleted,
 	LabelNotFound,
 	LinkNotFound, LinkExists,

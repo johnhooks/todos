@@ -108,10 +108,10 @@ POST /api/people/{id}/restore  /api/people/{id}/purge
 GET  /api/people/named/{name}                          ignoring case, deleted or not
 ```
 
-An issue `PATCH` may give `if_updated_at`, the issue's `updated_at` as the
-caller read it. If the issue has changed since, by any write, a comment, label,
-link or relation included, the patch is refused with 409 and code
-`issue_stale`, and nothing changes.
+An issue or person `PATCH` may give `if_updated_at`, the record's `updated_at`
+as the caller read it. If the record has changed since, by any write, for an
+issue a comment, label, link or relation included, the patch is refused with
+409 and code `issue_stale` or `person_stale`, and nothing changes.
 
 ## MCP
 
@@ -124,7 +124,8 @@ claude mcp add --scope user --transport http todos http://127.0.0.1:8090/mcp
 ```
 
 The tools read and write the list; results are the HTTP API's JSON, and every
-write answers with the issue as `get_todo` reads it:
+write answers with the issue as `get_todo` reads it, or the person as
+`list_people` shows them:
 
 ```text
 list_todos   the list, through an optional view, as --view takes one
@@ -133,7 +134,13 @@ add_todo     a new issue with its links, project by name
 update_todo  the fields given, null clearing one; needs if_updated_at
 add_link     a URL or path on an issue
 remove_link  a link by URL, path or ref
+list_people    people, through an optional view; find someone by email or id
+add_person     a new person with any ids known and shared notes
+update_person  name, ids or notes, null clearing one; notes need if_updated_at
 ```
+
+A person's private notes never pass through MCP: no result carries them and no
+tool takes them. Their `notes` are what the owner shares with agents.
 
 Writes record entry point `mcp` and take an optional `reason`. `update_todo`
 requires the `updated_at` the agent last read, so a change made since, from any

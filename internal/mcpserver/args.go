@@ -103,8 +103,8 @@ func kindName(t reflect.Type) string {
 	return "another type"
 }
 
-// issueID checks an id argument: required, and above 0.
-func issueID(id *int64) (int64, error) {
+// recordID checks an id argument: required, and above 0.
+func recordID(id *int64) (int64, error) {
 	if id == nil {
 		return 0, errs.Field("id", "id is required.")
 	}
@@ -114,10 +114,11 @@ func issueID(id *int64) (int64, error) {
 	return *id, nil
 }
 
-// readTime checks if_updated_at: required, and an RFC 3339 time.
-func readTime(v *string) (time.Time, error) {
+// readTime checks if_updated_at: required, and an RFC 3339 time. record is
+// what it was read from, an issue or a person.
+func readTime(v *string, record string) (time.Time, error) {
 	if v == nil {
-		return time.Time{}, errs.Field("if_updated_at", "if_updated_at is required: the issue's updated_at as last read.")
+		return time.Time{}, errs.Field("if_updated_at", fmt.Sprintf("if_updated_at is required: the %s's updated_at as last read.", record))
 	}
 	t, err := time.Parse(time.RFC3339, *v)
 	if err != nil {

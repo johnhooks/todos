@@ -47,10 +47,11 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
-// backdate sets an issue's updated time back to a day long past, as if it
-// were read then. The store keeps the time to the second, so without it a
-// write in the same second as the read would leave the time where it was.
-func (e *env) backdate(id int64) string {
+// backdate sets a row's updated time back to a day long past, as if it were
+// read then. The store keeps the time to the second, so without it a write in
+// the same second as the read would leave the time where it was. table is
+// issues or people.
+func (e *env) backdate(table string, id int64) string {
 	e.t.Helper()
 	const past = "2026-01-01T00:00:00Z"
 	db, err := sql.Open("sqlite", e.path)
@@ -58,7 +59,7 @@ func (e *env) backdate(id int64) string {
 		e.t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if _, err := db.Exec(`UPDATE issues SET updated_at = ? WHERE id = ?`, past, id); err != nil {
+	if _, err := db.Exec(`UPDATE `+table+` SET updated_at = ? WHERE id = ?`, past, id); err != nil {
 		e.t.Fatal(err)
 	}
 	return past
@@ -144,7 +145,7 @@ func (e *env) call(tool, args string) result {
 var toolsByName = map[string]*mcp.Tool{}
 
 func init() {
-	for _, t := range []*mcp.Tool{listTodosTool, getTodoTool, addTodoTool, updateTodoTool, addLinkTool, removeLinkTool} {
+	for _, t := range []*mcp.Tool{listTodosTool, getTodoTool, addTodoTool, updateTodoTool, addLinkTool, removeLinkTool, listPeopleTool, addPersonTool, updatePersonTool} {
 		toolsByName[t.Name] = t
 	}
 }
@@ -197,7 +198,8 @@ func TestServingScenarios(t *testing.T) {
 			names = append(names, tool.(map[string]any)["name"].(string))
 		}
 		slices.Sort(names)
-		if !slices.Equal(names, []string{"add_link", "add_todo", "get_todo", "list_todos", "remove_link", "update_todo"}) {
+		want := []string{"add_link", "add_person", "add_todo", "get_todo", "list_people", "list_todos", "remove_link", "update_person", "update_todo"}
+		if !slices.Equal(names, want) {
 			t.Errorf("tools = %v", names)
 		}
 		if header.Get("Mcp-Session-Id") != "" || listHeader.Get("Mcp-Session-Id") != "" {
@@ -228,8 +230,9 @@ func TestServingScenarios(t *testing.T) {
 		for _, tool := range res["tools"].([]any) {
 			tool := tool.(map[string]any)
 			a, _ := tool["annotations"].(map[string]any)
-			readOnly := tool["name"] == "list_todos" || tool["name"] == "get_todo"
-			destructive := tool["name"] == "update_todo" || tool["name"] == "remove_link"
+			name := tool["name"].(string)
+			readOnly := slices.Contains([]string{"list_todos", "get_todo", "list_people"}, name)
+			destructive := slices.Contains([]string{"update_todo", "remove_link", "update_person"}, name)
 			ok := a["readOnlyHint"] == readOnly && a["openWorldHint"] == false
 			if !readOnly {
 				ok = ok && a["destructiveHint"] == destructive
@@ -245,6 +248,16 @@ func TestServingScenarios(t *testing.T) {
 		text, _ := res["instructions"].(string)
 		if !strings.Contains(text, "list_todos") || !strings.Contains(text, "get_todo") {
 			t.Errorf("instructions = %q", text)
+		}
+	})
+
+	t.Run("people rule sent", func(t *testing.T) {
+		res, _ := e.initialize()
+		text, _ := res["instructions"].(string)
+		for _, word := range []string{"list_people", "add_person", "update_person", "person_stale"} {
+			if !strings.Contains(text, word) {
+				t.Errorf("the instructions do not name %s", word)
+			}
 		}
 	})
 
@@ -333,7 +346,7 @@ func TestWriteScenarios(t *testing.T) {
 
 	t.Run("chained writes", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
-		e.backdate(id)
+		e.backdate("issues", id)
 		linked := e.call("add_link", `{"id":`+itoa(id)+`,"url":"https://github.com/acme/repo/pull/12"}`)
 		at, _ := linked.get("updated_at").(string)
 		if r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_updated_at":"`+at+`","status":"done"}`); r.isError || r.get("status") != "done" {

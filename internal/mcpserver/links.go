@@ -29,7 +29,7 @@ func (t tools) addLink(ctx context.Context, args []byte) ([]byte, error) {
 	if err := read(args, &in); err != nil {
 		return nil, err
 	}
-	id, err := issueID(in.ID)
+	id, err := recordID(in.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func (t tools) removeLink(ctx context.Context, args []byte) ([]byte, error) {
 	if err := read(args, &in); err != nil {
 		return nil, err
 	}
-	id, err := issueID(in.ID)
+	id, err := recordID(in.ID)
 	if err != nil {
 		return nil, err
 	}

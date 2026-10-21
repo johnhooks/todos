@@ -28,13 +28,16 @@ Call add_todo when the owner commits to a follow-up, or when the session leaves 
 - When the next move belongs to someone else, set status waiting and waiting_on.
 - Give the session's repository or directory as source.
 
-When changing an item with update_todo, pass the updated_at last read as if_updated_at; on issue_stale, read the item again before retrying. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more.`
+When changing an item with update_todo, pass the updated_at last read as if_updated_at; on issue_stale, read the item again before retrying. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more.
+
+People are who items wait on or are owed to. Before adding someone with add_person, look them up with list_people by email or another id, and add them only when no one matches. When a session learns someone's GitHub login, Linear id or Slack id, fill it in with update_person. To change a person's notes, pass their updated_at as if_updated_at; on person_stale, read them again before retrying.`
 
 // Service is what the tools use of the list.
 type Service interface {
 	store.Issues
 	store.Links
 	store.Projects
+	store.People
 }
 
 // New returns the MCP endpoint over svc. It is stateless, each request
@@ -54,6 +57,9 @@ func New(svc Service, version string) http.Handler {
 	add(s, updateTodoTool, t.updateTodo)
 	add(s, addLinkTool, t.addLink)
 	add(s, removeLinkTool, t.removeLink)
+	add(s, listPeopleTool, t.listPeople)
+	add(s, addPersonTool, t.addPerson)
+	add(s, updatePersonTool, t.updatePerson)
 	// The SDK's own Logger is left unset: nothing promises its entries hold
 	// no record content.
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s },

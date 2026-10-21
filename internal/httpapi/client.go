@@ -423,6 +423,9 @@ func (c *Client) UpdatePerson(ctx context.Context, id int64, p store.PersonPatch
 		meta: metaOf(ctx), Name: given(p.Name), Email: given(p.Email), GitHub: given(p.GitHub),
 		LinearID: given(p.LinearID), SlackID: given(p.SlackID), Notes: given(p.Notes), PrivateNotes: given(p.PrivateNotes),
 	}
+	if p.IfUpdatedAt != nil {
+		body.IfUpdatedAt = some(p.IfUpdatedAt.Format(time.RFC3339Nano))
+	}
 	var j personJSON
 	err := c.do(ctx, "update_person", http.MethodPatch, personPath(id), nil, body, &j)
 	return j.store(), err

@@ -182,6 +182,9 @@ func TestServicesAgree(t *testing.T) {
 		{"update person", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.UpdatePerson(ctx, 1, store.PersonPatch{GitHub: ptr(""), Notes: ptr("Prefers calls."), PrivateNotes: ptr("")})
 		}},
+		{"refuse a stale person update", errs.PersonStale, func(ctx context.Context, s store.Service) (any, error) {
+			return s.UpdatePerson(ctx, 1, store.PersonPatch{Notes: ptr("stale"), IfUpdatedAt: ptr(at.Add(-time.Hour))})
+		}},
 		{"history of a person", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.History(ctx, query.View{Filters: []query.Filter{query.Is("person_id", 1)}})
 		}},

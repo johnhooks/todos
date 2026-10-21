@@ -55,7 +55,7 @@ A domain code SHALL say what is wrong with a record of its domain, judged agains
 - `person_exists`: another person, live or deleted, holds the name or the identity; `field` says which
 - `link_exists`: the issue already links to the ref
 - `relation_exists`: the two issues are already related, or the issue is already a duplicate of another
-- `issue_stale`: the issue changed since the caller read it
+- `issue_stale`, `person_stale`: the record changed since the caller read it
 - `issue_cycle`: the parent would make the issue its own ancestor
 - `relation_cycle`: the blocking relation would make an issue block itself
 - `relation_chain`: the duplicate would chain, because the original is itself a duplicate or the issue has duplicates of its own

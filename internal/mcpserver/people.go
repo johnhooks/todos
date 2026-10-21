@@ -1,0 +1,221 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"fmt"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"todos/internal/errs"
+	"todos/internal/query"
+	"todos/internal/store"
+)
+
+// personResult is a person as the HTTP API answers one, without the private
+// notes, which no tool passes on. A test keeps the two forms alike.
+type personResult struct {
+	ID        int64      `json:"id"`
+	Name      string     `json:"name"`
+	Email     string     `json:"email"`
+	GitHub    string     `json:"github"`
+	LinearID  string     `json:"linear_id"`
+	SlackID   string     `json:"slack_id"`
+	Notes     string     `json:"notes"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	DeletedAt *time.Time `json:"deleted_at"`
+}
+
+type peoplePage struct {
+	Items      []personResult `json:"items"`
+	Total      int            `json:"total"`
+	Page       int            `json:"page"`
+	PerPage    int            `json:"per_page"`
+	TotalPages int            `json:"total_pages"`
+	View       query.View     `json:"view"`
+}
+
+func toResult(p store.Person) personResult {
+	r := personResult{
+		ID: p.ID, Name: p.Name, Email: p.Email, GitHub: p.GitHub, LinearID: p.LinearID, SlackID: p.SlackID, Notes: p.Notes,
+		CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
+	}
+	if !p.DeletedAt.IsZero() {
+		deleted := p.DeletedAt.UTC()
+		r.DeletedAt = &deleted
+	}
+	return r
+}
+
+// encodeResult writes v as the HTTP API writes its answers.
+func encodeResult(v any) ([]byte, error) {
+	return encoded(jsonv2.Marshal(v, jsonv2.Deterministic(true), jsontext.AllowInvalidUTF8(true)))
+}
+
+var peopleFields = []viewField{
+	{"email", []query.Operator{query.OpIs}, "an email address, matched ignoring case; null for no email"},
+	{"github", []query.Operator{query.OpIs}, "a GitHub login, with or without @, matched ignoring case; null for none"},
+	{"linear_id", []query.Operator{query.OpIs}, "a Linear user id, a UUID; null for none"},
+	{"slack_id", []query.Operator{query.OpIs}, "a Slack member id such as U0123ABCD; null for none"},
+	{"created_at", dateOps, "a date or time; is and is_not take only null"},
+	{"updated_at", dateOps, "a date or time; is and is_not take only null"},
+	{"deleted", []query.Operator{query.OpIs}, "true lists deleted people only"},
+}
+
+var peopleSorts = []string{"name", "created_at", "updated_at", "id"}
+
+var listPeopleTool = &mcp.Tool{
+	Name: "list_people",
+	Description: fmt.Sprintf(`List the people the owner works with: who issues wait on or are owed to, with their email, GitHub login, Linear id, Slack id and the notes the owner shares about them. With no view it returns everyone not deleted, by name, %[1]d to a page. Look someone up here before adding them. A view narrows, searches, sorts and pages the list:
+- search: text found in names, emails and notes.
+- filters: a list of {field, operator, value}, all applied together. A filter on deleted replaces that default.
+- sort: {field, direction}, direction asc or desc, by name, created_at, updated_at or id.
+- page, from 1, and per_page: %[1]d unless given, -1 for everyone. total and total_pages say how many there are.
+Operators: is and is_not take one value, or null for an empty field; before, after, before_inc and after_inc take a date (YYYY-MM-DD) or an RFC 3339 time; on takes a date.
+Fields:
+`, query.DefaultPerPage) + fieldLines(peopleFields),
+	InputSchema: viewSchema(peopleFields, peopleSorts, "Which people to list, in what order and which page; see the tool's description."),
+	Annotations: readOnly,
+}
+
+func (t tools) listPeople(ctx context.Context, args []byte) ([]byte, error) {
+	var in struct {
+		View jsontext.Value `json:"view"`
+	}
+	if err := read(args, &in); err != nil {
+		return nil, err
+	}
+	var v query.View
+	if in.View != nil {
+		if in.View.Kind() != '{' {
+			return nil, errs.Field("view", "view must be a JSON object.")
+		}
+		var err error
+		if v, err = query.ParseView(in.View); err != nil {
+			return nil, err
+		}
+	}
+	p, err := t.svc.ListPeople(ctx, v)
+	if err != nil {
+		return nil, err
+	}
+	out := peoplePage{Items: make([]personResult, len(p.Items)), Total: p.Total, Page: p.Page, PerPage: p.PerPage, TotalPages: p.TotalPages, View: p.View}
+	for i, person := range p.Items {
+		out.Items[i] = toResult(person)
+	}
+	return encodeResult(out)
+}
+
+// personProps are the arguments add_person and update_person share.
+func personProps() map[string]any {
+	return map[string]any{
+		"name":      map[string]any{"type": "string", "description": "Their name, unique among people."},
+		"email":     map[string]any{"type": "string", "description": "Their email address."},
+		"github":    map[string]any{"type": "string", "description": "Their GitHub login; a leading @ is dropped."},
+		"linear_id": map[string]any{"type": "string", "description": "Their Linear user id, a UUID."},
+		"slack_id":  map[string]any{"type": "string", "description": "Their Slack member id, such as U0123ABCD."},
+		"notes":     map[string]any{"type": "string", "description": "What the owner shares about them, in markdown."},
+		"reason":    map[string]any{"type": "string", "description": "Why, in one line; kept in the person's history."},
+	}
+}
+
+var addPersonTool = &mcp.Tool{
+	Name: "add_person",
+	Description: "Add a person the owner works with, with any ids known. Look them up with list_people first, by " +
+		"email or another id; a name, email or id another person holds is refused as person_exists. " +
+		"Answers with the person as list_people shows them.",
+	InputSchema: objectSchema(personProps(), "name"),
+	Annotations: adds,
+}
+
+func (t tools) addPerson(ctx context.Context, args []byte) ([]byte, error) {
+	var in struct {
+		Name     string  `json:"name"`
+		Email    string  `json:"email"`
+		GitHub   string  `json:"github"`
+		LinearID string  `json:"linear_id"`
+		SlackID  string  `json:"slack_id"`
+		Notes    string  `json:"notes"`
+		Reason   *string `json:"reason"`
+	}
+	if err := read(args, &in); err != nil {
+		return nil, err
+	}
+	ctx = writing(ctx, in.Reason)
+	added, err := t.svc.CreatePerson(ctx, store.NewPerson{
+		Name: in.Name, Email: in.Email, GitHub: in.GitHub, LinearID: in.LinearID, SlackID: in.SlackID, Notes: in.Notes,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return encodeResult(toResult(added))
+}
+
+// personCleared are the fields update_person clears with null.
+var personCleared = []string{"email", "github", "linear_id", "slack_id", "notes"}
+
+var updatePersonTool = &mcp.Tool{
+	Name: "update_person",
+	Description: "Change a person: their name, ids or notes. Give only the fields to change; null clears " + either(personCleared) + ". " +
+		"Changing notes needs if_updated_at, the person's updated_at as last read from list_people or a write's answer; " +
+		"if they have changed since, the update is refused as person_stale: read them again, then retry. " +
+		"Answers with the person as list_people shows them.",
+	InputSchema: updatePersonSchema(),
+	Annotations: destructive,
+}
+
+func updatePersonSchema() json.RawMessage {
+	props := personProps()
+	for _, key := range personCleared {
+		p := props[key].(map[string]any)
+		p["type"] = []any{p["type"], "null"}
+	}
+	props["id"] = map[string]any{"type": "integer", "minimum": 1, "description": "The person's id."}
+	props["if_updated_at"] = map[string]any{"type": "string", "format": "date-time",
+		"description": "The person's updated_at as last read; needed to change notes."}
+	return objectSchema(props, "id")
+}
+
+func (t tools) updatePerson(ctx context.Context, args []byte) ([]byte, error) {
+	var in struct {
+		ID          *int64           `json:"id"`
+		IfUpdatedAt *string          `json:"if_updated_at"`
+		Name        *string          `json:"name"`
+		Email       optional[string] `json:"email"`
+		GitHub      optional[string] `json:"github"`
+		LinearID    optional[string] `json:"linear_id"`
+		SlackID     optional[string] `json:"slack_id"`
+		Notes       optional[string] `json:"notes"`
+		Reason      *string          `json:"reason"`
+	}
+	if err := read(args, &in); err != nil {
+		return nil, err
+	}
+	id, err := recordID(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	p := store.PersonPatch{
+		Name: in.Name, Email: in.Email.orClear(""), GitHub: in.GitHub.orClear(""),
+		LinearID: in.LinearID.orClear(""), SlackID: in.SlackID.orClear(""), Notes: in.Notes.orClear(""),
+	}
+	// Notes are prose an agent may hold while the owner edits them; ids are
+	// facts, where the later write is right, so only notes need the read time.
+	if in.Notes.Set || in.IfUpdatedAt != nil {
+		seen, err := readTime(in.IfUpdatedAt, "person")
+		if err != nil {
+			return nil, err
+		}
+		p.IfUpdatedAt = &seen
+	}
+	ctx = writing(ctx, in.Reason)
+	updated, err := t.svc.UpdatePerson(ctx, id, p)
+	if err != nil {
+		return nil, err
+	}
+	return encodeResult(toResult(updated))
+}

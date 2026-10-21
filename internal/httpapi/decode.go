@@ -329,6 +329,7 @@ type personPatchBody struct {
 	SlackID      optional[string] `json:"slack_id,omitzero"`
 	Notes        optional[string] `json:"notes,omitzero"`
 	PrivateNotes optional[string] `json:"private_notes,omitzero"`
+	IfUpdatedAt  optional[string] `json:"if_updated_at,omitzero"`
 }
 
 func (b personPatchBody) patch() (store.PersonPatch, error) {
@@ -336,11 +337,19 @@ func (b personPatchBody) patch() (store.PersonPatch, error) {
 	if err != nil {
 		return store.PersonPatch{}, err
 	}
-	return store.PersonPatch{
+	p := store.PersonPatch{
 		Name: name, Email: b.Email.orClear(""), GitHub: b.GitHub.orClear(""),
 		LinearID: b.LinearID.orClear(""), SlackID: b.SlackID.orClear(""), Notes: b.Notes.orClear(""),
 		PrivateNotes: b.PrivateNotes.orClear(""),
-	}, nil
+	}
+	if b.IfUpdatedAt.Set {
+		t, err := time.Parse(time.RFC3339, b.IfUpdatedAt.Value)
+		if err != nil {
+			return store.PersonPatch{}, errs.Field("if_updated_at", "if_updated_at must be the updated_at read, an RFC 3339 time with an offset.")
+		}
+		p.IfUpdatedAt = &t
+	}
+	return p, nil
 }
 
 type commentBody struct {

@@ -37,7 +37,7 @@ func (t tools) getTodo(ctx context.Context, args []byte) ([]byte, error) {
 	if err := read(args, &in); err != nil {
 		return nil, err
 	}
-	id, err := issueID(in.ID)
+	id, err := recordID(in.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -187,11 +187,11 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 	if err := read(args, &in); err != nil {
 		return nil, err
 	}
-	id, err := issueID(in.ID)
+	id, err := recordID(in.ID)
 	if err != nil {
 		return nil, err
 	}
-	seen, err := readTime(in.IfUpdatedAt)
+	seen, err := readTime(in.IfUpdatedAt, "issue")
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +279,7 @@ func either[T ~string](xs []T) string {
 var listTodosTool = &mcp.Tool{
 	Name:        "list_todos",
 	Description: listDescription(),
-	InputSchema: listSchema(),
+	InputSchema: viewSchema(issueFields, issueSorts, "Which issues to list, in what order and which page; see the tool's description."),
 	Annotations: readOnly,
 }
 
@@ -293,7 +293,14 @@ func listDescription() string {
 Operators: is and is_not take one value, or null for an empty field; is_any, is_none and is_all take a list; before, after, before_inc and after_inc take a date (YYYY-MM-DD) or an RFC 3339 time; on takes a date.
 Fields:
 `, query.DefaultPerPage)
-	for _, f := range issueFields {
+	return b.String() + fieldLines(issueFields)
+}
+
+// fieldLines names each field a view can filter on, with its operators and
+// what it takes, one to a line.
+func fieldLines(fields []viewField) string {
+	var b strings.Builder
+	for _, f := range fields {
 		ops := make([]string, len(f.ops))
 		for i, op := range f.ops {
 			ops[i] = string(op)
@@ -303,11 +310,13 @@ Fields:
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-func listSchema() json.RawMessage {
+// viewSchema is a list tool's input schema: an optional view filtering on
+// fields and sorted by sorts. about describes the view.
+func viewSchema(viewFields []viewField, sorts []string, about string) json.RawMessage {
 	var fields []string
 	ops := map[query.Operator]bool{}
 	var opNames []string
-	for _, f := range issueFields {
+	for _, f := range viewFields {
 		fields = append(fields, f.name)
 		for _, op := range f.ops {
 			if !ops[op] {
@@ -319,7 +328,7 @@ func listSchema() json.RawMessage {
 	return objectSchema(map[string]any{
 		"view": map[string]any{
 			"type":        "object",
-			"description": "Which issues to list, in what order and which page; see the tool's description.",
+			"description": about,
 			"properties": map[string]any{
 				"search": map[string]any{"type": "string"},
 				"filters": map[string]any{
@@ -338,7 +347,7 @@ func listSchema() json.RawMessage {
 				"sort": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"field":     map[string]any{"type": "string", "enum": issueSorts},
+						"field":     map[string]any{"type": "string", "enum": sorts},
 						"direction": map[string]any{"type": "string", "enum": []string{"asc", "desc"}},
 					},
 					"required":             []string{"field"},

@@ -238,7 +238,7 @@ func TestUpdateTodoScenarios(t *testing.T) {
 
 	t.Run("done from the time read", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
-		e.backdate(id)
+		e.backdate("issues", id)
 		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
 		r := update(id, at, `"status":"done"`)
 		if r.isError || r.get("id") != float64(id) || r.get("status") != "done" {
@@ -251,7 +251,7 @@ func TestUpdateTodoScenarios(t *testing.T) {
 
 	t.Run("changed since it was read", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
-		e.backdate(id)
+		e.backdate("issues", id)
 		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
 		if _, err := e.st.AddComment(ctx, id, "Asked again"); err != nil {
 			t.Fatal(err)
