@@ -109,9 +109,7 @@ type IssuePatch struct {
 	SnoozedUntil *string
 	ParentID     *int64
 	ProjectID    *int64
-	// IfUpdatedAt, when set, is the issue's updated time as the caller read
-	// it; the update is refused if the issue has changed since.
-	IfUpdatedAt *time.Time
+	IfUpdatedAt  *time.Time
 }
 
 // issueRow is the stored form of an issue, comparable so updates can diff it.
