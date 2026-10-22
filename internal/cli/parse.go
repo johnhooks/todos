@@ -85,18 +85,30 @@ func personID(ctx context.Context, s store.People, ref string) (int64, error) {
 	return p.ID, nil
 }
 
-// personIDs resolves the people a repeatable flag names. One empty value
-// gives no one, which clears the field; an empty value among others is a
+// listFlag reads a repeatable flag that replaces a whole list. One empty value
+// gives an empty list, which clears it; an empty value among others is a
 // usage error, so it is never read as one of them.
+func listFlag(flag string, values []string) ([]string, error) {
+	if len(values) == 1 && strings.TrimSpace(values[0]) == "" {
+		return []string{}, nil
+	}
+	for _, v := range values {
+		if strings.TrimSpace(v) == "" {
+			return nil, usagef("--%s has an empty value among others; give it alone to clear", flag)
+		}
+	}
+	return values, nil
+}
+
+// personIDs resolves the people a repeatable flag names, read as listFlag
+// reads a list.
 func personIDs(ctx context.Context, s store.People, flag string, refs []string) ([]int64, error) {
-	if len(refs) == 1 && strings.TrimSpace(refs[0]) == "" {
-		return []int64{}, nil
+	refs, err := listFlag(flag, refs)
+	if err != nil {
+		return nil, err
 	}
 	ids := make([]int64, 0, len(refs))
 	for _, ref := range refs {
-		if strings.TrimSpace(ref) == "" {
-			return nil, usagef("--%s has an empty value among others; give it alone to clear", flag)
-		}
 		id, err := personID(ctx, s, ref)
 		if err != nil {
 			return nil, err

@@ -43,7 +43,9 @@ todos rm 4                          # restore brings it back; purge --yes ends i
 todos project add Billing --target 2026-11-30
 todos add "Draft plan" --project billing
 todos person show "sam lee"         # with what waits on them and what is owed to them
-todos person list --github samlee   # by id as written, or --email, --linear-id, --slack-id
+todos person edit "sam lee" --email sam@example.com --email sam@home.example   # their whole list of emails
+todos person edit "sam lee" --github ""   # no GitHub login
+todos person list --github samlee   # by any of their ids, as written; or --email, --linear-id, --slack-id
 todos person edit "sam lee" --notes -   # notes from standard input; agents may read them
 todos person edit 3 --private-notes "Ready for a lead role"   # for you alone, never given to an agent
 ```
@@ -53,6 +55,11 @@ Issues wait on and are owed to people, kept as records: add someone with
 `--on` and `--person` take a person's id or name, and the first three repeat.
 Purging a person takes them off every issue, and an issue left waiting on no
 one becomes open.
+
+A person can have any number of emails, GitHub logins, Linear ids and Slack
+ids, each naming them alone. `--email`, `--github`, `--linear-id` and
+`--slack-id` repeat, and on `person edit` they replace that whole list; one
+empty value clears it.
 
 Every list is a view: filters, a sort and a page, in a shape inspired by
 WordPress DataViews. `list`'s flags build one; `--view` takes one whole as
@@ -110,7 +117,7 @@ POST /api/projects                                     name, description, status
 GET  PATCH DELETE /api/projects/{id}
 POST /api/projects/{id}/restore  /api/projects/{id}/purge
 GET  /api/projects/named/{name}                        ignoring case, deleted or not
-POST /api/people                                       name, email, github, linear_id, slack_id, notes, private_notes
+POST /api/people                                       name, email, github, linear_id, slack_id (each an array), notes, private_notes
 GET  PATCH DELETE /api/people/{id}
 POST /api/people/{id}/restore  /api/people/{id}/purge
 GET  /api/people/named/{name}                          ignoring case, deleted or not
@@ -144,7 +151,7 @@ add_link     a URL or path on an issue
 remove_link  a link by URL, path or ref
 list_people    people, through an optional view; find someone by email or id
 add_person     a new person with any ids known and shared notes
-update_person  name, ids or notes, null clearing one; notes need if_updated_at
+update_person  name, ids or notes, null clearing one; ids and notes need if_updated_at
 ```
 
 A person's private notes never pass through MCP: no result carries them and no

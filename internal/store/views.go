@@ -132,22 +132,26 @@ func (s *Store) projectView() query.Definition {
 }
 
 // personView is what listing people allows. An identity is compared by its
-// stored form, so it matches however it was written.
+// key, so it matches however it was written; null matches people with none in
+// that service.
 func (s *Store) personView() query.Definition {
-	identity := func(column string, stored func(string) string) query.Field {
-		return query.Field{Kind: query.Text, Ops: []query.Operator{query.OpIs}, Nullable: true, Column: column,
-			Encode: func(v string) any { return stored(strings.TrimSpace(v)) }}
+	fields := map[string]query.Field{
+		"created_at": {Kind: query.DateTime, Ops: dateOps, Nullable: true, Column: "p.created_at"},
+		"updated_at": {Kind: query.DateTime, Ops: dateOps, Nullable: true, Column: "p.updated_at"},
+		"deleted":    deletedField("p"),
+	}
+	for _, sv := range services {
+		fields[sv.field] = query.Field{Kind: query.Text, Ops: []query.Operator{query.OpIs}, Nullable: true,
+			Where: func(_ query.Operator, vals []any) (string, []any) {
+				const has = "EXISTS (SELECT 1 FROM person_identities pi WHERE pi.person_id = p.id AND pi.service = ?"
+				if len(vals) == 0 {
+					return "NOT " + has + ")", []any{sv.name}
+				}
+				return has + " AND pi.value_key = ?)", []any{sv.name, sv.key(strings.TrimSpace(vals[0].(string)))}
+			}}
 	}
 	return query.Definition{
-		Fields: map[string]query.Field{
-			"email":      identity("p.email_key", fold),
-			"github":     identity("p.github_key", func(v string) string { return fold(strings.TrimPrefix(v, "@")) }),
-			"linear_id":  identity("p.linear_id", strings.ToLower),
-			"slack_id":   identity("p.slack_id", strings.ToUpper),
-			"created_at": {Kind: query.DateTime, Ops: dateOps, Nullable: true, Column: "p.created_at"},
-			"updated_at": {Kind: query.DateTime, Ops: dateOps, Nullable: true, Column: "p.updated_at"},
-			"deleted":    deletedField("p"),
-		},
+		Fields: fields,
 		Sorts: map[string]query.SortKey{
 			"name":       {Expr: "p.name_key"},
 			"created_at": {Expr: "p.created_at"},
@@ -158,7 +162,8 @@ func (s *Store) personView() query.Definition {
 		ID:          "p.id",
 		Search: func(text string) (string, []any) {
 			like := "%" + escapeLike(fold(text)) + "%"
-			return `(p.name_key LIKE ? ESCAPE '\' OR p.email_key LIKE ? ESCAPE '\' OR fold(p.notes) LIKE ? ESCAPE '\')`, []any{like, like, like}
+			return `(p.name_key LIKE ? ESCAPE '\' OR fold(p.notes) LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM person_identities pi
+				WHERE pi.person_id = p.id AND pi.service = 'email' AND pi.value_key LIKE ? ESCAPE '\'))`, []any{like, like, like}
 		},
 		Defaults: func(v query.View) []query.Filter {
 			if listsDeleted(v) {

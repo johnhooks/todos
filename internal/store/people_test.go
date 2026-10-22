@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -21,14 +22,31 @@ func mustPerson(t *testing.T, s *Store, in NewPerson) Person {
 	return p
 }
 
+// idLists returns p's ids, in the order of services.
+func idLists(p Person) [len(services)][]string {
+	var out [len(services)][]string
+	for i, l := range p.lists() {
+		out[i] = *l
+	}
+	return out
+}
+
+func personIDs(people []Person) []int64 {
+	out := []int64{}
+	for _, p := range people {
+		out = append(out, p.ID)
+	}
+	return out
+}
+
 func TestCreatePerson(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	t.Run("new person", func(t *testing.T) {
+	t.Run("New person", func(t *testing.T) {
 		s, _ := newTestStore(t)
 		p := mustPerson(t, s, NewPerson{Name: " Sam Lee "})
-		if p.Name != "Sam Lee" || p.Email != "" || p.GitHub != "" || p.LinearID != "" || p.SlackID != "" || p.Notes != "" {
+		if p.Name != "Sam Lee" || !reflect.DeepEqual(idLists(p), idLists(Person{})) || p.Notes != "" {
 			t.Errorf("got %+v", p)
 		}
 	})
@@ -74,29 +92,35 @@ func TestIdentities(t *testing.T) {
 		wantErr   error
 		wantField string
 	}{
-		{name: "email held by another person", in: NewPerson{Email: "SAM@example.com"}, wantErr: errs.PersonExists, wantField: "email"},
-		{name: "email without an at sign", in: NewPerson{Email: "alex.example.com"}, wantErr: errs.Invalid, wantField: "email"},
-		{name: "email with nothing before the at sign", in: NewPerson{Email: "@example.com"}, wantErr: errs.Invalid, wantField: "email"},
-		{name: "email with two at signs", in: NewPerson{Email: "alex@kim@example.com"}, wantErr: errs.Invalid, wantField: "email"},
-		{name: "email with a space", in: NewPerson{Email: "alex kim@example.com"}, wantErr: errs.Invalid, wantField: "email"},
-		{name: "email kept as written", in: NewPerson{Email: " Alex@Example.com "}, want: Person{Email: "Alex@Example.com"}},
-		{name: "github login written with an at sign", in: NewPerson{GitHub: "@alexkim"}, want: Person{GitHub: "alexkim"}},
-		{name: "github login held ignoring case", in: NewPerson{GitHub: "SamLee"}, wantErr: errs.PersonExists, wantField: "github"},
-		{name: "github login of 39 characters", in: NewPerson{GitHub: strings.Repeat("a", 39)}, want: Person{GitHub: strings.Repeat("a", 39)}},
-		{name: "github login of 40 characters", in: NewPerson{GitHub: strings.Repeat("a", 40)}, wantErr: errs.Invalid, wantField: "github"},
-		{name: "github login with two hyphens together", in: NewPerson{GitHub: "alex--kim"}, wantErr: errs.Invalid, wantField: "github"},
-		{name: "github login ending in a hyphen", in: NewPerson{GitHub: "alex-"}, wantErr: errs.Invalid, wantField: "github"},
-		{name: "not a linear id", in: NewPerson{LinearID: "abc"}, wantErr: errs.Invalid, wantField: "linear_id"},
-		{name: "linear id in capitals", in: NewPerson{LinearID: "1A2B3C4D-0000-4000-8000-00000000000A"}, want: Person{LinearID: "1a2b3c4d-0000-4000-8000-00000000000a"}},
-		{name: "linear id held by another person", in: NewPerson{LinearID: strings.ToUpper(linear)}, wantErr: errs.PersonExists, wantField: "linear_id"},
-		{name: "slack id in lower case", in: NewPerson{SlackID: "w0123abcd"}, want: Person{SlackID: "W0123ABCD"}},
-		{name: "slack id of a channel", in: NewPerson{SlackID: "C0123ABCD"}, wantErr: errs.Invalid, wantField: "slack_id"},
-		{name: "slack id held by another person", in: NewPerson{SlackID: "u0123abcd"}, wantErr: errs.PersonExists, wantField: "slack_id"},
+		{name: "email held by another person", in: NewPerson{Emails: []string{"alex@example.com", "SAM@example.com"}}, wantErr: errs.PersonExists, wantField: "email"},
+		{name: "email without an at sign", in: NewPerson{Emails: []string{"alex.example.com"}}, wantErr: errs.Invalid, wantField: "email"},
+		{name: "email with nothing before the at sign", in: NewPerson{Emails: []string{"@example.com"}}, wantErr: errs.Invalid, wantField: "email"},
+		{name: "email with two at signs", in: NewPerson{Emails: []string{"alex@kim@example.com"}}, wantErr: errs.Invalid, wantField: "email"},
+		{name: "email with a space", in: NewPerson{Emails: []string{"alex kim@example.com"}}, wantErr: errs.Invalid, wantField: "email"},
+		{name: "empty email in a list", in: NewPerson{Emails: []string{"alex@example.com", " "}}, wantErr: errs.Invalid, wantField: "email"},
+		{name: "email kept as written", in: NewPerson{Emails: []string{" Alex@Example.com "}}, want: Person{Emails: []string{"Alex@Example.com"}}},
+		// Given against key order and case-sensitive order alike.
+		{name: "Two emails", in: NewPerson{Emails: []string{"Alex@work.example", "alex@home.example"}},
+			want: Person{Emails: []string{"alex@home.example", "Alex@work.example"}}},
+		{name: "github login written with an at sign", in: NewPerson{GitHubLogins: []string{"@alexkim"}}, want: Person{GitHubLogins: []string{"alexkim"}}},
+		{name: "One login given twice", in: NewPerson{GitHubLogins: []string{"AlexKim", "@alexkim"}}, want: Person{GitHubLogins: []string{"AlexKim"}}},
+		{name: "github login held ignoring case", in: NewPerson{GitHubLogins: []string{"SamLee"}}, wantErr: errs.PersonExists, wantField: "github"},
+		{name: "github login of 39 characters", in: NewPerson{GitHubLogins: []string{strings.Repeat("a", 39)}}, want: Person{GitHubLogins: []string{strings.Repeat("a", 39)}}},
+		{name: "github login of 40 characters", in: NewPerson{GitHubLogins: []string{strings.Repeat("a", 40)}}, wantErr: errs.Invalid, wantField: "github"},
+		{name: "github login with two hyphens together", in: NewPerson{GitHubLogins: []string{"alex--kim"}}, wantErr: errs.Invalid, wantField: "github"},
+		{name: "github login ending in a hyphen", in: NewPerson{GitHubLogins: []string{"alex-"}}, wantErr: errs.Invalid, wantField: "github"},
+		{name: "not a linear id", in: NewPerson{LinearIDs: []string{"abc"}}, wantErr: errs.Invalid, wantField: "linear_id"},
+		{name: "linear id in capitals", in: NewPerson{LinearIDs: []string{"1A2B3C4D-0000-4000-8000-00000000000A"}}, want: Person{LinearIDs: []string{"1a2b3c4d-0000-4000-8000-00000000000a"}}},
+		{name: "linear id held by another person", in: NewPerson{LinearIDs: []string{strings.ToUpper(linear)}}, wantErr: errs.PersonExists, wantField: "linear_id"},
+		{name: "slack id in lower case", in: NewPerson{SlackIDs: []string{"w0123abcd"}}, want: Person{SlackIDs: []string{"W0123ABCD"}}},
+		{name: "slack id of a channel", in: NewPerson{SlackIDs: []string{"C0123ABCD"}}, wantErr: errs.Invalid, wantField: "slack_id"},
+		{name: "slack id held by another person", in: NewPerson{SlackIDs: []string{"u0123abcd"}}, wantErr: errs.PersonExists, wantField: "slack_id"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s, _ := newTestStore(t)
-			mustPerson(t, s, NewPerson{Name: "Sam Lee", Email: "sam@example.com", GitHub: "samlee", LinearID: linear, SlackID: "U0123ABCD"})
+			mustPerson(t, s, NewPerson{Name: "Sam Lee", Emails: []string{"sam@example.com"}, GitHubLogins: []string{"samlee"},
+				LinearIDs: []string{linear}, SlackIDs: []string{"U0123ABCD"}})
 			in := tt.in
 			in.Name = "Alex Kim"
 			p, err := s.CreatePerson(ctx, in)
@@ -104,11 +128,13 @@ func TestIdentities(t *testing.T) {
 				t.Fatalf("error = %v (field %q), want %v naming %q", err, errs.FieldOf(err), tt.wantErr, tt.wantField)
 			}
 			if err != nil {
+				if n := count(t, s, `SELECT COUNT(*) FROM people`); n != 1 {
+					t.Errorf("people stored = %d, want Sam alone", n)
+				}
 				return
 			}
-			got := Person{Email: p.Email, GitHub: p.GitHub, LinearID: p.LinearID, SlackID: p.SlackID}
-			if got != tt.want {
-				t.Errorf("identities = %+v, want %+v", got, tt.want)
+			if got, want := idLists(p), idLists(tt.want); !reflect.DeepEqual(got, want) {
+				t.Errorf("identities = %q, want %q", got, want)
 			}
 		})
 	}
@@ -118,15 +144,39 @@ func TestUpdatePerson(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	t.Run("clearing an identity", func(t *testing.T) {
+	t.Run("Clearing an identity", func(t *testing.T) {
 		s, _ := newTestStore(t)
-		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", GitHub: "samlee", Email: "sam@example.com"})
-		got, err := s.UpdatePerson(ctx, p.ID, PersonPatch{GitHub: ptr("")})
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", GitHubLogins: []string{"samlee"}, Emails: []string{"sam@example.com"}})
+		got, err := s.UpdatePerson(ctx, p.ID, PersonPatch{GitHubLogins: &[]string{}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.GitHub != "" || got.Email != "sam@example.com" {
+		if len(got.GitHubLogins) != 0 || !slices.Equal(got.Emails, []string{"sam@example.com"}) {
 			t.Errorf("got %+v, want no GitHub login and the email kept", got)
+		}
+	})
+
+	t.Run("Adding a second email", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", GitHubLogins: []string{"samlee"}, Emails: []string{"sam@example.com"}})
+		got, err := s.UpdatePerson(ctx, p.ID, PersonPatch{Emails: &[]string{"sam@example.com", "sam@home.example"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Emails, []string{"sam@example.com", "sam@home.example"}) || !slices.Equal(got.GitHubLogins, []string{"samlee"}) {
+			t.Errorf("got %+v, want both emails and the GitHub login kept", got)
+		}
+	})
+
+	t.Run("Respelling an email", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", Emails: []string{"sam@example.com"}})
+		got, err := s.UpdatePerson(ctx, p.ID, PersonPatch{Emails: &[]string{"Sam@Example.com"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Emails, []string{"Sam@Example.com"}) {
+			t.Errorf("emails = %q, want the one email Sam@Example.com", got.Emails)
 		}
 	})
 
@@ -145,10 +195,12 @@ func TestUpdatePerson(t *testing.T) {
 
 	t.Run("an update that changes nothing", func(t *testing.T) {
 		s, c := newTestStore(t)
-		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", GitHub: "samlee"})
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", GitHubLogins: []string{"samlee"}, Emails: []string{"sam@home.example", "Sam@work.example"}})
 		before := changesetCount(t, s)
 		c.advance(time.Minute)
-		got, err := s.UpdatePerson(ctx, p.ID, PersonPatch{Name: ptr("Sam Lee"), GitHub: ptr("@samlee")})
+		// The emails in another order, which sorts differently by case.
+		got, err := s.UpdatePerson(ctx, p.ID, PersonPatch{Name: ptr("Sam Lee"), GitHubLogins: &[]string{"@samlee"},
+			Emails: &[]string{"Sam@work.example", "sam@home.example"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -199,8 +251,9 @@ func TestPersonView(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
-	sam := mustPerson(t, s, NewPerson{Name: "sam Lee", GitHub: "samlee", Email: "sam@example.com", Notes: "Quarterly goals: ship billing"})
-	alex := mustPerson(t, s, NewPerson{Name: "Alex Kim", SlackID: "U0123ABCD", PrivateNotes: "Moving teams in the reorg"})
+	sam := mustPerson(t, s, NewPerson{Name: "sam Lee", GitHubLogins: []string{"samlee"}, Emails: []string{"sam@example.com", "sam@home.example"},
+		Notes: "Quarterly goals: ship billing"})
+	alex := mustPerson(t, s, NewPerson{Name: "Alex Kim", SlackIDs: []string{"U0123ABCD"}, PrivateNotes: "Moving teams in the reorg"})
 	jo := mustPerson(t, s, NewPerson{Name: "Jo Park"})
 	if err := s.DeletePerson(ctx, jo.ID); err != nil {
 		t.Fatal(err)
@@ -212,11 +265,13 @@ func TestPersonView(t *testing.T) {
 		view query.View
 		want []Person
 	}{
-		{name: "find by an identity", view: query.View{Filters: []query.Filter{query.Is("github", "@SamLee")}}, want: []Person{sam}},
+		{name: "Find by an identity", view: query.View{Filters: []query.Filter{query.Is("github", "@SamLee")}}, want: []Person{sam}},
+		{name: "Find by a second email", view: query.View{Filters: []query.Filter{query.Is("email", "SAM@home.example")}}, want: []Person{sam}},
 		{name: "find by a slack id as written", view: query.View{Filters: []query.Filter{query.Is("slack_id", "u0123abcd")}}, want: []Person{alex}},
 		{name: "no email", view: query.View{Filters: []query.Filter{query.Is("email", nil)}}, want: []Person{alex}},
-		{name: "search in notes", view: query.View{Search: "quarterly"}, want: []Person{sam}},
-		{name: "search in email", view: query.View{Search: "EXAMPLE.com"}, want: []Person{sam}},
+		{name: "No identity in a service", view: query.View{Filters: []query.Filter{query.Is("slack_id", nil)}}, want: []Person{sam}},
+		{name: "Search in notes", view: query.View{Search: "quarterly"}, want: []Person{sam}},
+		{name: "search in a second email", view: query.View{Search: "HOME.example"}, want: []Person{sam}},
 		{name: "search leaves out private notes", view: query.View{Search: "reorg"}, want: []Person{}},
 		{name: "deleted", view: query.View{Filters: []query.Filter{query.Is("deleted", true)}}, want: []Person{jo}},
 		{name: "sort by name descending", view: query.View{Sort: &query.Sort{Field: "name", Direction: query.Desc}}, want: []Person{sam, alex}},
@@ -227,7 +282,7 @@ func TestPersonView(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(page.Items, tt.want) {
+			if !slices.Equal(personIDs(page.Items), personIDs(tt.want)) {
 				t.Errorf("people = %v, want %v", names(page.Items), names(tt.want))
 			}
 		})
@@ -238,7 +293,7 @@ func TestPersonView(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(page.Items, []Person{alex, sam}) {
+		if !reflect.DeepEqual(page.Items, []Person{alex, sam}) {
 			t.Errorf("people = %v, want Alex Kim and sam Lee", names(page.Items))
 		}
 		want := query.View{Filters: []query.Filter{query.Is("deleted", false)}, Sort: &query.Sort{Field: "name", Direction: query.Asc}}
@@ -260,15 +315,16 @@ func TestFindPerson(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
-	p := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
+	p := mustPerson(t, s, NewPerson{Name: "Sam Lee", Emails: []string{"sam@example.com", "sam@home.example"}, SlackIDs: []string{"U0123ABCD"}})
 	if err := s.DeletePerson(ctx, p.ID); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Run("find by name", func(t *testing.T) {
 		got, err := s.PersonByName(ctx, "SAM LEE")
-		if err != nil || got.ID != p.ID || got.DeletedAt.IsZero() {
-			t.Errorf("PersonByName() = %+v, %v; want deleted person %d", got, err, p.ID)
+		if err != nil || got.ID != p.ID || got.DeletedAt.IsZero() ||
+			!slices.Equal(got.Emails, []string{"sam@example.com", "sam@home.example"}) || !slices.Equal(got.SlackIDs, []string{"U0123ABCD"}) {
+			t.Errorf("PersonByName() = %+v, %v; want deleted person %d with their ids", got, err, p.ID)
 		}
 	})
 	t.Run("missing name", func(t *testing.T) {
@@ -289,7 +345,7 @@ func TestDeletePerson(t *testing.T) {
 
 	t.Run("purging a person", func(t *testing.T) {
 		s, _ := newTestStore(t)
-		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", SlackID: "U0123ABCD"})
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", SlackIDs: []string{"U0123ABCD"}})
 		if err := s.DeletePerson(ctx, p.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -299,7 +355,7 @@ func TestDeletePerson(t *testing.T) {
 		if _, err := s.GetPerson(ctx, p.ID); !errors.Is(err, errs.PersonNotFound) {
 			t.Errorf("GetPerson() error = %v, want person_not_found", err)
 		}
-		mustPerson(t, s, NewPerson{Name: "Sam Lee", SlackID: "U0123ABCD"})
+		mustPerson(t, s, NewPerson{Name: "Sam Lee", SlackIDs: []string{"U0123ABCD"}})
 	})
 
 	t.Run("Purging a person on issues", func(t *testing.T) {
@@ -374,7 +430,7 @@ func TestDeletePerson(t *testing.T) {
 			if err := tt.run(s, p.ID); !errors.Is(err, tt.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tt.wantErr)
 			}
-			if after, _ := s.GetPerson(ctx, p.ID); after != before {
+			if after, _ := s.GetPerson(ctx, p.ID); !reflect.DeepEqual(after, before) {
 				t.Errorf("person changed:\n got %+v\nwant %+v", after, before)
 			}
 		})
@@ -405,8 +461,8 @@ func TestDeletedPeople(t *testing.T) {
 		run       func(s *Store) error
 		wantField string
 	}{
-		{"identity held by a deleted person", func(s *Store) error {
-			_, err := s.CreatePerson(ctx, NewPerson{Name: "Alex Kim", SlackID: "U0123ABCD"})
+		{"Identity held by a deleted person", func(s *Store) error {
+			_, err := s.CreatePerson(ctx, NewPerson{Name: "Alex Kim", SlackIDs: []string{"U0123ABCD"}})
 			return err
 		}, "slack_id"},
 		{"name held by a deleted person", func(s *Store) error {
@@ -422,7 +478,7 @@ func TestDeletedPeople(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s, _ := newTestStore(t)
-			p := mustPerson(t, s, NewPerson{Name: "Sam Lee", SlackID: "U0123ABCD"})
+			p := mustPerson(t, s, NewPerson{Name: "Sam Lee", SlackIDs: []string{"U0123ABCD"}})
 			if err := s.DeletePerson(ctx, p.ID); err != nil {
 				t.Fatal(err)
 			}

@@ -118,16 +118,20 @@ func TestProvenance(t *testing.T) {
 func TestFieldListsMatchColumns(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	skip := []string{"id", "created_at", "updated_at", "deleted_at", "deleted_with", "name_key", "email_key", "github_key"}
+	skip := []string{"id", "created_at", "updated_at", "deleted_at", "deleted_with", "name_key"}
+	var identities []string
+	for _, sv := range services {
+		identities = append(identities, sv.field)
+	}
 
 	tests := []struct {
 		table  string
 		fields map[string]any
-		roles  []string // fields kept as rows of another table
+		others []string // fields kept as rows of another table
 	}{
 		{"issues", issueRow{}.fields(), []string{roleWaitingOn, roleOwedTo}},
 		{"projects", projectRow{}.fields(), nil},
-		{"people", personRow{}.fields(), nil},
+		{"people", personRow{}.fields(), identities},
 	}
 	for _, tt := range tests {
 		t.Run(tt.table, func(t *testing.T) {
@@ -149,7 +153,7 @@ func TestFieldListsMatchColumns(t *testing.T) {
 			if err := rows.Err(); err != nil {
 				t.Fatal(err)
 			}
-			columns = append(columns, tt.roles...)
+			columns = append(columns, tt.others...)
 			var keys []string
 			for k := range tt.fields {
 				keys = append(keys, k)
@@ -434,18 +438,28 @@ func TestPersonChanges(t *testing.T) {
 		return query.View{Filters: []query.Filter{query.Is("person_id", id)}}
 	}
 
-	t.Run("setting a person's identity", func(t *testing.T) {
+	t.Run("Setting a person's identity", func(t *testing.T) {
 		s, _ := newTestStore(t)
 		p := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
-		if _, err := s.UpdatePerson(ctx, p.ID, PersonPatch{GitHub: ptr("samlee")}); err != nil {
+		if _, err := s.UpdatePerson(ctx, p.ID, PersonPatch{GitHubLogins: &[]string{"samlee"}}); err != nil {
 			t.Fatal(err)
 		}
 		sets := history(t, s, byPerson(p.ID))
 		cs := sets[len(sets)-1]
-		want := map[string]FieldDiff{"github": {nil, "samlee"}}
+		want := map[string]FieldDiff{"github": {nil, []any{"samlee"}}}
 		if cs.Op != "update_person" || len(cs.Changes) != 1 || cs.Changes[0].Kind != PersonUpdated ||
 			cs.Changes[0].PersonID != p.ID || !sameFields(cs.Changes[0].Fields, want) {
 			t.Errorf("latest = %s %+v, want update_person with person_updated for %d and %v", cs.Op, cs.Changes, p.ID, want)
+		}
+	})
+
+	t.Run("identities in the order returned", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		// Sorted ignoring case, this order is not the order of their bytes.
+		p := mustPerson(t, s, NewPerson{Name: "Sam Lee", Emails: []string{"Sam@work.example", "sam@home.example"}})
+		created := flat(history(t, s, byPerson(p.ID)))[0].Fields["email"].New
+		if want := []any{p.Emails[0], p.Emails[1]}; !reflect.DeepEqual(created, want) {
+			t.Errorf("history records %v, want %v as returned", created, want)
 		}
 	})
 
@@ -453,7 +467,7 @@ func TestPersonChanges(t *testing.T) {
 		s, _ := newTestStore(t)
 		mustPerson(t, s, NewPerson{Name: "Alex Kim"})
 		p := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
-		if _, err := s.UpdatePerson(ctx, p.ID, PersonPatch{SlackID: ptr("U0123ABCD")}); err != nil {
+		if _, err := s.UpdatePerson(ctx, p.ID, PersonPatch{SlackIDs: &[]string{"U0123ABCD"}}); err != nil {
 			t.Fatal(err)
 		}
 		sets := history(t, s, byPerson(p.ID))

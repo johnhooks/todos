@@ -26,7 +26,7 @@ Every write that changes an issue, project, person, comment, label assignment or
 - **THEN** the update is rejected and no changeset is recorded
 
 ### Requirement: Change kinds
-Changes SHALL be recorded as follows. Who an issue waits on and who it is owed to SHALL be recorded as lists of person ids in ascending order, an empty set as empty.
+Changes SHALL be recorded as follows. Who an issue waits on and who it is owed to SHALL be recorded as lists of person ids in ascending order, and a person's identities in a service as the list of its values in the order they are returned; an empty list SHALL be recorded as empty.
 
 | Write | Change | Concerns | Fields |
 |---|---|---|---|
@@ -62,7 +62,7 @@ Changes SHALL be recorded as follows. Who an issue waits on and who it is owed t
 
 #### Scenario: Setting a person's identity
 - **WHEN** person 3 is given the GitHub login `samlee`
-- **THEN** one changeset with operation `update_person` holds a `person_updated` change for person 3 recording `github` from empty to `samlee`
+- **THEN** one changeset with operation `update_person` holds a `person_updated` change for person 3 recording `github` from empty to `["samlee"]`
 
 #### Scenario: Waiting on two people
 - **WHEN** open issue 4 is set to `waiting` on persons 5 and 3

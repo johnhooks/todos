@@ -99,19 +99,11 @@ CREATE UNIQUE INDEX issue_relations_pair
   ON issue_relations(MIN(issue_id, related_id), MAX(issue_id, related_id));
 CREATE INDEX issue_relations_related ON issue_relations(related_id);
 
--- People issues wait on or are owed to. The keys hold the folded email and
--- GitHub login, so each is unique ignoring case; a person without an identity
--- holds NULL, which a UNIQUE column allows many of.
+-- People issues wait on or are owed to.
 CREATE TABLE people (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   name          TEXT NOT NULL,
   name_key      TEXT NOT NULL UNIQUE,
-  email         TEXT,
-  email_key     TEXT UNIQUE,
-  github        TEXT,
-  github_key    TEXT UNIQUE,
-  linear_id     TEXT UNIQUE,
-  slack_id      TEXT UNIQUE,
   notes         TEXT NOT NULL DEFAULT '',
   -- What the owner keeps about a person that no agent reads.
   private_notes TEXT NOT NULL DEFAULT '',
@@ -119,6 +111,19 @@ CREATE TABLE people (
   updated_at    TEXT NOT NULL,
   deleted_at    TEXT
 );
+
+-- A person's ids in the services the work lives in, any number in each. The
+-- key is the value as matched: folded for email and GitHub, so each is unique
+-- ignoring case, and as stored for Linear and Slack. Each names one person,
+-- deleted people included, so a restore cannot collide.
+CREATE TABLE person_identities (
+  person_id INTEGER NOT NULL REFERENCES people(id),
+  service   TEXT NOT NULL CHECK (service IN ('email','github','linear','slack')),
+  value     TEXT NOT NULL,
+  value_key TEXT NOT NULL,
+  PRIMARY KEY (service, value_key)
+);
+CREATE INDEX person_identities_person ON person_identities(person_id, service);
 
 -- Who an issue waits on and who it is owed to. The role is in the key, so a
 -- person is in each set once and may be in both.

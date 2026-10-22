@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -16,10 +17,10 @@ import (
 type personOut struct {
 	ID           int64      `json:"id"`
 	Name         string     `json:"name"`
-	Email        string     `json:"email,omitempty"`
-	GitHub       string     `json:"github,omitempty"`
-	LinearID     string     `json:"linear_id,omitempty"`
-	SlackID      string     `json:"slack_id,omitempty"`
+	Email        []string   `json:"email,omitempty"`
+	GitHub       []string   `json:"github,omitempty"`
+	LinearID     []string   `json:"linear_id,omitempty"`
+	SlackID      []string   `json:"slack_id,omitempty"`
 	Notes        string     `json:"notes,omitempty"`
 	PrivateNotes string     `json:"private_notes,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
@@ -36,8 +37,8 @@ type personDetailOut struct {
 
 func toPerson(p store.Person) personOut {
 	return personOut{
-		ID: p.ID, Name: p.Name, Email: p.Email, GitHub: p.GitHub, LinearID: p.LinearID, SlackID: p.SlackID, Notes: p.Notes,
-		PrivateNotes: p.PrivateNotes, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(), DeletedAt: timePtr(p.DeletedAt),
+		ID: p.ID, Name: p.Name, Email: p.Emails, GitHub: p.GitHubLogins, LinearID: p.LinearIDs, SlackID: p.SlackIDs,
+		Notes: p.Notes, PrivateNotes: p.PrivateNotes, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(), DeletedAt: timePtr(p.DeletedAt),
 	}
 }
 
@@ -100,10 +101,10 @@ func (a *app) personAddCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&in.Email, "email", "", "email address")
-	f.StringVar(&in.GitHub, "github", "", "GitHub login")
-	f.StringVar(&in.LinearID, "linear-id", "", "Linear user id, a UUID")
-	f.StringVar(&in.SlackID, "slack-id", "", "Slack member id, such as U0123ABCD")
+	f.StringArrayVar(&in.Emails, "email", nil, "email address (repeatable)")
+	f.StringArrayVar(&in.GitHubLogins, "github", nil, "GitHub login (repeatable)")
+	f.StringArrayVar(&in.LinearIDs, "linear-id", nil, "Linear user id, a UUID (repeatable)")
+	f.StringArrayVar(&in.SlackIDs, "slack-id", nil, "Slack member id, such as U0123ABCD (repeatable)")
 	f.StringVar(&in.Notes, "notes", "", "notes on them, which agents may read; - reads them from standard input")
 	f.StringVar(&in.PrivateNotes, "private-notes", "", "notes for you alone, never given to an agent; - reads them from standard input")
 	return cmd
@@ -199,7 +200,8 @@ func (a *app) personShowCmd() *cobra.Command {
 }
 
 func (a *app) personEditCmd() *cobra.Command {
-	var name, email, github, linearID, slackID, notes, privateNotes string
+	var name, notes, privateNotes string
+	var email, github, linearID, slackID []string
 	cmd := &cobra.Command{
 		Use:   "edit <person>",
 		Short: "Change a person's fields; an empty value clears an id or the notes",
@@ -222,16 +224,23 @@ func (a *app) personEditCmd() *cobra.Command {
 			}
 			changed := cmd.Flags().Changed
 			var p store.PersonPatch
+			if changed("name") {
+				p.Name = &name
+			}
 			for _, f := range []struct {
-				flag  string
-				value *string
-				to    **string
+				flag   string
+				values []string
+				to     **[]string
 			}{
-				{"name", &name, &p.Name}, {"email", &email, &p.Email}, {"github", &github, &p.GitHub},
-				{"linear-id", &linearID, &p.LinearID}, {"slack-id", &slackID, &p.SlackID},
+				{"email", email, &p.Emails}, {"github", github, &p.GitHubLogins},
+				{"linear-id", linearID, &p.LinearIDs}, {"slack-id", slackID, &p.SlackIDs},
 			} {
 				if changed(f.flag) {
-					*f.to = f.value
+					list, err := listFlag(f.flag, f.values)
+					if err != nil {
+						return err
+					}
+					*f.to = &list
 				}
 			}
 			if changed("notes") {
@@ -255,10 +264,10 @@ func (a *app) personEditCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&name, "name", "", "name")
-	f.StringVar(&email, "email", "", "email address")
-	f.StringVar(&github, "github", "", "GitHub login")
-	f.StringVar(&linearID, "linear-id", "", "Linear user id, a UUID")
-	f.StringVar(&slackID, "slack-id", "", "Slack member id, such as U0123ABCD")
+	f.StringArrayVar(&email, "email", nil, "email address (repeatable); replaces their emails, empty clears them")
+	f.StringArrayVar(&github, "github", nil, "GitHub login (repeatable); replaces their logins, empty clears them")
+	f.StringArrayVar(&linearID, "linear-id", nil, "Linear user id, a UUID (repeatable); replaces their ids, empty clears them")
+	f.StringArrayVar(&slackID, "slack-id", nil, "Slack member id, such as U0123ABCD (repeatable); replaces their ids, empty clears them")
 	f.StringVar(&notes, "notes", "", "notes on them, which agents may read; - reads them from standard input")
 	f.StringVar(&privateNotes, "private-notes", "", "notes for you alone, never given to an agent; - reads them from standard input")
 	return cmd
@@ -342,18 +351,18 @@ func personRows(w io.Writer, people []store.Person, header bool) {
 	if header {
 		fmt.Fprintln(tw, "ID\tNAME\tEMAIL\tGITHUB\tSLACK")
 	}
-	or := func(v string) string {
-		if v == "" {
+	or := func(vs []string) string {
+		if len(vs) == 0 {
 			return "-"
 		}
-		return clean(v)
+		return clean(strings.Join(vs, ", "))
 	}
 	for _, p := range people {
 		name := clean(p.Name)
 		if !p.DeletedAt.IsZero() {
 			name += " (deleted)"
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", p.ID, name, or(p.Email), or(p.GitHub), or(p.SlackID))
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", p.ID, name, or(p.Emails), or(p.GitHubLogins), or(p.SlackIDs))
 	}
 	tw.Flush()
 }
@@ -369,10 +378,10 @@ func printPersonDetail(w io.Writer, p store.Person, issues []store.Issue) {
 	if !p.DeletedAt.IsZero() {
 		field("Status", "deleted "+localTime(p.DeletedAt))
 	}
-	field("Email", p.Email)
-	field("GitHub", p.GitHub)
-	field("Linear", p.LinearID)
-	field("Slack", p.SlackID)
+	field("Email", strings.Join(p.Emails, ", "))
+	field("GitHub", strings.Join(p.GitHubLogins, ", "))
+	field("Linear", strings.Join(p.LinearIDs, ", "))
+	field("Slack", strings.Join(p.SlackIDs, ", "))
 	field("Created", localTime(p.CreatedAt))
 	field("Updated", localTime(p.UpdatedAt))
 	tw.Flush()

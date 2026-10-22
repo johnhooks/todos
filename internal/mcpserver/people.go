@@ -20,10 +20,10 @@ import (
 type personResult struct {
 	ID        int64      `json:"id"`
 	Name      string     `json:"name"`
-	Email     string     `json:"email"`
-	GitHub    string     `json:"github"`
-	LinearID  string     `json:"linear_id"`
-	SlackID   string     `json:"slack_id"`
+	Email     []string   `json:"email"`
+	GitHub    []string   `json:"github"`
+	LinearID  []string   `json:"linear_id"`
+	SlackID   []string   `json:"slack_id"`
 	Notes     string     `json:"notes"`
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
@@ -41,8 +41,8 @@ type peoplePage struct {
 
 func toResult(p store.Person) personResult {
 	r := personResult{
-		ID: p.ID, Name: p.Name, Email: p.Email, GitHub: p.GitHub, LinearID: p.LinearID, SlackID: p.SlackID, Notes: p.Notes,
-		CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
+		ID: p.ID, Name: p.Name, Email: p.Emails, GitHub: p.GitHubLogins, LinearID: p.LinearIDs, SlackID: p.SlackIDs,
+		Notes: p.Notes, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
 	}
 	if !p.DeletedAt.IsZero() {
 		deleted := p.DeletedAt.UTC()
@@ -57,10 +57,10 @@ func encodeResult(v any) ([]byte, error) {
 }
 
 var peopleFields = []viewField{
-	{"email", []query.Operator{query.OpIs}, "an email address, matched ignoring case; null for no email"},
-	{"github", []query.Operator{query.OpIs}, "a GitHub login, with or without @, matched ignoring case; null for none"},
-	{"linear_id", []query.Operator{query.OpIs}, "a Linear user id, a UUID; null for none"},
-	{"slack_id", []query.Operator{query.OpIs}, "a Slack member id such as U0123ABCD; null for none"},
+	{"email", []query.Operator{query.OpIs}, "an email address, matched ignoring case against each of theirs; null for people with none"},
+	{"github", []query.Operator{query.OpIs}, "a GitHub login, with or without @, matched ignoring case; null for people with none"},
+	{"linear_id", []query.Operator{query.OpIs}, "a Linear user id, a UUID; null for people with none"},
+	{"slack_id", []query.Operator{query.OpIs}, "a Slack member id such as U0123ABCD; null for people with none"},
 	{"created_at", dateOps, "a date or time; is and is_not take only null"},
 	{"updated_at", dateOps, "a date or time; is and is_not take only null"},
 	{"deleted", []query.Operator{query.OpIs}, "true lists deleted people only"},
@@ -70,7 +70,7 @@ var peopleSorts = []string{"name", "created_at", "updated_at", "id"}
 
 var listPeopleTool = &mcp.Tool{
 	Name: "list_people",
-	Description: fmt.Sprintf(`List the people the owner works with: who issues wait on or are owed to, with their email, GitHub login, Linear id, Slack id and the notes the owner shares about them. With no view it returns everyone not deleted, by name, %[1]d to a page. Look someone up here before adding them. A view narrows, searches, sorts and pages the list:
+	Description: fmt.Sprintf(`List the people the owner works with: who issues wait on or are owed to, with their emails, GitHub logins, Linear ids, Slack ids and the notes the owner shares about them. With no view it returns everyone not deleted, by name, %[1]d to a page. Look someone up here before adding them. A view narrows, searches, sorts and pages the list:
 - search: text found in names, emails and notes.
 - filters: a list of {field, operator, value}, all applied together. A filter on deleted replaces that default.
 - sort: {field, direction}, direction asc or desc, by name, created_at, updated_at or id.
@@ -114,13 +114,17 @@ func (t tools) listPeople(ctx context.Context, args []byte) ([]byte, error) {
 func personProps() map[string]any {
 	return map[string]any{
 		"name":      map[string]any{"type": "string", "description": "Their name, unique among people."},
-		"email":     map[string]any{"type": "string", "description": "Their email address."},
-		"github":    map[string]any{"type": "string", "description": "Their GitHub login; a leading @ is dropped."},
-		"linear_id": map[string]any{"type": "string", "description": "Their Linear user id, a UUID."},
-		"slack_id":  map[string]any{"type": "string", "description": "Their Slack member id, such as U0123ABCD."},
+		"email":     identitiesProp("Their email addresses."),
+		"github":    identitiesProp("Their GitHub logins; a leading @ is dropped."),
+		"linear_id": identitiesProp("Their Linear user ids, each a UUID."),
+		"slack_id":  identitiesProp("Their Slack member ids, such as U0123ABCD."),
 		"notes":     map[string]any{"type": "string", "description": "What the owner shares about them, in markdown."},
 		"reason":    map[string]any{"type": "string", "description": "Why, in one line; kept in the person's history."},
 	}
+}
+
+func identitiesProp(about string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": about}
 }
 
 var addPersonTool = &mcp.Tool{
@@ -134,20 +138,20 @@ var addPersonTool = &mcp.Tool{
 
 func (t tools) addPerson(ctx context.Context, args []byte) ([]byte, error) {
 	var in struct {
-		Name     string  `json:"name"`
-		Email    string  `json:"email"`
-		GitHub   string  `json:"github"`
-		LinearID string  `json:"linear_id"`
-		SlackID  string  `json:"slack_id"`
-		Notes    string  `json:"notes"`
-		Reason   *string `json:"reason"`
+		Name     string   `json:"name"`
+		Email    []string `json:"email"`
+		GitHub   []string `json:"github"`
+		LinearID []string `json:"linear_id"`
+		SlackID  []string `json:"slack_id"`
+		Notes    string   `json:"notes"`
+		Reason   *string  `json:"reason"`
 	}
 	if err := read(args, &in); err != nil {
 		return nil, err
 	}
 	ctx = writing(ctx, in.Reason)
 	added, err := t.svc.CreatePerson(ctx, store.NewPerson{
-		Name: in.Name, Email: in.Email, GitHub: in.GitHub, LinearID: in.LinearID, SlackID: in.SlackID, Notes: in.Notes,
+		Name: in.Name, Emails: in.Email, GitHubLogins: in.GitHub, LinearIDs: in.LinearID, SlackIDs: in.SlackID, Notes: in.Notes,
 	})
 	if err != nil {
 		return nil, err
@@ -161,7 +165,8 @@ var personCleared = []string{"email", "github", "linear_id", "slack_id", "notes"
 var updatePersonTool = &mcp.Tool{
 	Name: "update_person",
 	Description: "Change a person: their name, ids or notes. Give only the fields to change; null clears " + either(personCleared) + ". " +
-		"Changing notes needs if_updated_at, the person's updated_at as last read from list_people or a write's answer; " +
+		"Each list of ids replaces that service's whole list: to add an id, give the list last read with the new id in it. " +
+		"Changing notes or ids needs if_updated_at, the person's updated_at as last read from list_people or a write's answer; " +
 		"if they have changed since, the update is refused as person_stale: read them again, then retry. " +
 		"Answers with the person as list_people shows them.",
 	InputSchema: updatePersonSchema(),
@@ -176,21 +181,21 @@ func updatePersonSchema() json.RawMessage {
 	}
 	props["id"] = map[string]any{"type": "integer", "minimum": 1, "description": "The person's id."}
 	props["if_updated_at"] = map[string]any{"type": "string", "format": "date-time",
-		"description": "The person's updated_at as last read; needed to change notes."}
+		"description": "The person's updated_at as last read; needed to change notes or ids."}
 	return objectSchema(props, "id")
 }
 
 func (t tools) updatePerson(ctx context.Context, args []byte) ([]byte, error) {
 	var in struct {
-		ID          *int64           `json:"id"`
-		IfUpdatedAt *string          `json:"if_updated_at"`
-		Name        *string          `json:"name"`
-		Email       optional[string] `json:"email"`
-		GitHub      optional[string] `json:"github"`
-		LinearID    optional[string] `json:"linear_id"`
-		SlackID     optional[string] `json:"slack_id"`
-		Notes       optional[string] `json:"notes"`
-		Reason      *string          `json:"reason"`
+		ID          *int64             `json:"id"`
+		IfUpdatedAt *string            `json:"if_updated_at"`
+		Name        *string            `json:"name"`
+		Email       optional[[]string] `json:"email"`
+		GitHub      optional[[]string] `json:"github"`
+		LinearID    optional[[]string] `json:"linear_id"`
+		SlackID     optional[[]string] `json:"slack_id"`
+		Notes       optional[string]   `json:"notes"`
+		Reason      *string            `json:"reason"`
 	}
 	if err := read(args, &in); err != nil {
 		return nil, err
@@ -200,12 +205,12 @@ func (t tools) updatePerson(ctx context.Context, args []byte) ([]byte, error) {
 		return nil, err
 	}
 	p := store.PersonPatch{
-		Name: in.Name, Email: in.Email.orClear(""), GitHub: in.GitHub.orClear(""),
-		LinearID: in.LinearID.orClear(""), SlackID: in.SlackID.orClear(""), Notes: in.Notes.orClear(""),
+		Name: in.Name, Emails: in.Email.orClear([]string{}), GitHubLogins: in.GitHub.orClear([]string{}),
+		LinearIDs: in.LinearID.orClear([]string{}), SlackIDs: in.SlackID.orClear([]string{}), Notes: in.Notes.orClear(""),
 	}
-	// Notes are prose an agent may hold while the owner edits them; ids are
-	// facts, where the later write is right, so only notes need the read time.
-	if in.Notes.Set || in.IfUpdatedAt != nil {
+	// Notes and lists of ids are written whole, so either would drop what
+	// another session added since the agent read them; a name would not.
+	if in.Notes.Set || in.Email.Set || in.GitHub.Set || in.LinearID.Set || in.SlackID.Set || in.IfUpdatedAt != nil {
 		seen, err := readTime(in.IfUpdatedAt, "person")
 		if err != nil {
 			return nil, err

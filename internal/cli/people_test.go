@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -32,12 +33,31 @@ func TestPeople(t *testing.T) {
 		}
 	})
 
-	t.Run("clearing an identity", func(t *testing.T) {
+	t.Run("Clearing an identity", func(t *testing.T) {
 		newDB(t)
 		mustRun(t, "person", "add", "Sam Lee", "--github", "samlee", "--email", "sam@example.com")
 		p := personJSON(t, "edit", "sam lee", "--email", "")
-		if p.Email != "" || p.GitHub != "samlee" {
+		if len(p.Email) != 0 || !slices.Equal(p.GitHub, []string{"samlee"}) {
 			t.Errorf("person = %+v, want no email and the GitHub login kept", p)
+		}
+	})
+
+	t.Run("Two emails", func(t *testing.T) {
+		newDB(t)
+		out := mustRun(t, "person", "add", "Sam Lee", "--email", "sam@example.com", "--email", "sam@home.example").stdout
+		if !strings.Contains(out, "Sam Lee") || !strings.Contains(out, "sam@example.com, sam@home.example") {
+			t.Errorf("output = %q, want Sam Lee with both emails joined", out)
+		}
+	})
+
+	t.Run("an empty email among others", func(t *testing.T) {
+		newDB(t)
+		mustRun(t, "person", "add", "Sam Lee", "--email", "sam@example.com")
+		if r := run(t, "person", "edit", "sam lee", "--email", "sam@home.example", "--email", ""); r.code != 2 {
+			t.Errorf("exit %d, stderr %q; want 2", r.code, r.stderr)
+		}
+		if p := personJSON(t, "show", "sam lee"); !slices.Equal(p.Email, []string{"sam@example.com"}) {
+			t.Errorf("emails = %q, want them unchanged", p.Email)
 		}
 	})
 
@@ -203,7 +223,7 @@ func TestPersonAsJSON(t *testing.T) {
 	mustRun(t, "person", "add", "Sam Lee", "--github", "samlee")
 	out := mustRun(t, "person", "show", "3", "--json").stdout
 	got := decode[map[string]any](t, out)
-	if got["id"] != float64(3) || got["name"] != "Sam Lee" || got["github"] != "samlee" {
+	if got["id"] != float64(3) || got["name"] != "Sam Lee" || !reflect.DeepEqual(got["github"], []any{"samlee"}) {
 		t.Errorf("person = %s", out)
 	}
 	if _, ok := got["email"]; ok {

@@ -32,7 +32,7 @@ func names(r result) []string {
 func TestListPeopleScenarios(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.person(store.NewPerson{Name: "Sam Lee", Email: "sam@example.com", Notes: "Owns the billing service", PrivateNotes: "Ready for a lead role"})
+	e.person(store.NewPerson{Name: "Sam Lee", Emails: []string{"sam@example.com"}, Notes: "Owns the billing service", PrivateNotes: "Ready for a lead role"})
 	e.person(store.NewPerson{Name: "Alex Kim"})
 	jo := e.person(store.NewPerson{Name: "Jo Park"})
 	if err := e.st.DeletePerson(context.Background(), jo); err != nil {
@@ -110,11 +110,11 @@ func TestListPeopleScenarios(t *testing.T) {
 func TestAddPersonScenarios(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.person(store.NewPerson{Name: "Sam Lee", Email: "sam@example.com"})
+	e.person(store.NewPerson{Name: "Sam Lee", Emails: []string{"sam@example.com"}})
 
-	t.Run("seeding from a roster", func(t *testing.T) {
-		r := e.call("add_person", `{"name":"Alex Kim","email":"alex@example.com","notes":"Owns the billing service"}`)
-		if r.isError || r.get("email") != "alex@example.com" || r.get("notes") != "Owns the billing service" {
+	t.Run("Seeding from a roster", func(t *testing.T) {
+		r := e.call("add_person", `{"name":"Alex Kim","email":["alex@example.com"],"notes":"Owns the billing service"}`)
+		if r.isError || !reflect.DeepEqual(r.get("email"), []any{"alex@example.com"}) || r.get("notes") != "Owns the billing service" {
 			t.Fatalf("answered %s", r.text)
 		}
 		if _, ok := r.structured["private_notes"]; ok {
@@ -122,8 +122,8 @@ func TestAddPersonScenarios(t *testing.T) {
 		}
 	})
 
-	t.Run("email already held", func(t *testing.T) {
-		refused(t, e.call("add_person", `{"name":"Jo Park","email":"SAM@example.com"}`), errs.PersonExists, "email")
+	t.Run("Email already held", func(t *testing.T) {
+		refused(t, e.call("add_person", `{"name":"Jo Park","email":["SAM@example.com"]}`), errs.PersonExists, "email")
 		if _, err := e.st.PersonByName(context.Background(), "Jo Park"); err == nil {
 			t.Error("the person was added")
 		}
@@ -150,10 +150,11 @@ func TestUpdatePersonScenarios(t *testing.T) {
 		return e.call("update_person", `{"id":`+itoa(id)+`,`+fields+`}`)
 	}
 
-	t.Run("filling in an id", func(t *testing.T) {
+	t.Run("Filling in an id", func(t *testing.T) {
 		id := newSam()
-		r := update(id, `"slack_id":"u0123abcd"`)
-		if r.isError || r.get("slack_id") != "U0123ABCD" || r.get("notes") != "Owns billing" {
+		read := e.backdate("people", id)
+		r := update(id, `"slack_id":["u0123abcd"],"if_updated_at":"`+read+`"`)
+		if r.isError || !reflect.DeepEqual(r.get("slack_id"), []any{"U0123ABCD"}) || r.get("notes") != "Owns billing" {
 			t.Fatalf("answered %s", r.text)
 		}
 		if p, _ := e.st.GetPerson(ctx, id); p.PrivateNotes != "Ready for a lead role" {
@@ -186,11 +187,20 @@ func TestUpdatePersonScenarios(t *testing.T) {
 		refused(t, update(newSam(), `"notes":"Prefers calls"`), errs.Invalid, "if_updated_at")
 	})
 
-	t.Run("clearing an identity", func(t *testing.T) {
-		id := e.person(store.NewPerson{Name: "Alex Kim", GitHub: "alexkim", SlackID: "U0123ALEX"})
-		r := update(id, `"github":null`)
-		if r.isError || r.get("github") != "" || r.get("slack_id") != "U0123ALEX" {
+	t.Run("Clearing an identity", func(t *testing.T) {
+		id := e.person(store.NewPerson{Name: "Alex Kim", GitHubLogins: []string{"alexkim"}, SlackIDs: []string{"U0123ALEX"}})
+		read := e.backdate("people", id)
+		r := update(id, `"github":null,"if_updated_at":"`+read+`"`)
+		if github, _ := r.get("github").([]any); r.isError || github == nil || len(github) != 0 || !reflect.DeepEqual(r.get("slack_id"), []any{"U0123ALEX"}) {
 			t.Errorf("answered %s, want no GitHub login and the Slack id kept", r.text)
+		}
+	})
+
+	t.Run("Ids without a read time", func(t *testing.T) {
+		id := newSam()
+		refused(t, update(id, `"github":["samlee"]`), errs.Invalid, "if_updated_at")
+		if p, _ := e.st.GetPerson(ctx, id); len(p.GitHubLogins) != 0 {
+			t.Errorf("GitHub logins = %q, want none", p.GitHubLogins)
 		}
 	})
 

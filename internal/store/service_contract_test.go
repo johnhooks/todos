@@ -175,12 +175,13 @@ func TestServicesAgree(t *testing.T) {
 			return ignore(s.PurgeProject(ctx, 1))
 		}},
 		{"create person", "", func(ctx context.Context, s store.Service) (any, error) {
-			return s.CreatePerson(ctx, store.NewPerson{Name: "Sam Lee", Email: "sam@example.com", GitHub: "@samlee",
-				LinearID: "0f8b2c4e-3d1a-4b5c-9e7f-1a2b3c4d5e6f", SlackID: "u0123abcd", Notes: "Prefers async reviews.",
+			return s.CreatePerson(ctx, store.NewPerson{Name: "Sam Lee", Emails: []string{"sam@example.com", "sam@home.example"},
+				GitHubLogins: []string{"@samlee"}, LinearIDs: []string{"0f8b2c4e-3d1a-4b5c-9e7f-1a2b3c4d5e6f"}, SlackIDs: []string{"u0123abcd"},
+				Notes:        "Prefers async reviews.",
 				PrivateNotes: "Ready for a lead role."})
 		}},
 		{"refuse a taken email", errs.PersonExists, func(ctx context.Context, s store.Service) (any, error) {
-			return s.CreatePerson(ctx, store.NewPerson{Name: "Alex Kim", Email: "SAM@example.com"})
+			return s.CreatePerson(ctx, store.NewPerson{Name: "Alex Kim", Emails: []string{"SAM@example.com"}})
 		}},
 		{"get person", "", func(ctx context.Context, s store.Service) (any, error) { return s.GetPerson(ctx, 2) }},
 		{"person by name", "", func(ctx context.Context, s store.Service) (any, error) { return s.PersonByName(ctx, "SAM LEE") }},
@@ -189,7 +190,7 @@ func TestServicesAgree(t *testing.T) {
 			return s.ListPeople(ctx, query.View{Filters: []query.Filter{query.Is("github", "@SamLee")}})
 		}},
 		{"update person", "", func(ctx context.Context, s store.Service) (any, error) {
-			return s.UpdatePerson(ctx, 2, store.PersonPatch{GitHub: ptr(""), Notes: ptr("Prefers calls."), PrivateNotes: ptr("")})
+			return s.UpdatePerson(ctx, 2, store.PersonPatch{GitHubLogins: &[]string{}, Notes: ptr("Prefers calls."), PrivateNotes: ptr("")})
 		}},
 		{"refuse a stale person update", errs.PersonStale, func(ctx context.Context, s store.Service) (any, error) {
 			return s.UpdatePerson(ctx, 2, store.PersonPatch{Notes: ptr("stale"), IfUpdatedAt: ptr(at.Add(-time.Hour))})

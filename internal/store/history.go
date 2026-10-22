@@ -208,15 +208,15 @@ func (r projectRow) fields() map[string]any {
 }
 
 func (r personRow) fields() map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"name":          nullString(r.Name),
-		"email":         nullString(r.Email),
-		"github":        nullString(r.GitHub),
-		"linear_id":     nullString(r.LinearID),
-		"slack_id":      nullString(r.SlackID),
 		"notes":         nullString(r.Notes),
 		"private_notes": nullString(r.PrivateNotes),
 	}
+	for i, sv := range services {
+		out[sv.field] = r.IDs[i].orNil()
+	}
+	return out
 }
 
 // diffFields returns [old, new] for every field whose value differs.

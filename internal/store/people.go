@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,16 +17,16 @@ import (
 	"todos/internal/query"
 )
 
-// Person is someone issues wait on or are owed to, known by an id in each
-// service the work lives in. Email and GitHub login are kept as written.
+// Person is someone issues wait on or are owed to, known by their ids in each
+// service the work lives in. Each list is ordered ignoring case.
 type Person struct {
-	ID       int64
-	Name     string
-	Email    string
-	GitHub   string
-	LinearID string // lowercase
-	SlackID  string // capitals
-	Notes    string
+	ID           int64
+	Name         string
+	Emails       []string // as written
+	GitHubLogins []string // as written
+	LinearIDs    []string // lowercase
+	SlackIDs     []string // capitals
+	Notes        string
 	// PrivateNotes are the owner's alone: no search reads them, and no tool
 	// that serves an agent passes them on.
 	PrivateNotes string
@@ -36,53 +37,114 @@ type Person struct {
 
 type NewPerson struct {
 	Name         string
-	Email        string
-	GitHub       string
-	LinearID     string
-	SlackID      string
+	Emails       []string
+	GitHubLogins []string
+	LinearIDs    []string
+	SlackIDs     []string
 	Notes        string
 	PrivateNotes string
 }
 
-// PersonPatch changes the fields it sets; an empty identity or notes clears it.
+// PersonPatch changes the fields it sets. A list of ids replaces that
+// service's whole list; an empty list, or empty notes, clears it.
 type PersonPatch struct {
 	Name         *string
-	Email        *string
-	GitHub       *string
-	LinearID     *string
-	SlackID      *string
+	Emails       *[]string
+	GitHubLogins *[]string
+	LinearIDs    *[]string
+	SlackIDs     *[]string
 	Notes        *string
 	PrivateNotes *string
 	IfUpdatedAt  *time.Time
 }
 
+// The lists of ids each type holds, in the order of services.
+
+func (p *Person) lists() [len(services)]*[]string {
+	return [...]*[]string{&p.Emails, &p.GitHubLogins, &p.LinearIDs, &p.SlackIDs}
+}
+
+func (in NewPerson) lists() [len(services)]*[]string {
+	return [...]*[]string{&in.Emails, &in.GitHubLogins, &in.LinearIDs, &in.SlackIDs}
+}
+
+func (p PersonPatch) lists() [len(services)]*[]string {
+	return [...]*[]string{p.Emails, p.GitHubLogins, p.LinearIDs, p.SlackIDs}
+}
+
 type personRow struct {
 	Name         string
-	Email        string
-	GitHub       string
-	LinearID     string
-	SlackID      string
+	IDs          [len(services)]identityList
 	Notes        string
 	PrivateNotes string
 	DeletedAt    string
 }
 
+// service is one the work lives in. The rules, the writes, the people view
+// and search all range over services, so another is one more entry.
+type service struct {
+	field string // in the API and in history
+	name  string // in person_identities
+	label string // starting a message
+	noun  string // within one
+	form  string // what a value must look like
+	// normal checks a value and returns its stored form.
+	normal func(string) (string, bool)
+	// key is what a value is matched by, written or stored.
+	key func(string) string
+}
+
+var services = [...]service{
+	{"email", "email", "Email", "email", "an address such as sam@example.com", normalEmail, fold},
+	{"github", "github", "GitHub login", "GitHub login", "1 to 39 letters, digits and single hyphens", normalGitHub,
+		func(v string) string { return fold(strings.TrimPrefix(v, "@")) }},
+	{"linear_id", "linear", "Linear id", "Linear id", "a UUID", normalLinearID, strings.ToLower},
+	{"slack_id", "slack", "Slack id", "Slack id", "a member id such as U0123ABCD", normalSlackID, strings.ToUpper},
+}
+
+// identityList is a person's values in one service, ordered by key and joined
+// by line breaks, which no value holds, so personRow stays comparable.
+type identityList string
+
+func newIdentityList(sv service, values []string) identityList {
+	slices.SortFunc(values, func(a, b string) int { return strings.Compare(sv.key(a), sv.key(b)) })
+	return identityList(strings.Join(values, "\n"))
+}
+
+func (l identityList) values() []string {
+	if l == "" {
+		return nil
+	}
+	return strings.Split(string(l), "\n")
+}
+
+// MarshalJSON writes the list as an array, as history records it.
+func (l identityList) MarshalJSON() ([]byte, error) { return jsonv2.Marshal(l.values()) }
+
+// orNil is the list as history records a field: nil when empty.
+func (l identityList) orNil() any {
+	if l == "" {
+		return nil
+	}
+	return l
+}
+
 func (s *Store) CreatePerson(ctx context.Context, in NewPerson) (Person, error) {
 	var id int64
 	err := s.write(ctx, "create_person", func(tx *sql.Tx, now string) (bool, error) {
-		row := personRow{Name: in.Name, Email: in.Email, GitHub: in.GitHub, LinearID: in.LinearID, SlackID: in.SlackID, Notes: in.Notes, PrivateNotes: in.PrivateNotes}
-		if err := applyPersonRules(ctx, tx, 0, &personRow{}, &row, true); err != nil {
+		row := personRow{Name: in.Name, Notes: in.Notes, PrivateNotes: in.PrivateNotes}
+		if err := applyPersonRules(ctx, tx, 0, &personRow{}, &row, in.lists(), true); err != nil {
 			return false, err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO people
-			(name, name_key, email, email_key, github, github_key, linear_id, slack_id, notes, private_notes, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			row.Name, fold(row.Name), nullString(row.Email), nullString(fold(row.Email)), nullString(row.GitHub), nullString(fold(row.GitHub)),
-			nullString(row.LinearID), nullString(row.SlackID), row.Notes, row.PrivateNotes, now, now)
+		res, err := tx.ExecContext(ctx, `INSERT INTO people (name, name_key, notes, private_notes, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?)`, row.Name, fold(row.Name), row.Notes, row.PrivateNotes, now, now)
 		if err != nil {
 			return false, fmt.Errorf("could not insert person, %w", err)
 		}
 		if id, err = res.LastInsertId(); err != nil {
+			return false, err
+		}
+		if err := saveIdentities(ctx, tx, id, personRow{}, row); err != nil {
 			return false, err
 		}
 		return true, record(ctx, tx, changeRow{kind: PersonCreated, personID: id, fields: diffFields(personRow{}.fields(), row.fields())})
@@ -111,25 +173,25 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) (Pers
 			from *string
 			to   *string
 		}{
-			{p.Name, &row.Name}, {p.Email, &row.Email}, {p.GitHub, &row.GitHub},
-			{p.LinearID, &row.LinearID}, {p.SlackID, &row.SlackID}, {p.Notes, &row.Notes}, {p.PrivateNotes, &row.PrivateNotes},
+			{p.Name, &row.Name}, {p.Notes, &row.Notes}, {p.PrivateNotes, &row.PrivateNotes},
 		} {
 			if f.from != nil {
 				*f.to = *f.from
 			}
 		}
-		if err := applyPersonRules(ctx, tx, id, &old, &row, false); err != nil {
+		if err := applyPersonRules(ctx, tx, id, &old, &row, p.lists(), false); err != nil {
 			return false, err
 		}
 		if row == old {
 			return false, nil
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE people SET name = ?, name_key = ?, email = ?, email_key = ?, github = ?, github_key = ?,
-			linear_id = ?, slack_id = ?, notes = ?, private_notes = ?, updated_at = ? WHERE id = ?`,
-			row.Name, fold(row.Name), nullString(row.Email), nullString(fold(row.Email)), nullString(row.GitHub), nullString(fold(row.GitHub)),
-			nullString(row.LinearID), nullString(row.SlackID), row.Notes, row.PrivateNotes, now, id)
+		_, err = tx.ExecContext(ctx, `UPDATE people SET name = ?, name_key = ?, notes = ?, private_notes = ?, updated_at = ? WHERE id = ?`,
+			row.Name, fold(row.Name), row.Notes, row.PrivateNotes, now, id)
 		if err != nil {
 			return false, fmt.Errorf("could not update person, %w", err)
+		}
+		if err := saveIdentities(ctx, tx, id, old, row); err != nil {
+			return false, err
 		}
 		return true, record(ctx, tx, changeRow{kind: PersonUpdated, personID: id, fields: diffFields(old.fields(), row.fields())})
 	}, slog.Int64("person", id))
@@ -152,7 +214,9 @@ func personUnchangedSince(ctx context.Context, tx *sql.Tx, id int64, read time.T
 	return nil
 }
 
-func applyPersonRules(ctx context.Context, tx *sql.Tx, id int64, old, row *personRow, isNew bool) error {
+// applyPersonRules checks row against old. given holds the list of ids the
+// write gives for each service, nil for one it leaves alone.
+func applyPersonRules(ctx context.Context, tx *sql.Tx, id int64, old, row *personRow, given [len(services)]*[]string, isNew bool) error {
 	var err error
 	if row.Name, err = setLine(isNew, old.Name, "name", "Name", row.Name, true); err != nil {
 		return err
@@ -161,32 +225,12 @@ func applyPersonRules(ctx context.Context, tx *sql.Tx, id int64, old, row *perso
 	if (isNew || row.Name != old.Name) && allDigits(row.Name) {
 		return errs.Field("name", "Person name cannot be only digits; it would be read as an id.")
 	}
-	for _, f := range []struct {
-		field, label string
-		old          string
-		v            *string
-		normal       func(string) (string, bool)
-		form         string
-	}{
-		{"email", "Email", old.Email, &row.Email, normalEmail, "an address such as sam@example.com"},
-		{"github", "GitHub login", old.GitHub, &row.GitHub, normalGitHub, "1 to 39 letters, digits and single hyphens"},
-		{"linear_id", "Linear id", old.LinearID, &row.LinearID, normalLinearID, "a UUID"},
-		{"slack_id", "Slack id", old.SlackID, &row.SlackID, normalSlackID, "a member id such as U0123ABCD"},
-	} {
-		if !isNew && *f.v == f.old {
-			continue
-		}
-		v, err := singleLine(f.field, f.label, *f.v, false)
-		if err != nil {
-			return err
-		}
-		if v != "" {
-			var ok bool
-			if v, ok = f.normal(v); !ok {
-				return errs.Field(f.field, f.label+" must be "+f.form+".")
+	for i, sv := range services {
+		if given[i] != nil {
+			if row.IDs[i], err = identities(sv, old.IDs[i], *given[i]); err != nil {
+				return err
 			}
 		}
-		*f.v = v
 	}
 	if row.Notes, err = setText(isNew, old.Notes, "notes", "Notes", row.Notes); err != nil {
 		return err
@@ -197,29 +241,97 @@ func applyPersonRules(ctx context.Context, tx *sql.Tx, id int64, old, row *perso
 
 	// A deleted person keeps their name and identities until purged, so a
 	// restore cannot collide.
-	for _, c := range []struct {
-		field, column, key, held string
-	}{
-		{"name", "name_key", fold(row.Name), fmt.Sprintf("the name %q", row.Name)},
-		{"email", "email_key", fold(row.Email), fmt.Sprintf("the email %q", row.Email)},
-		{"github", "github_key", fold(row.GitHub), fmt.Sprintf("the GitHub login %q", row.GitHub)},
-		{"linear_id", "linear_id", row.LinearID, fmt.Sprintf("the Linear id %q", row.LinearID)},
-		{"slack_id", "slack_id", row.SlackID, fmt.Sprintf("the Slack id %q", row.SlackID)},
-	} {
-		if c.key == "" {
-			continue
+	var deleted sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT deleted_at FROM people WHERE name_key = ? AND id != ?`, fold(row.Name), id).Scan(&deleted)
+	if err := taken(err, deleted, "name", fmt.Sprintf("the name %q", row.Name)); err != nil {
+		return err
+	}
+	for i, sv := range services {
+		held := map[string]bool{}
+		for _, v := range old.IDs[i].values() {
+			held[sv.key(v)] = true
 		}
-		var deleted sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT deleted_at FROM people WHERE `+c.column+` = ? AND id != ?`, c.key, id).Scan(&deleted)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			continue
-		case err != nil:
-			return fmt.Errorf("could not check %s, %w", c.field, err)
-		case deleted.Valid:
-			return errs.NewField(errs.PersonExists, c.field, fmt.Sprintf("A deleted person has %s; restore or purge them.", c.held))
+		for _, v := range row.IDs[i].values() {
+			if held[sv.key(v)] {
+				continue
+			}
+			err := tx.QueryRowContext(ctx, `SELECT p.deleted_at FROM person_identities pi JOIN people p ON p.id = pi.person_id
+				WHERE pi.service = ? AND pi.value_key = ? AND pi.person_id != ?`, sv.name, sv.key(v), id).Scan(&deleted)
+			if err := taken(err, deleted, sv.field, fmt.Sprintf("the %s %q", sv.noun, v)); err != nil {
+				return err
+			}
 		}
-		return errs.NewField(errs.PersonExists, c.field, fmt.Sprintf("Another person has %s.", c.held))
+	}
+	return nil
+}
+
+// identities turns the values given for a service into the list stored. A
+// value given exactly as held is kept unchecked, as any stored value carried
+// over is; any other is checked and stored normalised, replacing a held one
+// with its key. A key given twice counts once, as first given.
+func identities(sv service, held identityList, given []string) (identityList, error) {
+	kept := map[string]bool{}
+	for _, v := range held.values() {
+		kept[v] = true
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range given {
+		if !kept[v] {
+			line, err := singleLine(sv.field, sv.label, v, false)
+			if err != nil {
+				return "", err
+			}
+			var ok bool
+			if v, ok = sv.normal(line); !ok {
+				return "", errs.Field(sv.field, sv.label+" must be "+sv.form+".")
+			}
+		}
+		if k := sv.key(v); !seen[k] {
+			seen[k] = true
+			out = append(out, v)
+		}
+	}
+	return newIdentityList(sv, out), nil
+}
+
+// taken reads a lookup for someone else holding a value: none found, or
+// person_exists saying whether they are deleted.
+func taken(err error, deleted sql.NullString, field, held string) error {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return fmt.Errorf("could not check %s, %w", field, err)
+	case deleted.Valid:
+		return errs.NewField(errs.PersonExists, field, fmt.Sprintf("A deleted person has %s; restore or purge them.", held))
+	}
+	return errs.NewField(errs.PersonExists, field, fmt.Sprintf("Another person has %s.", held))
+}
+
+// saveIdentities writes the values that left and joined each list between old
+// and row. A new spelling leaves and joins under one key, so deletes go first.
+func saveIdentities(ctx context.Context, tx *sql.Tx, id int64, old, row personRow) error {
+	for i, sv := range services {
+		was, now := old.IDs[i].values(), row.IDs[i].values()
+		for _, v := range was {
+			if slices.Contains(now, v) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM person_identities WHERE person_id = ? AND service = ? AND value_key = ?`,
+				id, sv.name, sv.key(v)); err != nil {
+				return fmt.Errorf("could not remove %s, %w", sv.noun, err)
+			}
+		}
+		for _, v := range now {
+			if slices.Contains(was, v) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO person_identities (person_id, service, value, value_key) VALUES (?, ?, ?, ?)`,
+				id, sv.name, v, sv.key(v)); err != nil {
+				return fmt.Errorf("could not add %s, %w", sv.noun, err)
+			}
+		}
 	}
 	return nil
 }
@@ -273,16 +385,23 @@ func (s *Store) PersonByName(ctx context.Context, name string) (_ Person, err er
 
 func loadPersonRow(ctx context.Context, q queryer, id int64) (personRow, error) {
 	var r personRow
-	var email, github, linear, slack, deleted sql.NullString
-	err := q.QueryRowContext(ctx, `SELECT name, email, github, linear_id, slack_id, notes, private_notes, deleted_at FROM people WHERE id = ?`, id).
-		Scan(&r.Name, &email, &github, &linear, &slack, &r.Notes, &r.PrivateNotes, &deleted)
+	var deleted sql.NullString
+	err := q.QueryRowContext(ctx, `SELECT name, notes, private_notes, deleted_at FROM people WHERE id = ?`, id).
+		Scan(&r.Name, &r.Notes, &r.PrivateNotes, &deleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, errs.New(errs.PersonNotFound, fmt.Sprintf("Person %d does not exist.", id))
 	}
 	if err != nil {
 		return r, fmt.Errorf("could not load person, %w", err)
 	}
-	r.Email, r.GitHub, r.LinearID, r.SlackID, r.DeletedAt = email.String, github.String, linear.String, slack.String, deleted.String
+	r.DeletedAt = deleted.String
+	lists, err := identitiesOf(ctx, q, []int64{id})
+	if err != nil {
+		return r, err
+	}
+	for i, sv := range services {
+		r.IDs[i] = newIdentityList(sv, lists[id][i])
+	}
 	return r, nil
 }
 
@@ -309,21 +428,70 @@ func deletedPerson(ctx context.Context, q queryer, id int64) (personRow, error) 
 	return r, nil
 }
 
-const personColumns = `p.id, p.name, p.email, p.github, p.linear_id, p.slack_id, p.notes, p.private_notes, p.created_at, p.updated_at, p.deleted_at`
+const personColumns = `p.id, p.name, p.notes, p.private_notes, p.created_at, p.updated_at, p.deleted_at`
 
 func scanPerson(sc interface{ Scan(...any) error }, extra ...any) (Person, error) {
 	var p Person
 	var created, updated string
-	var email, github, linear, slack, deleted sql.NullString
-	if err := sc.Scan(append([]any{&p.ID, &p.Name, &email, &github, &linear, &slack, &p.Notes, &p.PrivateNotes, &created, &updated, &deleted}, extra...)...); err != nil {
+	var deleted sql.NullString
+	if err := sc.Scan(append([]any{&p.ID, &p.Name, &p.Notes, &p.PrivateNotes, &created, &updated, &deleted}, extra...)...); err != nil {
 		return p, err
 	}
-	p.Email, p.GitHub, p.LinearID, p.SlackID = email.String, github.String, linear.String, slack.String
 	p.CreatedAt, p.UpdatedAt = parseTime(created), parseTime(updated)
 	if deleted.Valid {
 		p.DeletedAt = parseTime(deleted.String)
 	}
 	return p, nil
+}
+
+// identitiesOf returns the ids of each person in ids, in the order of
+// services, each list ordered by key.
+func identitiesOf(ctx context.Context, q queryer, ids []int64) (map[int64][len(services)][]string, error) {
+	index := map[string]int{}
+	for i, sv := range services {
+		index[sv.name] = i
+	}
+	out := map[int64][len(services)][]string{}
+	for batch := range slices.Chunk(ids, batchSize) {
+		rows, err := q.QueryContext(ctx, `SELECT person_id, service, value FROM person_identities
+			WHERE person_id IN (`+placeholders(len(batch))+`) ORDER BY person_id, service, value_key`, anys(batch)...)
+		if err != nil {
+			return nil, fmt.Errorf("could not load identities, %w", err)
+		}
+		for rows.Next() {
+			var id int64
+			var svc, v string
+			if err := rows.Scan(&id, &svc, &v); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("could not read identity, %w", err)
+			}
+			lists := out[id]
+			lists[index[svc]] = append(lists[index[svc]], v)
+			out[id] = lists
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, fmt.Errorf("could not load identities, %w", err)
+		}
+	}
+	return out, nil
+}
+
+// withIdentities fills in the ids of each person in ps.
+func (s *Store) withIdentities(ctx context.Context, ps []Person) error {
+	ids := make([]int64, len(ps))
+	for i, p := range ps {
+		ids[i] = p.ID
+	}
+	lists, err := identitiesOf(ctx, s.db, ids)
+	if err != nil {
+		return err
+	}
+	for i := range ps {
+		for j, l := range ps[i].lists() {
+			*l = lists[ps[i].ID][j]
+		}
+	}
+	return nil
 }
 
 func (s *Store) GetPerson(ctx context.Context, id int64) (_ Person, err error) {
@@ -339,7 +507,11 @@ func (s *Store) person(ctx context.Context, id int64) (Person, error) {
 	if err != nil {
 		return p, errs.Unexpected(fmt.Errorf("could not get person, %w", err), slog.Int64("person", id))
 	}
-	return p, nil
+	one := []Person{p}
+	if err := s.withIdentities(ctx, one); err != nil {
+		return p, errs.Unexpected(err, slog.Int64("person", id))
+	}
+	return one[0], nil
 }
 
 // ListPeople returns the page of people the view asks for; see personView
@@ -385,6 +557,9 @@ func (s *Store) ListPeople(ctx context.Context, v query.View) (_ query.Page[Pers
 	}
 	if err := rows.Err(); err != nil {
 		return query.Page[Person]{}, errs.Unexpected(fmt.Errorf("could not list people, %w", err), attrs...)
+	}
+	if err := s.withIdentities(ctx, out); err != nil {
+		return query.Page[Person]{}, errs.Unexpected(err, attrs...)
 	}
 	// A page past the end has no rows to carry the count.
 	if len(out) == 0 && c.Offset > 0 {
@@ -456,6 +631,9 @@ func (s *Store) PurgePerson(ctx context.Context, id int64) error {
 			if err := saveIssue(ctx, tx, issue.(int64), old, row, now); err != nil {
 				return false, err
 			}
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM person_identities WHERE person_id = ?`, id); err != nil {
+			return false, fmt.Errorf("could not purge identities, %w", err)
 		}
 		// Only person events set person_id, so their issues' events stay.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM changes WHERE person_id = ?`, id); err != nil {

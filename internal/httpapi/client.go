@@ -389,8 +389,8 @@ func (c *Client) PurgeProject(ctx context.Context, id int64) error {
 }
 
 func (c *Client) CreatePerson(ctx context.Context, in store.NewPerson) (store.Person, error) {
-	body := newPersonBody{meta: metaOf(ctx), Name: in.Name, Email: in.Email, GitHub: in.GitHub, LinearID: in.LinearID, SlackID: in.SlackID,
-		Notes: in.Notes, PrivateNotes: in.PrivateNotes}
+	body := newPersonBody{meta: metaOf(ctx), Name: in.Name, Email: in.Emails, GitHub: in.GitHubLogins, LinearID: in.LinearIDs,
+		SlackID: in.SlackIDs, Notes: in.Notes, PrivateNotes: in.PrivateNotes}
 	var j personJSON
 	err := c.do(ctx, "create_person", http.MethodPost, "/api/people", nil, body, &j)
 	return j.store(), err
@@ -420,8 +420,8 @@ func (c *Client) ListPeople(ctx context.Context, v query.View) (query.Page[store
 
 func (c *Client) UpdatePerson(ctx context.Context, id int64, p store.PersonPatch) (store.Person, error) {
 	body := personPatchBody{
-		meta: metaOf(ctx), Name: given(p.Name), Email: given(p.Email), GitHub: given(p.GitHub),
-		LinearID: given(p.LinearID), SlackID: given(p.SlackID), Notes: given(p.Notes), PrivateNotes: given(p.PrivateNotes),
+		meta: metaOf(ctx), Name: given(p.Name), Email: given(p.Emails), GitHub: given(p.GitHubLogins),
+		LinearID: given(p.LinearIDs), SlackID: given(p.SlackIDs), Notes: given(p.Notes), PrivateNotes: given(p.PrivateNotes),
 	}
 	if p.IfUpdatedAt != nil {
 		body.IfUpdatedAt = some(p.IfUpdatedAt.Format(time.RFC3339Nano))

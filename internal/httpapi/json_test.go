@@ -82,8 +82,8 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 		TargetOn: "2026-12-01", CreatedAt: t0, UpdatedAt: t1, ClosedAt: t1, DeletedAt: t1, OpenIssues: 2, ClosedIssues: 1,
 	}
 	person := store.Person{
-		ID: 5, Name: "Sam Lee", Email: "sam@example.com", GitHub: "samlee", LinearID: "0f8b2c4e-3d1a-4b5c-9e7f-1a2b3c4d5e6f",
-		SlackID: "U0123ABCD", Notes: "Prefers async reviews.", PrivateNotes: "Ready for a lead role.", CreatedAt: t0, UpdatedAt: t1, DeletedAt: t1,
+		ID: 5, Name: "Sam Lee", Emails: []string{"sam@example.com", "sam@home.example"}, GitHubLogins: []string{"samlee"},
+		LinearIDs: []string{"0f8b2c4e-3d1a-4b5c-9e7f-1a2b3c4d5e6f"}, SlackIDs: []string{"U0123ABCD"}, Notes: "Prefers async reviews.", PrivateNotes: "Ready for a lead role.", CreatedAt: t0, UpdatedAt: t1, DeletedAt: t1,
 	}
 	changeset := store.Changeset{
 		ID: 8, At: t1, Op: "update_issue", Via: "cli", Reason: "shipped",
