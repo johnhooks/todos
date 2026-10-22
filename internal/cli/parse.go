@@ -85,6 +85,27 @@ func personID(ctx context.Context, s store.People, ref string) (int64, error) {
 	return p.ID, nil
 }
 
+// personIDs resolves the people a repeatable flag names. One empty value
+// gives no one, which clears the field; an empty value among others is a
+// usage error, so it is never read as one of them.
+func personIDs(ctx context.Context, s store.People, flag string, refs []string) ([]int64, error) {
+	if len(refs) == 1 && strings.TrimSpace(refs[0]) == "" {
+		return []int64{}, nil
+	}
+	ids := make([]int64, 0, len(refs))
+	for _, ref := range refs {
+		if strings.TrimSpace(ref) == "" {
+			return nil, usagef("--%s has an empty value among others; give it alone to clear", flag)
+		}
+		id, err := personID(ctx, s, ref)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 // text returns v, or standard input when v is "-", for long notes and comments.
 func (a *app) text(v string) (string, error) {
 	if v != "-" {

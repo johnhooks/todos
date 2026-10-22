@@ -72,6 +72,7 @@ func listFixture(t *testing.T) (*Store, *clock, map[string]Issue) {
 	s, c := newTestStore(t)
 	c.t = time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
 	proj := mustProject(t, s, "Billing migration")
+	mustRoster(t, s)
 	m := map[string]Issue{}
 	add := func(name string, in NewIssue) {
 		in.Title = name
@@ -79,9 +80,9 @@ func listFixture(t *testing.T) (*Store, *clock, map[string]Issue) {
 		c.advance(time.Minute)
 	}
 	add("Rebase the stacked PR", NewIssue{Notes: "after review"})
-	add("Reply on ABC-123", NewIssue{Notes: "mention the REBASE plan", Priority: PriorityHigh, OwedTo: "Sam"})
-	add("Confirm CI run", NewIssue{Status: StatusWaiting, WaitingOn: "QA", DueOn: "2026-10-20"})
-	add("Ship 50% rollout", NewIssue{DueOn: "2026-10-25", ProjectID: ptr(proj.ID)})
+	add("Reply on ABC-123", NewIssue{Notes: "mention the REBASE plan", Priority: PriorityHigh, OwedTo: []int64{sam}})
+	add("Confirm CI run", NewIssue{Status: StatusWaiting, WaitingOn: []int64{qa}, DueOn: "2026-10-20"})
+	add("Ship 50% rollout", NewIssue{DueOn: "2026-10-25", ProjectID: ptr(proj.ID), OwedTo: []int64{qa}})
 	add("Ship 50 percent", NewIssue{})
 	add("Old done", NewIssue{Status: StatusDone})
 	add("Dropped", NewIssue{Status: StatusDropped})
@@ -142,8 +143,7 @@ func TestListIssueFilters(t *testing.T) {
 		{name: "all labels", view: view(query.IsAll("labels", []string{"review", "git"})), want: []string{"Rebase the stacked PR"}},
 		{name: "any of two labels", view: view(query.IsAny("labels", []string{"git", "review"})), want: []string{"Reply on ABC-123", "Rebase the stacked PR"}},
 		{name: "none of the labels", view: query.View{Search: "rebase", Filters: []query.Filter{query.IsNone("labels", []string{"review"})}}, want: []string{"Child of rebase"}},
-		{name: "person matches waiting on", view: view(query.Is("person", "qa")), want: []string{"Confirm CI run"}},
-		{name: "person matches owed to", view: view(query.Is("person", "SAM")), want: []string{"Reply on ABC-123"}},
+		{name: "Person filter", view: view(query.Is("person", qa)), want: []string{"Confirm CI run", "Ship 50% rollout"}},
 		{name: "priorities", view: view(query.IsAny("priority", []string{"urgent", "high"})), want: []string{"Urgent", "Reply on ABC-123"}},
 		{name: "no priority", view: view(query.Is("priority", "none")), want: []string{"Confirm CI run", "Ship 50% rollout", "Rebase the stacked PR", "Wakes today", "Child of rebase"}},
 		{name: "priority excluded", view: view(query.IsNone("priority", []string{"none"})), want: []string{"Urgent", "Reply on ABC-123"}},
@@ -213,11 +213,12 @@ func TestListRowExtrasAndOrder(t *testing.T) {
 
 	t.Run("sub-issue progress", func(t *testing.T) {
 		s, _ := newTestStore(t)
+		mustRoster(t, s)
 		parent := mustAdd(t, s, NewIssue{Title: "Roll out the config to every server"})
 		for i, st := range []Status{StatusDone, StatusDone, StatusDone, StatusDropped, StatusOpen, StatusOpen, StatusOpen, StatusOpen, StatusOpen} {
 			in := NewIssue{Title: "server", ParentID: parent.ID, Status: st}
 			if i == 4 {
-				in.Status, in.WaitingOn = StatusWaiting, "ops"
+				in.Status, in.WaitingOn = StatusWaiting, []int64{qa}
 			}
 			mustAdd(t, s, in)
 		}
@@ -227,6 +228,19 @@ func TestListRowExtrasAndOrder(t *testing.T) {
 		}
 		if len(got) != 1 || got[0].SubIssueCount != 9 || got[0].SubIssueClosedCount != 4 {
 			t.Errorf("got %d issues, progress %d/%d, want 4/9", len(got), got[0].SubIssueClosedCount, got[0].SubIssueCount)
+		}
+	})
+
+	t.Run("people", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		mustRoster(t, s)
+		mustAdd(t, s, NewIssue{Title: "a", Status: StatusWaiting, WaitingOn: []int64{sam}, OwedTo: []int64{alex}})
+		got, err := list(ctx, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || !sameIDs(got[0].WaitingOn, sam) || !sameIDs(got[0].OwedTo, alex) {
+			t.Errorf("got %+v, want waiting on Sam Lee and owed to Alex Kim", got)
 		}
 	})
 

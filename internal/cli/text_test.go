@@ -40,11 +40,14 @@ func TestTextOutputEscapes(t *testing.T) {
 	mustRun(t, "label", "1", "review")
 	mustRun(t, "comment", "1", "ok")
 	mustRun(t, "link", "1", "https://example.com/a")
+	addPeople(t, "QA")
 	mustRun(t, "wait", "1", "--on", "QA")
+	mustRun(t, "edit", "1", "--owed-to", "QA")
 	hostile := "'x' || char(27) || '[2K' || char(9) || 'y' || char(8238) || 'z'"
 	storeRaw(t,
-		`UPDATE issues SET title = `+hostile+`, owed_to = `+hostile+`, waiting_on = `+hostile+`, source = `+hostile+`,
+		`UPDATE issues SET title = `+hostile+`, source = `+hostile+`,
 			notes = 'line one' || char(10) || `+hostile+` WHERE id IN (1, 3)`,
+		`UPDATE people SET name = `+hostile+``,
 		`UPDATE projects SET name = `+hostile+`, description = `+hostile+``,
 		`UPDATE labels SET name = `+hostile+``,
 		`UPDATE comments SET body = `+hostile+``,

@@ -311,14 +311,18 @@ func TestNoContentInLog(t *testing.T) {
 	reject(err)
 	_, err = s.UpdateProject(ctx, p.ID, ProjectPatch{Name: ptr("renamed-zebra")})
 	must(err)
+	waiting, err := s.CreatePerson(ctx, NewPerson{Name: "waiting-zebra"})
+	must(err)
+	owed, err := s.CreatePerson(ctx, NewPerson{Name: "owed-zebra"})
+	must(err)
 	is, err := s.AddIssue(ctx, NewIssue{
-		Title: "title-zebra", Notes: "notes-zebra", Status: StatusWaiting, WaitingOn: "waiting-zebra",
-		OwedTo: "owed-zebra", Source: "source-zebra", ProjectID: &p.ID, Priority: PriorityHigh,
+		Title: "title-zebra", Notes: "notes-zebra", Status: StatusWaiting, WaitingOn: []int64{waiting.ID},
+		OwedTo: []int64{owed.ID}, Source: "source-zebra", ProjectID: &p.ID, Priority: PriorityHigh,
 	})
 	must(err)
 	_, err = s.AddIssue(ctx, NewIssue{Title: "title-zebra\nsecond line"})
 	reject(err)
-	_, err = s.UpdateIssue(ctx, is.ID, IssuePatch{Notes: ptr("notes-zebra again"), OwedTo: ptr("owed-zebra 2")})
+	_, err = s.UpdateIssue(ctx, is.ID, IssuePatch{Notes: ptr("notes-zebra again"), OwedTo: &[]int64{owed.ID, waiting.ID}})
 	must(err)
 	c, err := s.AddComment(ctx, is.ID, "comment-zebra")
 	must(err)
@@ -343,7 +347,7 @@ func TestNoContentInLog(t *testing.T) {
 
 	_, err = s.GetIssue(ctx, is.ID)
 	must(err)
-	_, err = s.ListIssues(ctx, query.View{Search: "title-zebra", Filters: []query.Filter{query.Is("person", "owed-zebra"), query.IsAny("labels", []string{"label-zebra"})}})
+	_, err = s.ListIssues(ctx, query.View{Search: "title-zebra", Filters: []query.Filter{query.Is("person", owed.ID), query.IsAny("labels", []string{"label-zebra"})}})
 	must(err)
 	_, err = s.GetProject(ctx, p.ID)
 	must(err)

@@ -191,7 +191,8 @@ func TestDuplicates(t *testing.T) {
 	}{
 		{name: "marking a duplicate", issue: 1, other: 2, wantStatus: StatusDropped},
 		{name: "waiting issue", setup: func(s *Store) {
-			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusWaiting), WaitingOn: ptr("QA")})
+			mustRoster(t, s)
+			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{qa}})
 		}, issue: 1, other: 2, wantStatus: StatusDropped},
 		{name: "done issue stays done", setup: func(s *Store) {
 			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusDone)})
@@ -294,7 +295,8 @@ func TestBlockedIssues(t *testing.T) {
 		}, wantFree: []string{"2 []", "3 []", "4 []"}},
 		{name: "blocker waiting", setup: func(s *Store) {
 			relate(t, s, 1, RelationBlocks, 2)
-			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusWaiting), WaitingOn: ptr("QA")})
+			mustRoster(t, s)
+			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{qa}})
 		}, wantBlocked: []string{"2 [1]"}, wantFree: []string{"1 []", "3 []", "4 []"}},
 		{name: "blocker deleted", setup: func(s *Store) {
 			relate(t, s, 1, RelationBlocks, 2)

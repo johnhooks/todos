@@ -62,9 +62,10 @@ func issueProps() map[string]any {
 		"notes":    map[string]any{"type": "string", "description": "Detail the title leaves out."},
 		"status":   map[string]any{"type": "string", "enum": store.Statuses(), "description": "waiting needs waiting_on; done and dropped close the issue."},
 		"priority": map[string]any{"type": "string", "enum": store.Priorities()},
-		"waiting_on": map[string]any{"type": "string",
-			"description": "Who the next move belongs to; only on a waiting issue."},
-		"owed_to":       map[string]any{"type": "string", "description": "Who the outcome is owed to."},
+		"waiting_on": map[string]any{"type": "array", "items": personID,
+			"description": "The ids of the people the next move belongs to, from list_people; only on a waiting issue."},
+		"owed_to": map[string]any{"type": "array", "items": personID,
+			"description": "The ids of the people the outcome is owed to, from list_people."},
 		"due_on":        map[string]any{"type": "string", "format": "date", "description": "When it is due, YYYY-MM-DD."},
 		"snoozed_until": map[string]any{"type": "string", "format": "date", "description": "Out of the default list until this date, YYYY-MM-DD."},
 		"parent_id":     map[string]any{"type": "integer", "minimum": 1, "description": "The parent issue's id, making this a sub-issue."},
@@ -72,6 +73,8 @@ func issueProps() map[string]any {
 		"reason":        reasonProp,
 	}
 }
+
+var personID = map[string]any{"type": "integer", "minimum": 1}
 
 var reasonProp = map[string]any{"type": "string", "description": "Why, in one line; kept in the issue's history."}
 
@@ -87,6 +90,7 @@ var addTodoTool = &mcp.Tool{
 
 func addSchema() json.RawMessage {
 	props := issueProps()
+	props["status"].(map[string]any)["description"] = "open, or waiting when waiting_on is given; done and dropped close the issue."
 	props["source"] = map[string]any{"type": "string", "description": "Where it was captured: the session's repository or directory."}
 	props["links"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 		"description": "URLs or absolute paths it came from: pull requests, tickets, threads, files."}
@@ -99,8 +103,8 @@ func (t tools) addTodo(ctx context.Context, args []byte) ([]byte, error) {
 		Notes        string         `json:"notes"`
 		Status       store.Status   `json:"status"`
 		Priority     store.Priority `json:"priority"`
-		WaitingOn    string         `json:"waiting_on"`
-		OwedTo       string         `json:"owed_to"`
+		WaitingOn    []int64        `json:"waiting_on"`
+		OwedTo       []int64        `json:"owed_to"`
 		DueOn        string         `json:"due_on"`
 		SnoozedUntil string         `json:"snoozed_until"`
 		Source       string         `json:"source"`
@@ -113,6 +117,10 @@ func (t tools) addTodo(ctx context.Context, args []byte) ([]byte, error) {
 		return nil, err
 	}
 	ctx = writing(ctx, in.Reason)
+	// As todos add --wait-on does, so an agent names the people and not also the status.
+	if len(in.WaitingOn) > 0 && in.Status == "" {
+		in.Status = store.StatusWaiting
+	}
 	is := store.NewIssue{
 		Title: in.Title, Notes: in.Notes, Status: in.Status, Priority: in.Priority,
 		WaitingOn: in.WaitingOn, OwedTo: in.OwedTo, DueOn: in.DueOn, SnoozedUntil: in.SnoozedUntil,
@@ -140,7 +148,8 @@ var cleared = []string{"notes", "priority", "owed_to", "due_on", "snoozed_until"
 var updateTodoTool = &mcp.Tool{
 	Name: "update_todo",
 	Description: "Change an issue on the todo list. Give only the fields to change; null clears " + either(cleared) +
-		", and a status other than waiting clears waiting_on. " +
+		", and a status other than waiting clears waiting_on. waiting_on and owed_to replace the whole list; an " +
+		"empty list clears either, as null does. " +
 		"if_updated_at is the issue's updated_at as last read, from get_todo, list_todos or a write's answer; " +
 		"if the issue has changed since, the update is refused as issue_stale: read it again, then retry. " +
 		"Close an issue, done or dropped, only when the owner says so. Answers with the issue as get_todo reads it.",
@@ -176,8 +185,8 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 		Status       *store.Status            `json:"status"`
 		Notes        optional[string]         `json:"notes"`
 		Priority     optional[store.Priority] `json:"priority"`
-		WaitingOn    optional[string]         `json:"waiting_on"`
-		OwedTo       optional[string]         `json:"owed_to"`
+		WaitingOn    optional[[]int64]        `json:"waiting_on"`
+		OwedTo       optional[[]int64]        `json:"owed_to"`
 		DueOn        optional[string]         `json:"due_on"`
 		SnoozedUntil optional[string]         `json:"snoozed_until"`
 		ParentID     optional[int64]          `json:"parent_id"`
@@ -198,7 +207,7 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 	ctx = writing(ctx, in.Reason)
 	p := store.IssuePatch{
 		Title: in.Title, Status: in.Status, Notes: in.Notes.orClear(""), Priority: in.Priority.orClear(store.PriorityNone),
-		WaitingOn: in.WaitingOn.orClear(""), OwedTo: in.OwedTo.orClear(""),
+		WaitingOn: in.WaitingOn.orClear([]int64{}), OwedTo: in.OwedTo.orClear([]int64{}),
 		DueOn: in.DueOn.orClear(""), SnoozedUntil: in.SnoozedUntil.orClear(""),
 		ParentID: in.ParentID.orClear(0), IfUpdatedAt: &seen,
 	}
@@ -255,7 +264,7 @@ var issueFields = []viewField{
 	{"project_id", idOps, "a project's id; null for no project"},
 	{"parent_id", idOps, "the parent issue's id; null for a top-level issue"},
 	{"labels", []query.Operator{query.OpIsAny, query.OpIsAll, query.OpIsNone}, "label names"},
-	{"person", []query.Operator{query.OpIs}, "who the issue waits on or is owed to"},
+	{"person", []query.Operator{query.OpIs}, "a person's id, from list_people, matching issues that wait on them or are owed to them"},
 	{"link", []query.Operator{query.OpIs}, "a link's URL or ref, such as acme/repo#12 or ABC-123"},
 	{"due_on", dateOps, "a date; is and is_not take only null, for no due date or any"},
 	{"created_at", dateOps, "a date or time; is and is_not take only null"},

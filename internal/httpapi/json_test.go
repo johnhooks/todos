@@ -22,8 +22,8 @@ var (
 func fullIssue(id int64) store.Issue {
 	return store.Issue{
 		ID: id, ParentID: 2, ProjectID: 3, ProjectName: "Billing migration", Title: "Review acme/repo#12",
-		Notes: "- [ ] read", Status: store.StatusDone, Priority: store.PriorityHigh, WaitingOn: "Sam",
-		OwedTo: "Ana", DueOn: "2026-10-20", SnoozedUntil: "2026-10-16", Source: "acme/repo#12",
+		Notes: "- [ ] read", Status: store.StatusDone, Priority: store.PriorityHigh,
+		WaitingOn: []store.PersonRef{{ID: 4, Name: "Sam Lee"}}, OwedTo: []store.PersonRef{{ID: 5, Name: "Ana"}, {ID: 6, Name: "Bo"}}, DueOn: "2026-10-20", SnoozedUntil: "2026-10-16", Source: "acme/repo#12",
 		CreatedAt: t0, UpdatedAt: t1, ClosedAt: t1, DeletedAt: t1, Labels: []string{"review", "q4"},
 		BlockedBy: []int64{7, 9}, SubIssueCount: 3, SubIssueClosedCount: 1,
 	}

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"todos/internal/errs"
@@ -65,8 +67,8 @@ type Issue struct {
 	Notes               string
 	Status              Status
 	Priority            Priority
-	WaitingOn           string
-	OwedTo              string
+	WaitingOn           []PersonRef // ordered by name
+	OwedTo              []PersonRef
 	DueOn               string
 	SnoozedUntil        string
 	Source              string
@@ -80,13 +82,19 @@ type Issue struct {
 	SubIssueClosedCount int
 }
 
+// PersonRef is a person on an issue.
+type PersonRef struct {
+	ID   int64
+	Name string
+}
+
 type NewIssue struct {
 	Title        string
 	Notes        string
 	Status       Status // default open
 	Priority     Priority
-	WaitingOn    string
-	OwedTo       string
+	WaitingOn    []int64 // person ids
+	OwedTo       []int64
 	DueOn        string
 	SnoozedUntil string
 	Source       string
@@ -97,14 +105,15 @@ type NewIssue struct {
 }
 
 // IssuePatch changes only the fields that are set. A pointer to the zero value
-// clears an optional field: "" for text and dates, 0 for ids, "none" for priority.
+// clears an optional field: "" for text and dates, 0 for ids, "none" for
+// priority, an empty slice for people. People are replaced as a whole set.
 type IssuePatch struct {
 	Title        *string
 	Notes        *string
 	Status       *Status
 	Priority     *Priority
-	WaitingOn    *string
-	OwedTo       *string
+	WaitingOn    *[]int64
+	OwedTo       *[]int64
 	DueOn        *string
 	SnoozedUntil *string
 	ParentID     *int64
@@ -120,8 +129,8 @@ type issueRow struct {
 	Notes        string
 	Status       Status
 	Priority     int
-	WaitingOn    string
-	OwedTo       string
+	WaitingOn    personSet
+	OwedTo       personSet
 	DueOn        string
 	SnoozedUntil string
 	Source       string
@@ -145,8 +154,8 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 			Title:        in.Title,
 			Notes:        in.Notes,
 			Status:       in.Status,
-			WaitingOn:    in.WaitingOn,
-			OwedTo:       in.OwedTo,
+			WaitingOn:    newPersonSet(in.WaitingOn),
+			OwedTo:       newPersonSet(in.OwedTo),
 			DueOn:        in.DueOn,
 			SnoozedUntil: in.SnoozedUntil,
 			Source:       in.Source,
@@ -176,20 +185,25 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 		}
 
 		old := issueRow{}
-		if err := applyIssueRules(&old, &row, true, explicit{waitingOn: in.WaitingOn != "", snooze: in.SnoozedUntil != ""}, now); err != nil {
+		if err := applyIssueRules(&old, &row, true, explicit{waitingOn: row.WaitingOn != "", snooze: in.SnoozedUntil != ""}, now); err != nil {
+			return false, err
+		}
+		if err := peopleExist(ctx, tx, old, row); err != nil {
 			return false, err
 		}
 
 		res, err := tx.ExecContext(ctx, `INSERT INTO issues
-			(parent_id, project_id, title, notes, status, priority, waiting_on, owed_to, due_on, snoozed_until, source, created_at, updated_at, closed_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			(parent_id, project_id, title, notes, status, priority, due_on, snoozed_until, source, created_at, updated_at, closed_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			nullInt(row.ParentID), nullInt(row.ProjectID), row.Title, row.Notes, string(row.Status), row.Priority,
-			nullString(row.WaitingOn), nullString(row.OwedTo), nullString(row.DueOn), nullString(row.SnoozedUntil),
-			row.Source, now, now, nullString(row.ClosedAt))
+			nullString(row.DueOn), nullString(row.SnoozedUntil), row.Source, now, now, nullString(row.ClosedAt))
 		if err != nil {
 			return false, fmt.Errorf("could not insert issue, %w", err)
 		}
 		if id, err = res.LastInsertId(); err != nil {
+			return false, err
+		}
+		if err := savePeople(ctx, tx, id, old, row); err != nil {
 			return false, err
 		}
 		if err := record(ctx, tx, changeRow{kind: IssueCreated, issueID: id, fields: diffFields(issueRow{}.fields(), row.fields())}); err != nil {
@@ -249,10 +263,10 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 			row.Priority = n
 		}
 		if p.WaitingOn != nil {
-			row.WaitingOn = *p.WaitingOn
+			row.WaitingOn = newPersonSet(*p.WaitingOn)
 		}
 		if p.OwedTo != nil {
-			row.OwedTo = *p.OwedTo
+			row.OwedTo = newPersonSet(*p.OwedTo)
 		}
 		if p.DueOn != nil {
 			row.DueOn = *p.DueOn
@@ -268,7 +282,7 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 		}
 
 		exp := explicit{
-			waitingOn: p.WaitingOn != nil && *p.WaitingOn != "",
+			waitingOn: p.WaitingOn != nil && len(*p.WaitingOn) > 0,
 			snooze:    p.SnoozedUntil != nil && *p.SnoozedUntil != "",
 		}
 		if err := applyIssueRules(&old, &row, false, exp, now); err != nil {
@@ -283,6 +297,9 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 			if err := projectExists(ctx, tx, row.ProjectID); err != nil {
 				return false, err
 			}
+		}
+		if err := peopleExist(ctx, tx, old, row); err != nil {
+			return false, err
 		}
 		if row == old {
 			return false, nil
@@ -312,14 +329,16 @@ func unchangedSince(ctx context.Context, tx *sql.Tx, id int64, read time.Time) e
 // saveIssue stores row over old and records the fields that changed.
 func saveIssue(ctx context.Context, tx *sql.Tx, id int64, old, row issueRow, now string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE issues SET
-		parent_id = ?, project_id = ?, title = ?, notes = ?, status = ?, priority = ?, waiting_on = ?,
-		owed_to = ?, due_on = ?, snoozed_until = ?, updated_at = ?, closed_at = ?
+		parent_id = ?, project_id = ?, title = ?, notes = ?, status = ?, priority = ?,
+		due_on = ?, snoozed_until = ?, updated_at = ?, closed_at = ?
 		WHERE id = ?`,
 		nullInt(row.ParentID), nullInt(row.ProjectID), row.Title, row.Notes, string(row.Status), row.Priority,
-		nullString(row.WaitingOn), nullString(row.OwedTo), nullString(row.DueOn), nullString(row.SnoozedUntil),
-		now, nullString(row.ClosedAt), id)
+		nullString(row.DueOn), nullString(row.SnoozedUntil), now, nullString(row.ClosedAt), id)
 	if err != nil {
 		return fmt.Errorf("could not update issue, %w", err)
+	}
+	if err := savePeople(ctx, tx, id, old, row); err != nil {
+		return err
 	}
 	return record(ctx, tx, changeRow{kind: IssueUpdated, issueID: id, fields: diffFields(old.fields(), row.fields())})
 }
@@ -333,12 +352,6 @@ func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now string) e
 	}
 	if !row.Status.valid() {
 		return errs.Field("status", "Status must be open, waiting, done or dropped.")
-	}
-	if row.WaitingOn, err = setLine(isNew, old.WaitingOn, "waiting_on", "Waiting on", row.WaitingOn, false); err != nil {
-		return err
-	}
-	if row.OwedTo, err = setLine(isNew, old.OwedTo, "owed_to", "Owed to", row.OwedTo, false); err != nil {
-		return err
 	}
 	if row.Source, err = setLine(isNew, old.Source, "source", "Source", row.Source, false); err != nil {
 		return err
@@ -381,12 +394,12 @@ func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now string) e
 func loadIssueRow(ctx context.Context, q queryer, id int64) (issueRow, error) {
 	var r issueRow
 	var parent, project sql.NullInt64
-	var waiting, owed, due, snooze, closed, deleted sql.NullString
+	var due, snooze, closed, deleted sql.NullString
 	var deletedWith sql.NullInt64
 	var status string
 	err := q.QueryRowContext(ctx, `SELECT parent_id, project_id, title, notes, status, priority,
-		waiting_on, owed_to, due_on, snoozed_until, source, closed_at, deleted_at, deleted_with FROM issues WHERE id = ?`, id).
-		Scan(&parent, &project, &r.Title, &r.Notes, &status, &r.Priority, &waiting, &owed, &due, &snooze, &r.Source, &closed, &deleted, &deletedWith)
+		due_on, snoozed_until, source, closed_at, deleted_at, deleted_with FROM issues WHERE id = ?`, id).
+		Scan(&parent, &project, &r.Title, &r.Notes, &status, &r.Priority, &due, &snooze, &r.Source, &closed, &deleted, &deletedWith)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, issueNotFound(id)
 	}
@@ -395,9 +408,25 @@ func loadIssueRow(ctx context.Context, q queryer, id int64) (issueRow, error) {
 	}
 	r.ParentID, r.ProjectID = parent.Int64, project.Int64
 	r.Status = Status(status)
-	r.WaitingOn, r.OwedTo, r.DueOn, r.SnoozedUntil, r.ClosedAt = waiting.String, owed.String, due.String, snooze.String, closed.String
+	r.DueOn, r.SnoozedUntil, r.ClosedAt = due.String, snooze.String, closed.String
 	r.DeletedAt, r.DeletedWith = deleted.String, deletedWith.Int64
-	return r, nil
+
+	rows, err := q.QueryContext(ctx, `SELECT role, person_id FROM issue_people WHERE issue_id = ?`, id)
+	if err != nil {
+		return r, fmt.Errorf("could not load people on issue, %w", err)
+	}
+	defer rows.Close()
+	sets := map[string][]int64{}
+	for rows.Next() {
+		var role string
+		var person int64
+		if err := rows.Scan(&role, &person); err != nil {
+			return r, fmt.Errorf("could not read person on issue, %w", err)
+		}
+		sets[role] = append(sets[role], person)
+	}
+	r.WaitingOn, r.OwedTo = newPersonSet(sets[roleWaitingOn]), newPersonSet(sets[roleOwedTo])
+	return r, rows.Err()
 }
 
 // liveIssue loads an issue for a write, refusing one that is deleted. Every
@@ -449,6 +478,104 @@ func checkParent(ctx context.Context, tx *sql.Tx, id, parentID int64) error {
 	}
 	if found > 0 {
 		return errs.NewField(errs.IssueCycle, "parent_id", fmt.Sprintf("Issue %d is a sub-issue of issue %d, so it cannot be its parent.", parentID, id))
+	}
+	return nil
+}
+
+// The roles of issue_people, named as the fields they fill.
+const (
+	roleWaitingOn = "waiting_on"
+	roleOwedTo    = "owed_to"
+)
+
+// personSet is the ids of an issue's people in one role, sorted and without
+// repeats, held as a string such as "3,5" so issueRow stays comparable.
+type personSet string
+
+func newPersonSet(ids []int64) personSet {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	parts := make([]string, 0, len(ids))
+	for _, id := range slices.Compact(ids) {
+		parts = append(parts, strconv.FormatInt(id, 10))
+	}
+	return personSet(strings.Join(parts, ","))
+}
+
+func (p personSet) ids() []int64 {
+	if p == "" {
+		return nil
+	}
+	parts := strings.Split(string(p), ",")
+	out := make([]int64, len(parts))
+	for i, part := range parts {
+		out[i], _ = strconv.ParseInt(part, 10, 64)
+	}
+	return out
+}
+
+// minus returns the ids in p that are not in q.
+func (p personSet) minus(q personSet) []int64 {
+	drop := q.ids()
+	return slices.DeleteFunc(p.ids(), func(id int64) bool { return slices.Contains(drop, id) })
+}
+
+// MarshalJSON writes the set as an array of ids, as history records it.
+func (p personSet) MarshalJSON() ([]byte, error) {
+	return []byte("[" + string(p) + "]"), nil
+}
+
+// orNil is the set as history records a field: nil when empty.
+func (p personSet) orNil() any {
+	if p == "" {
+		return nil
+	}
+	return p
+}
+
+// peopleExist checks the people row puts on the issue in a role old did not
+// give them. Those already in a role are carried over, so a deleted person
+// stays until purged.
+func peopleExist(ctx context.Context, tx *sql.Tx, old, row issueRow) error {
+	for _, r := range []struct {
+		role     string
+		old, new personSet
+	}{
+		{roleWaitingOn, old.WaitingOn, row.WaitingOn},
+		{roleOwedTo, old.OwedTo, row.OwedTo},
+	} {
+		for _, person := range r.new.minus(r.old) {
+			if _, err := livePerson(ctx, tx, person); err != nil {
+				var e *errs.Error
+				if errors.As(err, &e) && (e.Code == errs.PersonNotFound || e.Code == errs.PersonDeleted) {
+					return errs.NewField(e.Code, r.role, e.Msg)
+				}
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// savePeople writes the rows that left and joined each set between old and row.
+func savePeople(ctx context.Context, tx *sql.Tx, id int64, old, row issueRow) error {
+	for _, r := range []struct {
+		role     string
+		old, new personSet
+	}{
+		{roleWaitingOn, old.WaitingOn, row.WaitingOn},
+		{roleOwedTo, old.OwedTo, row.OwedTo},
+	} {
+		for _, person := range r.old.minus(r.new) {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM issue_people WHERE issue_id = ? AND role = ? AND person_id = ?`, id, r.role, person); err != nil {
+				return fmt.Errorf("could not take person off issue, %w", err)
+			}
+		}
+		for _, person := range r.new.minus(r.old) {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO issue_people (issue_id, person_id, role) VALUES (?, ?, ?)`, id, person, r.role); err != nil {
+				return fmt.Errorf("could not put person on issue, %w", err)
+			}
+		}
 	}
 	return nil
 }

@@ -5,7 +5,6 @@ package httpapi
 import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"strconv"
 	"time"
 
 	"todos/internal/links"
@@ -18,27 +17,32 @@ import (
 // times are null; empty text is "". Each type converts both ways.
 
 type issueJSON struct {
-	ID                  int64      `json:"id"`
-	ParentID            *int64     `json:"parent_id"`
-	ProjectID           *int64     `json:"project_id"`
-	Project             string     `json:"project"`
-	Title               string     `json:"title"`
-	Notes               string     `json:"notes"`
-	Status              string     `json:"status"`
-	Priority            string     `json:"priority"`
-	WaitingOn           string     `json:"waiting_on"`
-	OwedTo              string     `json:"owed_to"`
-	DueOn               string     `json:"due_on"`
-	SnoozedUntil        string     `json:"snoozed_until"`
-	Source              string     `json:"source"`
-	Labels              []string   `json:"labels"`
-	BlockedBy           []int64    `json:"blocked_by"`
-	SubIssueCount       int        `json:"sub_issue_count"`
-	SubIssueClosedCount int        `json:"sub_issue_closed_count"`
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
-	ClosedAt            *time.Time `json:"closed_at"`
-	DeletedAt           *time.Time `json:"deleted_at"`
+	ID                  int64           `json:"id"`
+	ParentID            *int64          `json:"parent_id"`
+	ProjectID           *int64          `json:"project_id"`
+	Project             string          `json:"project"`
+	Title               string          `json:"title"`
+	Notes               string          `json:"notes"`
+	Status              string          `json:"status"`
+	Priority            string          `json:"priority"`
+	WaitingOn           []personRefJSON `json:"waiting_on"`
+	OwedTo              []personRefJSON `json:"owed_to"`
+	DueOn               string          `json:"due_on"`
+	SnoozedUntil        string          `json:"snoozed_until"`
+	Source              string          `json:"source"`
+	Labels              []string        `json:"labels"`
+	BlockedBy           []int64         `json:"blocked_by"`
+	SubIssueCount       int             `json:"sub_issue_count"`
+	SubIssueClosedCount int             `json:"sub_issue_closed_count"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+	ClosedAt            *time.Time      `json:"closed_at"`
+	DeletedAt           *time.Time      `json:"deleted_at"`
+}
+
+type personRefJSON struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 type issueDetailJSON struct {
@@ -196,7 +200,7 @@ func toIssue(is store.Issue) issueJSON {
 	return issueJSON{
 		ID: is.ID, ParentID: nullID(is.ParentID), ProjectID: nullID(is.ProjectID), Project: is.ProjectName,
 		Title: is.Title, Notes: is.Notes, Status: string(is.Status), Priority: string(is.Priority),
-		WaitingOn: is.WaitingOn, OwedTo: is.OwedTo, DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
+		WaitingOn: each(is.WaitingOn, toPersonRef), OwedTo: each(is.OwedTo, toPersonRef), DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
 		Source: is.Source, Labels: list(is.Labels), BlockedBy: list(is.BlockedBy),
 		SubIssueCount: is.SubIssueCount, SubIssueClosedCount: is.SubIssueClosedCount,
 		CreatedAt: is.CreatedAt.UTC(), UpdatedAt: is.UpdatedAt.UTC(),
@@ -208,13 +212,18 @@ func (j issueJSON) store() store.Issue {
 	return store.Issue{
 		ID: j.ID, ParentID: fromID(j.ParentID), ProjectID: fromID(j.ProjectID), ProjectName: j.Project,
 		Title: j.Title, Notes: j.Notes, Status: store.Status(j.Status), Priority: store.Priority(j.Priority),
-		WaitingOn: j.WaitingOn, OwedTo: j.OwedTo, DueOn: j.DueOn, SnoozedUntil: j.SnoozedUntil,
+		WaitingOn: nonEmpty(each(j.WaitingOn, personRefJSON.store)), OwedTo: nonEmpty(each(j.OwedTo, personRefJSON.store)),
+		DueOn: j.DueOn, SnoozedUntil: j.SnoozedUntil,
 		Source: j.Source, Labels: nonEmpty(j.Labels), BlockedBy: nonEmpty(j.BlockedBy),
 		SubIssueCount: j.SubIssueCount, SubIssueClosedCount: j.SubIssueClosedCount,
 		CreatedAt: j.CreatedAt.UTC(), UpdatedAt: j.UpdatedAt.UTC(),
 		ClosedAt: fromWhen(j.ClosedAt), DeletedAt: fromWhen(j.DeletedAt),
 	}
 }
+
+func toPersonRef(p store.PersonRef) personRefJSON { return personRefJSON{ID: p.ID, Name: p.Name} }
+
+func (j personRefJSON) store() store.PersonRef { return store.PersonRef{ID: j.ID, Name: j.Name} }
 
 func toDetail(d store.IssueDetail) issueDetailJSON {
 	o := issueDetailJSON{
@@ -355,9 +364,9 @@ func fromPage[J, T any](p pageJSON[J], f func(J) T) query.Page[T] {
 	return query.Page[T]{Items: each(p.Items, f), Total: p.Total, Page: p.Page, PerPage: p.PerPage, TotalPages: p.TotalPages, View: p.View}
 }
 
-// fieldPair is a field's value before and after. It reads whole numbers back
-// as int64, as the store does, so an id compares with the store's own types
-// instead of arriving as float64.
+// fieldPair is a field's value before and after, read back as the store reads
+// it, so an id compares with the store's own types instead of arriving as
+// float64.
 type fieldPair [2]any
 
 func (p *fieldPair) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
@@ -366,19 +375,8 @@ func (p *fieldPair) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	for i, v := range raw {
-		if v.Kind() == '0' {
-			if whole, err := strconv.ParseInt(string(v), 10, 64); err == nil {
-				p[i] = whole
-				continue
-			}
-			f, err := strconv.ParseFloat(string(v), 64)
-			if err != nil {
-				return err
-			}
-			p[i] = f
-			continue
-		}
-		if err := jsonv2.Unmarshal(v, &p[i]); err != nil {
+		var err error
+		if p[i], err = store.FieldValue(v); err != nil {
 			return err
 		}
 	}

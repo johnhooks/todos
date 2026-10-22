@@ -93,10 +93,10 @@ func TestTextValues(t *testing.T) {
 			_, err := s.AddIssue(ctx, NewIssue{Title: "a\x1b[2K"})
 			return err
 		}, wantField: "title"},
-		{name: "tab in a single-line value", run: func(t *testing.T, s *Store) error {
-			_, err := s.AddIssue(ctx, NewIssue{Title: "x", OwedTo: "Sam\tKim"})
+		{name: "Tab in a single-line value", run: func(t *testing.T, s *Store) error {
+			_, err := s.CreatePerson(ctx, NewPerson{Name: "Sam\tLee"})
 			return err
-		}, wantField: "owed_to"},
+		}, wantField: "name"},
 		{name: "source on one line", run: func(t *testing.T, s *Store) error {
 			_, err := s.AddIssue(ctx, NewIssue{Title: "x", Source: "acme/repo\nmore"})
 			return err

@@ -91,9 +91,10 @@ func TestListTodosScenarios(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	e := newEnv(t)
-	open := e.add(store.NewIssue{Title: "Open", OwedTo: "Sam"})
-	waitingOnSam := e.add(store.NewIssue{Title: "Waiting on Sam", Status: store.StatusWaiting, WaitingOn: "Sam"})
-	e.add(store.NewIssue{Title: "Waiting on Alex", Status: store.StatusWaiting, WaitingOn: "Alex"})
+	sam, alex := e.person(store.NewPerson{Name: "Sam Lee"}), e.person(store.NewPerson{Name: "Alex Kim"})
+	open := e.add(store.NewIssue{Title: "Open", OwedTo: []int64{sam}})
+	waitingOnSam := e.add(store.NewIssue{Title: "Waiting on Sam", Status: store.StatusWaiting, WaitingOn: []int64{sam}})
+	e.add(store.NewIssue{Title: "Waiting on Alex", Status: store.StatusWaiting, WaitingOn: []int64{alex}})
 	e.add(store.NewIssue{Title: "Done", Status: store.StatusDone})
 	e.add(store.NewIssue{Title: "Snoozed", SnoozedUntil: "2099-01-01"})
 	deleted := e.add(store.NewIssue{Title: "Deleted"})
@@ -129,7 +130,7 @@ func TestListTodosScenarios(t *testing.T) {
 	t.Run("two filters", func(t *testing.T) {
 		r := e.call("list_todos", `{"view":{"filters":[
 			{"field":"status","operator":"is","value":"waiting"},
-			{"field":"person","operator":"is","value":"Sam"}]}}`)
+			{"field":"person","operator":"is","value":`+itoa(sam)+`}]}}`)
 		if got := ids(r); !slices.Equal(got, []int64{waitingOnSam}) {
 			t.Errorf("answered %s", r.text)
 		}
@@ -155,7 +156,7 @@ func TestListTodosScenarios(t *testing.T) {
 	t.Run("fields named in the description", func(t *testing.T) {
 		samples := map[string]any{
 			"status": "open", "priority": "high", "project_id": 1, "parent_id": 1, "labels": "team",
-			"person": "Sam", "link": "acme/repo#12", "due_on": "2026-10-20", "created_at": "2026-10-20",
+			"person": sam, "link": "acme/repo#12", "due_on": "2026-10-20", "created_at": "2026-10-20",
 			"updated_at": "2026-10-20", "closed_at": "2026-10-20", "snoozed": true, "blocked": true, "deleted": true,
 		}
 		for _, f := range issueFields {
@@ -202,6 +203,22 @@ func TestAddTodoScenarios(t *testing.T) {
 		}
 		if l := links[0].(map[string]any); l["kind"] != "linear_issue" || l["ref"] != "ABC-123" {
 			t.Errorf("link = %v", l)
+		}
+	})
+
+	t.Run("Waiting on a person by id", func(t *testing.T) {
+		sam := e.person(store.NewPerson{Name: "Sam Lee"})
+		r := e.call("add_todo", `{"title":"Review acme/repo#12","status":"waiting","waiting_on":[`+itoa(sam)+`]}`)
+		want := []any{map[string]any{"id": float64(sam), "name": "Sam Lee"}}
+		if r.isError || r.get("status") != "waiting" || !reflect.DeepEqual(r.get("waiting_on"), want) {
+			t.Errorf("answered %s, want waiting on %v", r.text, want)
+		}
+	})
+
+	t.Run("Waiting without a status", func(t *testing.T) {
+		qa := e.person(store.NewPerson{Name: "QA"})
+		if r := e.call("add_todo", `{"title":"Review acme/repo#12","waiting_on":[`+itoa(qa)+`]}`); r.isError || r.get("status") != "waiting" {
+			t.Errorf("answered %s, want a waiting issue", r.text)
 		}
 	})
 
@@ -271,13 +288,14 @@ func TestUpdateTodoScenarios(t *testing.T) {
 		if _, err := e.st.CreateProject(ctx, store.NewProject{Name: "Launch"}); err != nil {
 			t.Fatal(err)
 		}
-		added := e.call("add_todo", `{"title":"Send the notes","notes":"Draft attached","owed_to":"Sam","project":"Launch","priority":"high"}`)
-		if added.isError || added.get("project_id") == nil {
+		sam := e.person(store.NewPerson{Name: "Sam Lee"})
+		added := e.call("add_todo", `{"title":"Send the notes","notes":"Draft attached","owed_to":[`+itoa(sam)+`],"project":"Launch","priority":"high"}`)
+		if owed, _ := added.get("owed_to").([]any); added.isError || added.get("project_id") == nil || len(owed) != 1 {
 			t.Fatalf("answered %s", added.text)
 		}
 		id := int64(added.get("id").(float64))
 		r := update(id, added.get("updated_at").(string), `"owed_to":null,"project":null,"priority":null`)
-		if r.isError || r.get("owed_to") != "" || r.get("project_id") != nil || r.get("priority") != "none" {
+		if owed, ok := r.get("owed_to").([]any); r.isError || !ok || len(owed) != 0 || r.get("project_id") != nil || r.get("priority") != "none" {
 			t.Fatalf("answered %s", r.text)
 		}
 		if r.get("title") != "Send the notes" || r.get("notes") != "Draft attached" {

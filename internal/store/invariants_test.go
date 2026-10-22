@@ -130,9 +130,10 @@ func pickWhere(t *testing.T, s *Store, r *rand.Rand, fallback int64, cond string
 func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 	ctx := context.Background()
 	issue, project, comment := pick(t, s, r, "issues"), pick(t, s, r, "projects"), pick(t, s, r, "comments")
+	person := pick(t, s, r, "people")
 	labels := []string{"review", "ops"}
 
-	switch r.IntN(20) {
+	switch r.IntN(23) {
 	case 0, 1, 2:
 		in := NewIssue{Title: "x"}
 		if r.IntN(2) == 0 {
@@ -154,7 +155,10 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 		case 2:
 			p.Status, what = ptr(StatusDone), "done"
 		default:
-			p.Status, p.WaitingOn, what = ptr(StatusWaiting), ptr("QA"), "waiting"
+			p.Status, p.WaitingOn, what = ptr(StatusWaiting), &[]int64{person}, fmt.Sprintf("waiting on %d", person)
+			if r.IntN(2) == 0 {
+				p.OwedTo = &[]int64{person}
+			}
 		}
 		_, err := s.UpdateIssue(ctx, issue, p)
 		return fmt.Sprintf("UpdateIssue(%d, %s)", issue, what), err
@@ -207,6 +211,16 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 		}
 		kind := []RelationKind{RelationBlocks, RelationBlocks, RelationBlockedBy, RelationRelated, RelationDuplicateOf}[r.IntN(5)]
 		return fmt.Sprintf("AddRelation(%d, %s, %d)", a, kind, b), s.AddRelation(ctx, a, kind, b)
+	case 19:
+		_, err := s.CreatePerson(ctx, NewPerson{Name: fmt.Sprintf("person %d", r.IntN(4))})
+		return "CreatePerson", err
+	case 20:
+		if r.IntN(3) == 0 {
+			return fmt.Sprintf("RestorePerson(%d)", person), s.RestorePerson(ctx, person)
+		}
+		return fmt.Sprintf("DeletePerson(%d)", person), s.DeletePerson(ctx, person)
+	case 21:
+		return fmt.Sprintf("PurgePerson(%d)", person), s.PurgePerson(ctx, person)
 	default:
 		return fmt.Sprintf("PurgeProject(%d)", project), s.PurgeProject(ctx, project)
 	}
@@ -239,11 +253,16 @@ func checkInvariants(t *testing.T, s *Store, full bool) string {
 			(c.issue_id IS NOT NULL AND c.issue_id NOT IN (SELECT id FROM issues)) OR
 			(c.comment_id IS NOT NULL AND c.comment_id NOT IN (SELECT id FROM comments)) OR
 			(c.project_id IS NOT NULL AND c.project_id NOT IN (SELECT id FROM projects)) OR
+			(c.person_id IS NOT NULL AND c.person_id NOT IN (SELECT id FROM people)) OR
 			(c.related_id IS NOT NULL AND c.related_id NOT IN (SELECT id FROM issues))`,
 		"relation with a missing end": `SELECT COUNT(*) FROM issue_relations
 			WHERE issue_id NOT IN (SELECT id FROM issues) OR related_id NOT IN (SELECT id FROM issues)`,
 		"two relations between one pair": `SELECT COUNT(*) FROM (SELECT 1 FROM issue_relations
 			GROUP BY MIN(issue_id, related_id), MAX(issue_id, related_id) HAVING COUNT(*) > 1)`,
+		"waiting issue waiting on no one": `SELECT COUNT(*) FROM issues i WHERE i.status = 'waiting'
+			AND NOT EXISTS (SELECT 1 FROM issue_people ip WHERE ip.issue_id = i.id AND ip.role = 'waiting_on')`,
+		"issue not waiting, waiting on someone": `SELECT COUNT(*) FROM issues i WHERE i.status != 'waiting'
+			AND EXISTS (SELECT 1 FROM issue_people ip WHERE ip.issue_id = i.id AND ip.role = 'waiting_on')`,
 		"live issue under a deleted parent": `SELECT COUNT(*) FROM issues c JOIN issues p ON p.id = c.parent_id
 			WHERE c.deleted_at IS NULL AND p.deleted_at IS NOT NULL`,
 		"deleted_at and deleted_with disagree": `SELECT COUNT(*) FROM issues

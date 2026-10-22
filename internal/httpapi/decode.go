@@ -189,8 +189,8 @@ type newIssueBody struct {
 	Notes        string           `json:"notes,omitzero"`
 	Status       optional[string] `json:"status,omitzero"`
 	Priority     string           `json:"priority,omitzero"`
-	WaitingOn    string           `json:"waiting_on,omitzero"`
-	OwedTo       string           `json:"owed_to,omitzero"`
+	WaitingOn    []int64          `json:"waiting_on,omitzero"`
+	OwedTo       []int64          `json:"owed_to,omitzero"`
 	DueOn        string           `json:"due_on,omitzero"`
 	SnoozedUntil string           `json:"snoozed_until,omitzero"`
 	Source       string           `json:"source,omitzero"`
@@ -216,16 +216,16 @@ func (b newIssueBody) issue() (store.NewIssue, error) {
 
 type issuePatchBody struct {
 	meta         `json:",inline"`
-	Title        optional[string] `json:"title,omitzero"`
-	Notes        optional[string] `json:"notes,omitzero"`
-	Status       optional[string] `json:"status,omitzero"`
-	Priority     optional[string] `json:"priority,omitzero"`
-	WaitingOn    optional[string] `json:"waiting_on,omitzero"`
-	OwedTo       optional[string] `json:"owed_to,omitzero"`
-	DueOn        optional[string] `json:"due_on,omitzero"`
-	SnoozedUntil optional[string] `json:"snoozed_until,omitzero"`
-	ParentID     optional[int64]  `json:"parent_id,omitzero"`
-	ProjectID    optional[int64]  `json:"project_id,omitzero"`
+	Title        optional[string]  `json:"title,omitzero"`
+	Notes        optional[string]  `json:"notes,omitzero"`
+	Status       optional[string]  `json:"status,omitzero"`
+	Priority     optional[string]  `json:"priority,omitzero"`
+	WaitingOn    optional[[]int64] `json:"waiting_on,omitzero"`
+	OwedTo       optional[[]int64] `json:"owed_to,omitzero"`
+	DueOn        optional[string]  `json:"due_on,omitzero"`
+	SnoozedUntil optional[string]  `json:"snoozed_until,omitzero"`
+	ParentID     optional[int64]   `json:"parent_id,omitzero"`
+	ProjectID    optional[int64]   `json:"project_id,omitzero"`
 	// A string, parsed here, so a bad time is refused in the API's words
 	// rather than the JSON package's.
 	IfUpdatedAt optional[string] `json:"if_updated_at,omitzero"`
@@ -242,7 +242,7 @@ func (b issuePatchBody) patch() (store.IssuePatch, error) {
 	}
 	p := store.IssuePatch{
 		Title: title, Notes: b.Notes.orClear(""),
-		WaitingOn: b.WaitingOn.orClear(""), OwedTo: b.OwedTo.orClear(""),
+		WaitingOn: b.WaitingOn.orClear([]int64{}), OwedTo: b.OwedTo.orClear([]int64{}),
 		DueOn: b.DueOn.orClear(""), SnoozedUntil: b.SnoozedUntil.orClear(""),
 		ParentID: b.ParentID.orClear(0), ProjectID: b.ProjectID.orClear(0),
 	}

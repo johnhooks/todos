@@ -32,8 +32,6 @@ CREATE TABLE issues (
                 CHECK (status IN ('open','waiting','done','dropped')),
   priority      INTEGER NOT NULL DEFAULT 0
                 CHECK (priority BETWEEN 0 AND 4),
-  waiting_on    TEXT,
-  owed_to       TEXT,
   due_on        TEXT,
   snoozed_until TEXT,
   source        TEXT NOT NULL DEFAULT '',
@@ -121,6 +119,16 @@ CREATE TABLE people (
   updated_at    TEXT NOT NULL,
   deleted_at    TEXT
 );
+
+-- Who an issue waits on and who it is owed to. The role is in the key, so a
+-- person is in each set once and may be in both.
+CREATE TABLE issue_people (
+  issue_id  INTEGER NOT NULL REFERENCES issues(id),
+  person_id INTEGER NOT NULL REFERENCES people(id),
+  role      TEXT NOT NULL CHECK (role IN ('waiting_on','owed_to')),
+  PRIMARY KEY (issue_id, role, person_id)
+);
+CREATE INDEX issue_people_person ON issue_people(person_id);
 
 -- History: one changeset per write, one change per record it touched.
 CREATE TABLE changesets (

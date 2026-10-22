@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -94,33 +95,45 @@ func TestAddIssue(t *testing.T) {
 func TestStatusRules(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name    string
-		start   NewIssue
-		patch   IssuePatch
-		wantErr error
-		check   func(t *testing.T, before, after Issue)
+		name      string
+		start     NewIssue
+		patch     IssuePatch
+		wantErr   error
+		wantField string
+		check     func(t *testing.T, before, after Issue)
 	}{
-		{name: "error on unknown status", start: NewIssue{Title: "x"}, patch: IssuePatch{Status: ptr(Status("blocked"))}, wantErr: errs.Invalid},
-		{name: "error on waiting without a name", start: NewIssue{Title: "x"}, patch: IssuePatch{Status: ptr(StatusWaiting)}, wantErr: errs.Invalid},
-		{name: "error on waiting on someone while open", start: NewIssue{Title: "x"}, patch: IssuePatch{WaitingOn: ptr("QA")}, wantErr: errs.Invalid},
-		{name: "error on clearing the name while waiting", start: NewIssue{Title: "x", Status: StatusWaiting, WaitingOn: "QA"}, patch: IssuePatch{WaitingOn: ptr("")}, wantErr: errs.Invalid},
+		{name: "error on unknown status", start: NewIssue{Title: "x"}, patch: IssuePatch{Status: ptr(Status("blocked"))}, wantErr: errs.Invalid, wantField: "status"},
+		{name: "Waiting without a name", start: NewIssue{Title: "x"}, patch: IssuePatch{Status: ptr(StatusWaiting)}, wantErr: errs.Invalid, wantField: "waiting_on"},
+		{name: "Waiting without a name, on an empty set", start: NewIssue{Title: "x"}, patch: IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{}}, wantErr: errs.Invalid, wantField: "waiting_on"},
+		{name: "Waiting without a name, by clearing it", start: NewIssue{Title: "x", Status: StatusWaiting, WaitingOn: []int64{qa}}, patch: IssuePatch{WaitingOn: &[]int64{}}, wantErr: errs.Invalid, wantField: "waiting_on"},
+		{name: "People to wait on for an open issue", start: NewIssue{Title: "x"}, patch: IssuePatch{WaitingOn: &[]int64{qa}}, wantErr: errs.Invalid, wantField: "waiting_on"},
 		{
-			name:  "waiting with a name",
+			name:  "Waiting with a name",
 			start: NewIssue{Title: "x"},
-			patch: IssuePatch{Status: ptr(StatusWaiting), WaitingOn: ptr("QA")},
+			patch: IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{qa, sam}},
 			check: func(t *testing.T, _, after Issue) {
-				if after.Status != StatusWaiting || after.WaitingOn != "QA" {
-					t.Errorf("got %s on %q", after.Status, after.WaitingOn)
+				if after.Status != StatusWaiting || !sameIDs(after.WaitingOn, qa, sam) {
+					t.Errorf("got %s on %v", after.Status, refIDs(after.WaitingOn))
 				}
 			},
 		},
 		{
-			name:  "no longer waiting clears the name",
-			start: NewIssue{Title: "x", Status: StatusWaiting, WaitingOn: "QA"},
+			name:  "No longer waiting",
+			start: NewIssue{Title: "x", Status: StatusWaiting, WaitingOn: []int64{qa}},
 			patch: IssuePatch{Status: ptr(StatusOpen)},
 			check: func(t *testing.T, _, after Issue) {
-				if after.WaitingOn != "" {
-					t.Errorf("still waiting on %q", after.WaitingOn)
+				if len(after.WaitingOn) != 0 {
+					t.Errorf("still waiting on %v", refIDs(after.WaitingOn))
+				}
+			},
+		},
+		{
+			name:  "Waiting on someone else",
+			start: NewIssue{Title: "x", Status: StatusWaiting, WaitingOn: []int64{qa, sam}},
+			patch: IssuePatch{WaitingOn: &[]int64{sam}},
+			check: func(t *testing.T, _, after Issue) {
+				if after.Status != StatusWaiting || !sameIDs(after.WaitingOn, sam) {
+					t.Errorf("got %s on %v", after.Status, refIDs(after.WaitingOn))
 				}
 			},
 		},
@@ -169,6 +182,7 @@ func TestStatusRules(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s, c := newTestStore(t)
+			mustRoster(t, s)
 			before := mustAdd(t, s, tt.start)
 			c.advance(time.Hour)
 			after, err := s.UpdateIssue(context.Background(), before.ID, tt.patch)
@@ -176,8 +190,11 @@ func TestStatusRules(t *testing.T) {
 				t.Fatalf("UpdateIssue() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if tt.wantErr != nil {
+				if f := errs.FieldOf(err); f != tt.wantField {
+					t.Errorf("field = %q, want %q", f, tt.wantField)
+				}
 				got, _ := s.GetIssue(context.Background(), before.ID)
-				if got.Status != before.Status || got.WaitingOn != before.WaitingOn || !got.UpdatedAt.Equal(before.UpdatedAt) {
+				if got.Status != before.Status || !slices.Equal(refIDs(got.WaitingOn), refIDs(before.WaitingOn)) || !got.UpdatedAt.Equal(before.UpdatedAt) {
 					t.Errorf("rejected update changed the issue: %+v", got.Issue)
 				}
 				return
@@ -190,11 +207,13 @@ func TestStatusRules(t *testing.T) {
 func TestPriorityPeopleAndDates(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name    string
-		start   NewIssue
-		patch   IssuePatch
-		wantErr error
-		check   func(t *testing.T, is Issue)
+		name      string
+		start     NewIssue
+		deleted   int64 // a person deleted after the issue is added
+		patch     IssuePatch
+		wantErr   error
+		wantField string
+		check     func(t *testing.T, is Issue)
 	}{
 		{name: "setting priority", start: NewIssue{Title: "x"}, patch: IssuePatch{Priority: ptr(PriorityHigh)}, check: func(t *testing.T, is Issue) {
 			if is.Priority != PriorityHigh {
@@ -211,28 +230,49 @@ func TestPriorityPeopleAndDates(t *testing.T) {
 				t.Errorf("priority = %s", is.Priority)
 			}
 		}},
-		{name: "error on unknown priority", start: NewIssue{Title: "x"}, patch: IssuePatch{Priority: ptr(Priority("critical"))}, wantErr: errs.Invalid},
-		{name: "owed to a person", start: NewIssue{Title: "x"}, patch: IssuePatch{OwedTo: ptr(" Sam ")}, check: func(t *testing.T, is Issue) {
-			if is.OwedTo != "Sam" {
-				t.Errorf("owed to %q", is.OwedTo)
+		{name: "error on unknown priority", start: NewIssue{Title: "x"}, patch: IssuePatch{Priority: ptr(Priority("critical"))}, wantErr: errs.Invalid, wantField: "priority"},
+		{name: "Owed to a person", start: NewIssue{Title: "x", OwedTo: []int64{sam}}, check: func(t *testing.T, is Issue) {
+			if !sameIDs(is.OwedTo, sam) || is.OwedTo[0].Name != "Sam Lee" {
+				t.Errorf("owed to %+v", is.OwedTo)
 			}
 		}},
-		{name: "owed and waiting", start: NewIssue{Title: "x", OwedTo: "Sam"}, patch: IssuePatch{Status: ptr(StatusWaiting), WaitingOn: ptr("QA")}, check: func(t *testing.T, is Issue) {
-			if is.OwedTo != "Sam" || is.WaitingOn != "QA" {
-				t.Errorf("owed to %q, waiting on %q", is.OwedTo, is.WaitingOn)
+		{name: "Owed and waiting", start: NewIssue{Title: "x", OwedTo: []int64{sam}}, patch: IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{qa}}, check: func(t *testing.T, is Issue) {
+			if !sameIDs(is.OwedTo, sam) || !sameIDs(is.WaitingOn, qa) {
+				t.Errorf("owed to %v, waiting on %v", refIDs(is.OwedTo), refIDs(is.WaitingOn))
 			}
 		}},
-		{name: "owed to kept on close", start: NewIssue{Title: "x", OwedTo: "Sam"}, patch: IssuePatch{Status: ptr(StatusDone)}, check: func(t *testing.T, is Issue) {
-			if is.OwedTo != "Sam" {
-				t.Errorf("owed to %q", is.OwedTo)
+		{name: "Owed to and waiting on the same person", start: NewIssue{Title: "x", OwedTo: []int64{sam}}, patch: IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{sam}}, check: func(t *testing.T, is Issue) {
+			if !sameIDs(is.OwedTo, sam) || !sameIDs(is.WaitingOn, sam) {
+				t.Errorf("owed to %v, waiting on %v", refIDs(is.OwedTo), refIDs(is.WaitingOn))
 			}
 		}},
-		{name: "clearing owed to", start: NewIssue{Title: "x", OwedTo: "Sam"}, patch: IssuePatch{OwedTo: ptr("")}, check: func(t *testing.T, is Issue) {
-			if is.OwedTo != "" {
-				t.Errorf("owed to %q", is.OwedTo)
+		{name: "owed to kept on close", start: NewIssue{Title: "x", OwedTo: []int64{sam}}, patch: IssuePatch{Status: ptr(StatusDone)}, check: func(t *testing.T, is Issue) {
+			if !sameIDs(is.OwedTo, sam) {
+				t.Errorf("owed to %v", refIDs(is.OwedTo))
 			}
 		}},
-		{name: "error on multi-line owed to", start: NewIssue{Title: "x"}, patch: IssuePatch{OwedTo: ptr("a\nb")}, wantErr: errs.Invalid},
+		{name: "Owed to no one", start: NewIssue{Title: "x", OwedTo: []int64{sam, alex}}, patch: IssuePatch{OwedTo: &[]int64{}}, check: func(t *testing.T, is Issue) {
+			if len(is.OwedTo) != 0 {
+				t.Errorf("owed to %v", refIDs(is.OwedTo))
+			}
+		}},
+		{name: "Waiting on two people", start: NewIssue{Title: "x", Status: StatusWaiting, WaitingOn: []int64{sam, bea}}, check: func(t *testing.T, is Issue) {
+			if !sameIDs(is.WaitingOn, bea, sam) || is.WaitingOn[0].Name != "bea" || is.WaitingOn[1].Name != "Sam Lee" {
+				t.Errorf("waiting on %+v, want bea and then Sam Lee", is.WaitingOn)
+			}
+		}},
+		{name: "Unknown person", start: NewIssue{Title: "x", OwedTo: []int64{99}}, wantErr: errs.PersonNotFound, wantField: "owed_to"},
+		{name: "Deleted person put on an issue", start: NewIssue{Title: "x"}, deleted: sam, patch: IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{sam}}, wantErr: errs.PersonDeleted, wantField: "waiting_on"},
+		{name: "Deleted person kept", start: NewIssue{Title: "x", OwedTo: []int64{sam}}, deleted: sam, patch: IssuePatch{OwedTo: &[]int64{sam, alex}}, check: func(t *testing.T, is Issue) {
+			if !sameIDs(is.OwedTo, alex, sam) {
+				t.Errorf("owed to %v, want Alex Kim and Sam Lee", refIDs(is.OwedTo))
+			}
+		}},
+		{name: "Person given twice", start: NewIssue{Title: "x", OwedTo: []int64{sam, sam}}, check: func(t *testing.T, is Issue) {
+			if !sameIDs(is.OwedTo, sam) {
+				t.Errorf("owed to %v", refIDs(is.OwedTo))
+			}
+		}},
 		{name: "setting a due date", start: NewIssue{Title: "x"}, patch: IssuePatch{DueOn: ptr("2026-10-20")}, check: func(t *testing.T, is Issue) {
 			if is.DueOn != "2026-10-20" {
 				t.Errorf("due %q", is.DueOn)
@@ -243,28 +283,51 @@ func TestPriorityPeopleAndDates(t *testing.T) {
 				t.Errorf("due %q", is.DueOn)
 			}
 		}},
-		{name: "error on impossible due date", start: NewIssue{Title: "x"}, patch: IssuePatch{DueOn: ptr("2026-02-30")}, wantErr: errs.Invalid},
-		{name: "error on due date with time", start: NewIssue{Title: "x"}, patch: IssuePatch{DueOn: ptr("2026-10-20T10:00")}, wantErr: errs.Invalid},
-		{name: "error on invalid snooze date", start: NewIssue{Title: "x"}, patch: IssuePatch{SnoozedUntil: ptr("next week")}, wantErr: errs.Invalid},
+		{name: "error on impossible due date", start: NewIssue{Title: "x"}, patch: IssuePatch{DueOn: ptr("2026-02-30")}, wantErr: errs.Invalid, wantField: "due_on"},
+		{name: "error on due date with time", start: NewIssue{Title: "x"}, patch: IssuePatch{DueOn: ptr("2026-10-20T10:00")}, wantErr: errs.Invalid, wantField: "due_on"},
+		{name: "error on invalid snooze date", start: NewIssue{Title: "x"}, patch: IssuePatch{SnoozedUntil: ptr("next week")}, wantErr: errs.Invalid, wantField: "snoozed_until"},
 		{name: "snoozing an open issue", start: NewIssue{Title: "x"}, patch: IssuePatch{SnoozedUntil: ptr("2026-10-21")}, check: func(t *testing.T, is Issue) {
 			if is.SnoozedUntil != "2026-10-21" {
 				t.Errorf("snoozed until %q", is.SnoozedUntil)
 			}
 		}},
-		{name: "error on snoozing a closed issue", start: NewIssue{Title: "x", Status: StatusDone}, patch: IssuePatch{SnoozedUntil: ptr("2026-10-21")}, wantErr: errs.Invalid},
-		{name: "error on closing and snoozing together", start: NewIssue{Title: "x"}, patch: IssuePatch{Status: ptr(StatusDone), SnoozedUntil: ptr("2026-10-21")}, wantErr: errs.Invalid},
+		{name: "error on snoozing a closed issue", start: NewIssue{Title: "x", Status: StatusDone}, patch: IssuePatch{SnoozedUntil: ptr("2026-10-21")}, wantErr: errs.Invalid, wantField: "snoozed_until"},
+		{name: "error on closing and snoozing together", start: NewIssue{Title: "x"}, patch: IssuePatch{Status: ptr(StatusDone), SnoozedUntil: ptr("2026-10-21")}, wantErr: errs.Invalid, wantField: "snoozed_until"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
 			s, _ := newTestStore(t)
-			is := mustAdd(t, s, tt.start)
-			got, err := s.UpdateIssue(context.Background(), is.ID, tt.patch)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("UpdateIssue() error = %v, wantErr %v", err, tt.wantErr)
+			mustRoster(t, s)
+			got, err := s.AddIssue(ctx, tt.start)
+			before := got
+			if err == nil && tt.deleted != 0 {
+				if err := s.DeletePerson(ctx, tt.deleted); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err == nil && tt.patch != (IssuePatch{}) {
+				got, err = s.UpdateIssue(ctx, got.ID, tt.patch)
+			}
+			if !errors.Is(err, tt.wantErr) || errs.FieldOf(err) != tt.wantField {
+				t.Fatalf("error = %v (field %q), want %v naming %q", err, errs.FieldOf(err), tt.wantErr, tt.wantField)
 			}
 			if tt.wantErr == nil {
 				tt.check(t, got)
+				return
+			}
+			// A refused add stores nothing; a refused update leaves the issue as it was.
+			stored, err := list(ctx, s, everyLive...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case before.ID == 0 && len(stored) != 0:
+				t.Errorf("refused add stored %d issues", len(stored))
+			case before.ID != 0 && (len(stored) != 1 || stored[0].Status != before.Status || !stored[0].UpdatedAt.Equal(before.UpdatedAt) ||
+				!slices.Equal(refIDs(stored[0].WaitingOn), refIDs(before.WaitingOn)) || !slices.Equal(refIDs(stored[0].OwedTo), refIDs(before.OwedTo))):
+				t.Errorf("refused update changed the issue: %+v", stored)
 			}
 		})
 	}

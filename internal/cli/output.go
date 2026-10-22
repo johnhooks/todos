@@ -21,27 +21,32 @@ import (
 // not change what scripts and Claude sessions read.
 
 type issueOut struct {
-	ID                  int64      `json:"id"`
-	Title               string     `json:"title"`
-	Status              string     `json:"status"`
-	Priority            string     `json:"priority,omitempty"`
-	Notes               string     `json:"notes,omitempty"`
-	WaitingOn           string     `json:"waiting_on,omitempty"`
-	OwedTo              string     `json:"owed_to,omitempty"`
-	DueOn               string     `json:"due_on,omitempty"`
-	SnoozedUntil        string     `json:"snoozed_until,omitempty"`
-	Source              string     `json:"source,omitempty"`
-	ParentID            int64      `json:"parent_id,omitzero"`
-	ProjectID           int64      `json:"project_id,omitzero"`
-	Project             string     `json:"project,omitempty"`
-	Labels              []string   `json:"labels,omitempty"`
-	BlockedBy           []int64    `json:"blocked_by,omitempty"`
-	SubIssueCount       int        `json:"sub_issue_count,omitzero"`
-	SubIssueClosedCount int        `json:"sub_issue_closed_count,omitzero"`
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
-	ClosedAt            *time.Time `json:"closed_at,omitempty"`
-	DeletedAt           *time.Time `json:"deleted_at,omitempty"`
+	ID                  int64          `json:"id"`
+	Title               string         `json:"title"`
+	Status              string         `json:"status"`
+	Priority            string         `json:"priority,omitempty"`
+	Notes               string         `json:"notes,omitempty"`
+	WaitingOn           []personRefOut `json:"waiting_on,omitempty"`
+	OwedTo              []personRefOut `json:"owed_to,omitempty"`
+	DueOn               string         `json:"due_on,omitempty"`
+	SnoozedUntil        string         `json:"snoozed_until,omitempty"`
+	Source              string         `json:"source,omitempty"`
+	ParentID            int64          `json:"parent_id,omitzero"`
+	ProjectID           int64          `json:"project_id,omitzero"`
+	Project             string         `json:"project,omitempty"`
+	Labels              []string       `json:"labels,omitempty"`
+	BlockedBy           []int64        `json:"blocked_by,omitempty"`
+	SubIssueCount       int            `json:"sub_issue_count,omitzero"`
+	SubIssueClosedCount int            `json:"sub_issue_closed_count,omitzero"`
+	CreatedAt           time.Time      `json:"created_at"`
+	UpdatedAt           time.Time      `json:"updated_at"`
+	ClosedAt            *time.Time     `json:"closed_at,omitempty"`
+	DeletedAt           *time.Time     `json:"deleted_at,omitempty"`
+}
+
+type personRefOut struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 type issueDetailOut struct {
@@ -88,7 +93,7 @@ func timePtr(t time.Time) *time.Time {
 func toIssue(is store.Issue) issueOut {
 	o := issueOut{
 		ID: is.ID, Title: is.Title, Status: string(is.Status), Notes: is.Notes,
-		WaitingOn: is.WaitingOn, OwedTo: is.OwedTo, DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
+		WaitingOn: toPersonRefs(is.WaitingOn), OwedTo: toPersonRefs(is.OwedTo), DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
 		Source: is.Source, ParentID: is.ParentID, ProjectID: is.ProjectID, Project: is.ProjectName,
 		Labels: is.Labels, BlockedBy: is.BlockedBy, SubIssueCount: is.SubIssueCount, SubIssueClosedCount: is.SubIssueClosedCount,
 		CreatedAt: is.CreatedAt.UTC(), UpdatedAt: is.UpdatedAt.UTC(),
@@ -98,6 +103,23 @@ func toIssue(is store.Issue) issueOut {
 		o.Priority = string(is.Priority)
 	}
 	return o
+}
+
+func toPersonRefs(refs []store.PersonRef) []personRefOut {
+	var out []personRefOut
+	for _, r := range refs {
+		out = append(out, personRefOut{ID: r.ID, Name: r.Name})
+	}
+	return out
+}
+
+// names joins the names of the people on an issue, for text.
+func names(refs []store.PersonRef) string {
+	out := make([]string, len(refs))
+	for i, r := range refs {
+		out[i] = clean(r.Name)
+	}
+	return strings.Join(out, ", ")
 }
 
 func toIssues(issues []store.Issue) []issueOut {
@@ -184,8 +206,8 @@ func issueDetails(is store.Issue) []string {
 	}
 	add(!is.DeletedAt.IsZero(), "deleted")
 	add(is.DueOn != "", "due %s", is.DueOn)
-	add(is.WaitingOn != "", "waiting on %s", clean(is.WaitingOn))
-	add(is.OwedTo != "", "owed to %s", clean(is.OwedTo))
+	add(len(is.WaitingOn) > 0, "waiting on %s", names(is.WaitingOn))
+	add(len(is.OwedTo) > 0, "owed to %s", names(is.OwedTo))
 	add(is.SnoozedUntil != "", "snoozed until %s", is.SnoozedUntil)
 	add(is.ProjectName != "", "project %s", clean(is.ProjectName))
 	add(len(is.Labels) > 0, "labels %s", strings.Join(cleanAll(is.Labels), " "))
@@ -270,8 +292,8 @@ func (a *app) printDetail(d store.IssueDetail) error {
 		}
 	}
 	status := string(is.Status)
-	if is.WaitingOn != "" {
-		status += " on " + clean(is.WaitingOn)
+	if len(is.WaitingOn) > 0 {
+		status += " on " + names(is.WaitingOn)
 	}
 	if !is.DeletedAt.IsZero() {
 		status += " (deleted " + localTime(is.DeletedAt) + ")"
@@ -281,7 +303,7 @@ func (a *app) printDetail(d store.IssueDetail) error {
 		field("Priority", string(is.Priority))
 	}
 	field("Due", is.DueOn)
-	field("Owed to", clean(is.OwedTo))
+	field("Owed to", names(is.OwedTo))
 	field("Snoozed until", is.SnoozedUntil)
 	if is.ProjectID != 0 {
 		field("Project", fmt.Sprintf("%s (%d)", clean(is.ProjectName), is.ProjectID))

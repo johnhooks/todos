@@ -50,9 +50,10 @@ func fuzzStore(f *testing.F) *Store {
 	must(err)
 	gone, err := s.CreateProject(ctx, NewProject{Name: "Gone"})
 	must(err)
+	mustRoster(f, s)
 	parent := add(NewIssue{Title: "Rebase the branch", Priority: PriorityHigh, ProjectID: &billing.ID, DueOn: "2026-10-20"})
-	child := add(NewIssue{Title: "Write tests", ParentID: parent.ID, OwedTo: "Sam"})
-	add(NewIssue{Title: "Wait on review", Status: StatusWaiting, WaitingOn: "QA", Notes: "see acme/repo#12"})
+	child := add(NewIssue{Title: "Write tests", ParentID: parent.ID, OwedTo: []int64{sam}})
+	add(NewIssue{Title: "Wait on review", Status: StatusWaiting, WaitingOn: []int64{qa}, Notes: "see acme/repo#12"})
 	add(NewIssue{Title: "Later", SnoozedUntil: "2026-12-01", Priority: PriorityLow})
 	done := add(NewIssue{Title: "Shipped", Priority: PriorityUrgent})
 	_, err = s.UpdateIssue(ctx, done.ID, IssuePatch{Status: ptr(StatusDone)})
@@ -67,10 +68,10 @@ func fuzzStore(f *testing.F) *Store {
 	must(err)
 	must(s.AddRelation(ctx, parent.ID, RelationBlocks, child.ID))
 	must(s.AddRelation(ctx, dup.ID, RelationDuplicateOf, parent.ID))
-	// Accented names, so folding in search, person, labels and sorts is reached.
+	// Accented names, so folding in search, labels and sorts is reached.
 	equipe, err := s.CreateProject(ctx, NewProject{Name: "Équipe Paris"})
 	must(err)
-	cafe := add(NewIssue{Title: "Café meeting", OwedTo: "Zoë", ProjectID: &equipe.ID})
+	cafe := add(NewIssue{Title: "Café meeting", ProjectID: &equipe.ID})
 	must(s.AddLabel(ctx, cafe.ID, "Über"))
 	trash := add(NewIssue{Title: "Mistake", ProjectID: &gone.ID})
 	must(s.DeleteIssue(ctx, trash.ID))
@@ -256,7 +257,7 @@ func FuzzViews(f *testing.F) {
 		`{"filters":[{"field":"status","operator":"is_any","value":["open","done"]}]}`,
 		`{"filters":[{"field":"priority","operator":"is_none","value":["none"]}],"sort":{"field":"due_on","direction":"desc"}}`,
 		`{"filters":[{"field":"labels","operator":"is_all","value":["review","billing"]}]}`,
-		`{"filters":[{"field":"person","operator":"is","value":"qa"}]}`,
+		`{"filters":[{"field":"person","operator":"is","value":1}]}`,
 		`{"filters":[{"field":"link","operator":"is","value":"https://github.com/acme/repo/pull/12/files"}]}`,
 		`{"filters":[{"field":"due_on","operator":"is","value":null}]}`,
 		`{"filters":[{"field":"closed_at","operator":"on","value":"2026-10-14"}]}`,
@@ -283,7 +284,6 @@ func FuzzViews(f *testing.F) {
 		`{"filters":[{"field":"project_id","operator":"is","value":"1"}]}`,
 		`{"filters":[{"field":"person","operator":"is","value":5}]}`,
 		`{"search":"CAFÉ"}`,
-		`{"filters":[{"field":"person","operator":"is","value":"ZOË"}]}`,
 		`{"filters":[{"field":"labels","operator":"is_all","value":["über"]}],"sort":{"field":"title","direction":"desc"}}`,
 		`{"search":"équipe","sort":{"field":"name","direction":"asc"}}`,
 	} {

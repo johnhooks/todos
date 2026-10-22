@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -104,6 +105,38 @@ func mustProject(t *testing.T, s *Store, name string) Project {
 	}
 	return p
 }
+
+// The people mustRoster creates, by the ids a fresh store gives them, so a
+// table can name them before the store exists. bea is lowercase, so name
+// order is seen to ignore case.
+const (
+	qa int64 = iota + 1
+	sam
+	alex
+	bea
+)
+
+func mustRoster(t testing.TB, s *Store) {
+	t.Helper()
+	for i, name := range []string{"QA", "Sam Lee", "Alex Kim", "bea"} {
+		p, err := s.CreatePerson(context.Background(), NewPerson{Name: name})
+		if err != nil || p.ID != int64(i+1) {
+			t.Fatalf("CreatePerson(%q) = %d, %v; want id %d", name, p.ID, err, i+1)
+		}
+	}
+}
+
+// refIDs returns the ids of people on an issue, in the order given.
+func refIDs(refs []PersonRef) []int64 {
+	out := []int64{}
+	for _, r := range refs {
+		out = append(out, r.ID)
+	}
+	return out
+}
+
+// sameIDs reports whether refs are the people want, in that order.
+func sameIDs(refs []PersonRef, want ...int64) bool { return slices.Equal(refIDs(refs), want) }
 
 func ptr[T any](v T) *T { return &v }
 

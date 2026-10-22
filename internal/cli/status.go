@@ -30,9 +30,9 @@ func (a *app) statusCmd(name, short string, status store.Status) *cobra.Command 
 }
 
 func (a *app) waitCmd() *cobra.Command {
-	var on string
+	var on []string
 	cmd := &cobra.Command{
-		Use:   "wait <id> --on <who>",
+		Use:   "wait <id> --on <person>",
 		Short: "Mark an issue as waiting on someone",
 		Args:  args(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, argv []string) error {
@@ -45,19 +45,24 @@ func (a *app) waitCmd() *cobra.Command {
 			if !cmd.Flags().Changed("on") {
 				return usagef("--on is required: who the issue waits on")
 			}
-			s, err := a.open(cmd.Context())
+			ctx := cmd.Context()
+			s, err := a.open(ctx)
+			if err != nil {
+				return err
+			}
+			people, err := personIDs(ctx, s, "on", on)
 			if err != nil {
 				return err
 			}
 			st := store.StatusWaiting
-			is, err := s.UpdateIssue(cmd.Context(), id, store.IssuePatch{Status: &st, WaitingOn: &on})
+			is, err := s.UpdateIssue(ctx, id, store.IssuePatch{Status: &st, WaitingOn: &people})
 			if err != nil {
 				return err
 			}
 			return a.printIssue(is)
 		},
 	}
-	cmd.Flags().StringVar(&on, "on", "", "who it waits on")
+	cmd.Flags().StringArrayVar(&on, "on", nil, "a person it waits on, by id or name (repeatable)")
 	return cmd
 }
 

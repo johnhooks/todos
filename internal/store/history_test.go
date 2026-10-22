@@ -123,10 +123,11 @@ func TestFieldListsMatchColumns(t *testing.T) {
 	tests := []struct {
 		table  string
 		fields map[string]any
+		roles  []string // fields kept as rows of another table
 	}{
-		{"issues", issueRow{}.fields()},
-		{"projects", projectRow{}.fields()},
-		{"people", personRow{}.fields()},
+		{"issues", issueRow{}.fields(), []string{roleWaitingOn, roleOwedTo}},
+		{"projects", projectRow{}.fields(), nil},
+		{"people", personRow{}.fields(), nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.table, func(t *testing.T) {
@@ -148,6 +149,7 @@ func TestFieldListsMatchColumns(t *testing.T) {
 			if err := rows.Err(); err != nil {
 				t.Fatal(err)
 			}
+			columns = append(columns, tt.roles...)
 			var keys []string
 			for k := range tt.fields {
 				keys = append(keys, k)
@@ -167,13 +169,14 @@ func TestIssueChanges(t *testing.T) {
 
 	t.Run("created", func(t *testing.T) {
 		s, _ := newTestStore(t)
-		is := mustAdd(t, s, NewIssue{Title: "Reply on ABC-123", Priority: PriorityHigh, OwedTo: "Sam"})
+		mustRoster(t, s)
+		is := mustAdd(t, s, NewIssue{Title: "Reply on ABC-123", Priority: PriorityHigh, OwedTo: []int64{sam}})
 		cs, c := latest(t, s, is.ID)
 		want := map[string]FieldDiff{
 			"title":    {nil, "Reply on ABC-123"},
 			"status":   {nil, "open"},
 			"priority": {nil, "high"},
-			"owed_to":  {nil, "Sam"},
+			"owed_to":  {nil, []any{sam}},
 		}
 		if cs.Op != "add_issue" || c.Kind != IssueCreated || !sameFields(c.Fields, want) {
 			t.Errorf("got %s %s %v, want add_issue issue_created %v", cs.Op, c.Kind, c.Fields, want)
@@ -192,6 +195,22 @@ func TestIssueChanges(t *testing.T) {
 		}
 		if cs.Op != "update_issue" || !cs.At.Equal(clk.t) || c.Kind != IssueUpdated || !sameFields(c.Fields, want) {
 			t.Errorf("got %s at %v %s %v, want update_issue at %v issue_updated %v", cs.Op, cs.At, c.Kind, c.Fields, clk.t, want)
+		}
+	})
+
+	t.Run("Waiting on two people", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		mustRoster(t, s)
+		is := mustAdd(t, s, NewIssue{Title: "a"})
+		// Given against id order and name order alike, so only a sorted set passes.
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{alex, sam}})
+		_, c := latest(t, s, is.ID)
+		want := map[string]FieldDiff{
+			"status":     {"open", "waiting"},
+			"waiting_on": {nil, []any{sam, alex}},
+		}
+		if c.Kind != IssueUpdated || !sameFields(c.Fields, want) {
+			t.Errorf("got %s %v, want issue_updated %v", c.Kind, c.Fields, want)
 		}
 	})
 
@@ -545,6 +564,35 @@ func TestPurgeErasesHistory(t *testing.T) {
 		}
 		if n := count(t, s, empty); n != 0 {
 			t.Errorf("%d empty changesets remain", n)
+		}
+	})
+
+	t.Run("Purging a person on an issue", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		mustRoster(t, s)
+		is := mustAdd(t, s, NewIssue{Title: "a"})
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{sam}})
+		if err := s.DeletePerson(ctx, sam); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PurgePerson(ctx, sam); err != nil {
+			t.Fatal(err)
+		}
+		cs, c := latest(t, s, is.ID)
+		want := map[string]FieldDiff{
+			"status":     {"waiting", "open"},
+			"waiting_on": {[]any{sam}, nil},
+		}
+		if cs.Op != "purge_person" || c.Kind != IssueUpdated || !sameFields(c.Fields, want) {
+			t.Errorf("got %s %s %v, want purge_person issue_updated %v", cs.Op, c.Kind, c.Fields, want)
+		}
+		// Purged person's issues: the change that put them on it stays.
+		sets := history(t, s, query.View{Filters: []query.Filter{query.Is("issue_id", is.ID)}})
+		if got := kinds(flat(sets)); !slices.Equal(got, []ChangeKind{IssueCreated, IssueUpdated, IssueUpdated}) {
+			t.Fatalf("issue history = %v", got)
+		}
+		if set := sets[1].Changes[0].Fields["waiting_on"]; !reflect.DeepEqual(set.New, []any{sam}) {
+			t.Errorf("waiting_on set to %v, want [%d] kept", set.New, sam)
 		}
 	})
 

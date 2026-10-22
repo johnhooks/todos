@@ -243,7 +243,10 @@ func TestPurgeIssue(t *testing.T) {
 	t.Run("purging a deleted issue", func(t *testing.T) {
 		s, _ := newTestStore(t)
 		a, b, c := tree(t, s)
-		keep := mustAdd(t, s, NewIssue{Title: "keep"})
+		mustRoster(t, s)
+		keep := mustAdd(t, s, NewIssue{Title: "keep", OwedTo: []int64{sam}})
+		mustUpdate(t, s, a.ID, IssuePatch{OwedTo: &[]int64{sam}})
+		mustUpdate(t, s, b.ID, IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{qa}})
 		if _, err := s.AddComment(ctx, a.ID, "second"); err != nil {
 			t.Fatal(err)
 		}
@@ -269,6 +272,12 @@ func TestPurgeIssue(t *testing.T) {
 		labels, _ := s.ListLabels(ctx)
 		if len(labels) != 1 || labels[0].Name != "review" {
 			t.Errorf("labels = %v, want review kept", labels)
+		}
+		if n := count(t, s, `SELECT COUNT(*) FROM issue_people`); n != 1 {
+			t.Errorf("people on issues left = %d, want keep's one", n)
+		}
+		if _, err := s.GetPerson(ctx, qa); err != nil {
+			t.Errorf("GetPerson(QA) error = %v, want them kept", err)
 		}
 	})
 

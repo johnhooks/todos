@@ -26,7 +26,7 @@ type IssueDetail struct {
 
 const (
 	issueColumns = `i.id, i.parent_id, i.project_id, COALESCE(p.name, ''), i.title, i.notes, i.status,
-	i.priority, i.waiting_on, i.owed_to, i.due_on, i.snoozed_until, i.source, i.created_at, i.updated_at, i.closed_at, i.deleted_at,
+	i.priority, i.due_on, i.snoozed_until, i.source, i.created_at, i.updated_at, i.closed_at, i.deleted_at,
 	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL),
 	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND c.status IN ('done','dropped'))`
 	issueFrom   = ` FROM issues i LEFT JOIN projects p ON p.id = i.project_id`
@@ -39,16 +39,16 @@ func scanIssue(sc interface{ Scan(...any) error }, extra ...any) (Issue, error) 
 	var parent, project sql.NullInt64
 	var status, created, updated string
 	var priority int
-	var waiting, owed, due, snooze, closed, deleted sql.NullString
+	var due, snooze, closed, deleted sql.NullString
 	err := sc.Scan(append([]any{&is.ID, &parent, &project, &is.ProjectName, &is.Title, &is.Notes, &status, &priority,
-		&waiting, &owed, &due, &snooze, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssueCount, &is.SubIssueClosedCount}, extra...)...)
+		&due, &snooze, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssueCount, &is.SubIssueClosedCount}, extra...)...)
 	if err != nil {
 		return is, err
 	}
 	is.ParentID, is.ProjectID = parent.Int64, project.Int64
 	is.Status = Status(status)
 	is.Priority = priorityNames[priority]
-	is.WaitingOn, is.OwedTo, is.DueOn, is.SnoozedUntil = waiting.String, owed.String, due.String, snooze.String
+	is.DueOn, is.SnoozedUntil = due.String, snooze.String
 	is.CreatedAt, is.UpdatedAt = parseTime(created), parseTime(updated)
 	if closed.Valid {
 		is.ClosedAt = parseTime(closed.String)
@@ -72,6 +72,11 @@ func (s *Store) issue(ctx context.Context, id int64) (Issue, error) {
 		return is, errs.Unexpected(err, slog.Int64("issue", id))
 	}
 	is.Labels = labels[id]
+	people, err := s.peopleFor(ctx, []int64{id})
+	if err != nil {
+		return is, errs.Unexpected(err, slog.Int64("issue", id))
+	}
+	is.WaitingOn, is.OwedTo = people[id].waitingOn, people[id].owedTo
 	blockers, err := s.blockersFor(ctx, []int64{id})
 	if err != nil {
 		return is, errs.Unexpected(err, slog.Int64("issue", id))
@@ -182,12 +187,18 @@ func (s *Store) listIssues(ctx context.Context, v query.View) (query.Page[Issue]
 	if err != nil {
 		return query.Page[Issue]{}, errs.Unexpected(err, attrs...)
 	}
+	people, err := s.peopleFor(ctx, ids)
+	if err != nil {
+		return query.Page[Issue]{}, errs.Unexpected(err, attrs...)
+	}
 	blockers, err := s.blockersFor(ctx, ids)
 	if err != nil {
 		return query.Page[Issue]{}, errs.Unexpected(err, attrs...)
 	}
 	for i := range out {
-		out[i].Labels, out[i].BlockedBy = labels[out[i].ID], blockers[out[i].ID]
+		id := out[i].ID
+		out[i].Labels, out[i].BlockedBy = labels[id], blockers[id]
+		out[i].WaitingOn, out[i].OwedTo = people[id].waitingOn, people[id].owedTo
 	}
 	return query.NewPage(out, total, c.View), nil
 }
@@ -236,6 +247,46 @@ func (s *Store) labelsBatch(ctx context.Context, ids []int64, out map[int64][]st
 			return fmt.Errorf("could not read label, %w", err)
 		}
 		out[id] = append(out[id], name)
+	}
+	return rows.Err()
+}
+
+// issuePeople is who one issue waits on and who it is owed to.
+type issuePeople struct {
+	waitingOn, owedTo []PersonRef
+}
+
+func (s *Store) peopleFor(ctx context.Context, ids []int64) (map[int64]issuePeople, error) {
+	out := map[int64]issuePeople{}
+	for batch := range slices.Chunk(ids, batchSize) {
+		if err := s.peopleBatch(ctx, batch, out); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) peopleBatch(ctx context.Context, ids []int64, out map[int64]issuePeople) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT ip.issue_id, ip.role, p.id, p.name FROM issue_people ip JOIN people p ON p.id = ip.person_id
+		WHERE ip.issue_id IN (`+placeholders(len(ids))+`) ORDER BY p.name_key`, anys(ids)...)
+	if err != nil {
+		return fmt.Errorf("could not load people on issues, %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var role string
+		var ref PersonRef
+		if err := rows.Scan(&id, &role, &ref.ID, &ref.Name); err != nil {
+			return fmt.Errorf("could not read person on issue, %w", err)
+		}
+		ps := out[id]
+		if role == roleWaitingOn {
+			ps.waitingOn = append(ps.waitingOn, ref)
+		} else {
+			ps.owedTo = append(ps.owedTo, ref)
+		}
+		out[id] = ps
 	}
 	return rows.Err()
 }

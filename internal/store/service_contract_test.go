@@ -87,8 +87,17 @@ func TestServicesAgree(t *testing.T) {
 		{"refuse a bad view", errs.Invalid, func(ctx context.Context, s store.Service) (any, error) {
 			return s.ListIssues(ctx, query.View{Filters: []query.Filter{query.Is("colour", "red")}})
 		}},
+		{"create a person to wait on", "", func(ctx context.Context, s store.Service) (any, error) {
+			return s.CreatePerson(ctx, store.NewPerson{Name: "QA"})
+		}},
+		{"add an issue waiting on a person", "", func(ctx context.Context, s store.Service) (any, error) {
+			return s.AddIssue(ctx, store.NewIssue{Title: "Wait", Status: waiting, WaitingOn: []int64{1}, OwedTo: []int64{1}})
+		}},
 		{"update issue", "", func(ctx context.Context, s store.Service) (any, error) {
-			return s.UpdateIssue(ctx, 1, store.IssuePatch{Notes: ptr("n"), WaitingOn: ptr("Sam"), Status: &waiting})
+			return s.UpdateIssue(ctx, 1, store.IssuePatch{Notes: ptr("n"), WaitingOn: &[]int64{1}, OwedTo: &[]int64{1}, Status: &waiting})
+		}},
+		{"refuse an unknown person", errs.PersonNotFound, func(ctx context.Context, s store.Service) (any, error) {
+			return s.UpdateIssue(ctx, 1, store.IssuePatch{OwedTo: &[]int64{99}})
 		}},
 		{"move to the top level and out of the project", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.UpdateIssue(ctx, 2, store.IssuePatch{ParentID: ptr(int64(0)), ProjectID: ptr(int64(0)), Notes: ptr("")})
@@ -173,21 +182,22 @@ func TestServicesAgree(t *testing.T) {
 		{"refuse a taken email", errs.PersonExists, func(ctx context.Context, s store.Service) (any, error) {
 			return s.CreatePerson(ctx, store.NewPerson{Name: "Alex Kim", Email: "SAM@example.com"})
 		}},
-		{"get person", "", func(ctx context.Context, s store.Service) (any, error) { return s.GetPerson(ctx, 1) }},
+		{"get person", "", func(ctx context.Context, s store.Service) (any, error) { return s.GetPerson(ctx, 2) }},
 		{"person by name", "", func(ctx context.Context, s store.Service) (any, error) { return s.PersonByName(ctx, "SAM LEE") }},
 		{"refuse a missing person", errs.PersonNotFound, func(ctx context.Context, s store.Service) (any, error) { return s.PersonByName(ctx, "Nobody") }},
 		{"list people by an identity", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.ListPeople(ctx, query.View{Filters: []query.Filter{query.Is("github", "@SamLee")}})
 		}},
 		{"update person", "", func(ctx context.Context, s store.Service) (any, error) {
-			return s.UpdatePerson(ctx, 1, store.PersonPatch{GitHub: ptr(""), Notes: ptr("Prefers calls."), PrivateNotes: ptr("")})
+			return s.UpdatePerson(ctx, 2, store.PersonPatch{GitHub: ptr(""), Notes: ptr("Prefers calls."), PrivateNotes: ptr("")})
 		}},
 		{"refuse a stale person update", errs.PersonStale, func(ctx context.Context, s store.Service) (any, error) {
-			return s.UpdatePerson(ctx, 1, store.PersonPatch{Notes: ptr("stale"), IfUpdatedAt: ptr(at.Add(-time.Hour))})
+			return s.UpdatePerson(ctx, 2, store.PersonPatch{Notes: ptr("stale"), IfUpdatedAt: ptr(at.Add(-time.Hour))})
 		}},
 		{"history of a person", "", func(ctx context.Context, s store.Service) (any, error) {
-			return s.History(ctx, query.View{Filters: []query.Filter{query.Is("person_id", 1)}})
+			return s.History(ctx, query.View{Filters: []query.Filter{query.Is("person_id", 2)}})
 		}},
+		// QA, whom issue 1 waits on and is owed to.
 		{"delete, restore, delete and purge person", "", func(ctx context.Context, s store.Service) (any, error) {
 			for _, op := range []func(context.Context, int64) error{s.DeletePerson, s.RestorePerson, s.DeletePerson} {
 				if err := op(ctx, 1); err != nil {

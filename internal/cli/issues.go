@@ -13,6 +13,7 @@ import (
 func (a *app) addCmd() *cobra.Command {
 	var in store.NewIssue
 	var priority, due, snooze, project string
+	var waitOn, owedTo []string
 	cmd := &cobra.Command{
 		Use:   "add <title>",
 		Short: "Add an issue",
@@ -34,7 +35,13 @@ func (a *app) addCmd() *cobra.Command {
 			if in.SnoozedUntil, err = a.parseDate("snooze", snooze); err != nil {
 				return err
 			}
-			if in.WaitingOn != "" {
+			if in.WaitingOn, err = personIDs(ctx, s, "wait-on", waitOn); err != nil {
+				return err
+			}
+			if in.OwedTo, err = personIDs(ctx, s, "owed-to", owedTo); err != nil {
+				return err
+			}
+			if len(in.WaitingOn) > 0 {
 				in.Status = store.StatusWaiting
 			}
 			if cmd.Flags().Changed("project") {
@@ -54,8 +61,8 @@ func (a *app) addCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&in.Notes, "notes", "", "notes; - reads them from standard input")
 	f.StringVarP(&priority, "priority", "p", "", "urgent, high, medium or low")
-	f.StringVar(&in.WaitingOn, "wait-on", "", "who it waits on; makes it waiting")
-	f.StringVar(&in.OwedTo, "owed-to", "", "who it is owed to")
+	f.StringArrayVar(&waitOn, "wait-on", nil, "a person it waits on, by id or name; makes it waiting (repeatable)")
+	f.StringArrayVar(&owedTo, "owed-to", nil, "a person it is owed to, by id or name (repeatable)")
 	f.StringVar(&due, "due", "", "due date: YYYY-MM-DD, today or tomorrow")
 	f.StringVar(&snooze, "snooze", "", "hide it until this date")
 	f.Int64Var(&in.ParentID, "parent", 0, "parent issue id; the project is taken from it")
@@ -136,7 +143,18 @@ func (a *app) listCmd() *cobra.Command {
 				add("label", query.IsAll("labels", labels))
 			}
 			if changed("person") {
-				add("person", query.Is("person", person))
+				if strings.TrimSpace(person) == "" {
+					return errs.Field("person", "--person takes a person id or name.")
+				}
+				id, err := personID(ctx, s, person)
+				if err != nil {
+					return err
+				}
+				// A filter on a missing id would only list nothing.
+				if _, err := s.GetPerson(ctx, id); err != nil {
+					return err
+				}
+				add("person", query.Is("person", id))
 			}
 			if len(priorities) > 0 {
 				add("priority", query.IsAny("priority", priorities))
@@ -176,7 +194,7 @@ func (a *app) listCmd() *cobra.Command {
 	fl.BoolVar(&top, "top", false, "only issues without a parent")
 	fl.StringVar(&project, "project", "", "project id or name")
 	fl.StringArrayVar(&labels, "label", nil, "issues carrying this label (repeatable; all must match)")
-	fl.StringVar(&person, "person", "", "waiting on or owed to this person")
+	fl.StringVar(&person, "person", "", "waiting on or owed to this person, by id or name")
 	fl.StringSliceVar(&priorities, "priority", nil, "only these priorities (repeatable)")
 	fl.StringVar(&link, "link", "", "issues linking to this URL or ref")
 	fl.StringVar(&closedSince, "closed-since", "", "closed on or after this date")
@@ -211,7 +229,8 @@ func (a *app) showCmd() *cobra.Command {
 }
 
 func (a *app) editCmd() *cobra.Command {
-	var title, notes, priority, status, waitOn, owedTo, due, snooze, project string
+	var title, notes, priority, status, due, snooze, project string
+	var waitOn, owedTo []string
 	var parent int64
 	cmd := &cobra.Command{
 		Use:   "edit <id>",
@@ -250,10 +269,18 @@ func (a *app) editCmd() *cobra.Command {
 				p.Status = &st
 			}
 			if changed("wait-on") {
-				p.WaitingOn = &waitOn
+				ids, err := personIDs(ctx, s, "wait-on", waitOn)
+				if err != nil {
+					return err
+				}
+				p.WaitingOn = &ids
 			}
 			if changed("owed-to") {
-				p.OwedTo = &owedTo
+				ids, err := personIDs(ctx, s, "owed-to", owedTo)
+				if err != nil {
+					return err
+				}
+				p.OwedTo = &ids
 			}
 			if changed("due") {
 				if due, err = a.parseDate("due", due); err != nil {
@@ -289,8 +316,8 @@ func (a *app) editCmd() *cobra.Command {
 	f.StringVar(&notes, "notes", "", "notes; - reads them from standard input")
 	f.StringVarP(&priority, "priority", "p", "", "urgent, high, medium, low or none")
 	f.StringVar(&status, "status", "", "open, waiting, done or dropped")
-	f.StringVar(&waitOn, "wait-on", "", "who it waits on")
-	f.StringVar(&owedTo, "owed-to", "", "who it is owed to")
+	f.StringArrayVar(&waitOn, "wait-on", nil, "a person it waits on, by id or name (repeatable); empty clears")
+	f.StringArrayVar(&owedTo, "owed-to", nil, "a person it is owed to, by id or name (repeatable); empty clears")
 	f.StringVar(&due, "due", "", "due date: YYYY-MM-DD, today or tomorrow")
 	f.StringVar(&snooze, "snooze", "", "hide it until this date")
 	f.Int64Var(&parent, "parent", 0, "parent issue id; 0 makes it top level")

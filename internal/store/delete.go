@@ -90,6 +90,7 @@ func (s *Store) PurgeIssue(ctx context.Context, id int64) error {
 			{`DELETE FROM comments WHERE issue_id IN (` + in + `)`, tree},
 			{`DELETE FROM links WHERE issue_id IN (` + in + `)`, tree},
 			{`DELETE FROM issue_labels WHERE issue_id IN (` + in + `)`, tree},
+			{`DELETE FROM issue_people WHERE issue_id IN (` + in + `)`, tree},
 			{`DELETE FROM issue_relations WHERE issue_id IN (` + in + `) OR related_id IN (` + in + `)`, either},
 			{`DELETE FROM changes WHERE issue_id IN (` + in + `) OR related_id IN (` + in + `)`, either},
 			{`DELETE FROM issues WHERE id IN (` + in + `)`, tree},

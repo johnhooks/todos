@@ -25,12 +25,12 @@ Call add_todo when the owner commits to a follow-up, or when the session leaves 
 - First look for an existing item by its link, with list_todos filtering on link and on snoozed is_any [true, false], and change that one instead.
 - Link where it came from: the pull request, ticket, thread or file.
 - Give a one-line title that says what to do.
-- When the next move belongs to someone else, set status waiting and waiting_on.
+- When the next move belongs to someone else, set status waiting and waiting_on to the people it belongs to.
 - Give the session's repository or directory as source.
 
 When changing an item with update_todo, pass the updated_at last read as if_updated_at; on issue_stale, read the item again before retrying. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more.
 
-People are who items wait on or are owed to. Before adding someone with add_person, look them up with list_people by email or another id, and add them only when no one matches. When a session learns someone's GitHub login, Linear id or Slack id, fill it in with update_person. To change a person's notes, pass their updated_at as if_updated_at; on person_stale, read them again before retrying.`
+People are who items wait on or are owed to. waiting_on and owed_to take person ids, so find each person with list_people first, by email or another id, and add them with add_person only when no one matches. When a session learns someone's GitHub login, Linear id or Slack id, fill it in with update_person. To change a person's notes, pass their updated_at as if_updated_at; on person_stale, read them again before retrying.`
 
 // Service is what the tools use of the list.
 type Service interface {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +107,25 @@ func TestPeople(t *testing.T) {
 		}
 	})
 
+	t.Run("What waits on a person", func(t *testing.T) {
+		newDB(t)
+		sam := itoa(addPeople(t, "Sam Lee")["Sam Lee"])
+		waiting := addJSON(t, "Review acme/repo#12", "--wait-on", sam)
+		snoozed := addJSON(t, "Send the notes", "--owed-to", sam, "--snooze", "2099-01-01")
+		done := addJSON(t, "Ship the fix", "--owed-to", sam)
+		mustRun(t, "done", itoa(done.ID))
+		addJSON(t, "Not about Sam")
+		out := mustRun(t, "person", "show", sam).stdout
+		if !strings.Contains(out, waiting.Title) || !strings.Contains(out, "snoozed until 2099-01-01") ||
+			strings.Contains(out, done.Title) || strings.Contains(out, "Not about Sam") {
+			t.Errorf("show =\n%s\nwant the waiting issue and the snoozed one, shown as snoozed, and no others", out)
+		}
+		got := decode[personDetailOut](t, mustRun(t, "person", "show", sam, "--json").stdout)
+		if want := []string{waiting.Title, snoozed.Title}; !slices.Equal(titles(got.Issues), want) {
+			t.Errorf("issues = %v, want %v", titles(got.Issues), want)
+		}
+	})
+
 	t.Run("edit with no field", func(t *testing.T) {
 		newDB(t)
 		mustRun(t, "person", "add", "Sam Lee")
@@ -130,6 +150,10 @@ func TestPersonByNameAsByID(t *testing.T) {
 			wantOut: "deleted"},
 		{name: "wrong state by name", argv: func(ref string) []string { return []string{"person", "restore", ref, "--json"} },
 			wantCode: 1, wantErr: `"code":"person_not_deleted"`},
+		{name: "Waiting on someone by name", argv: func(ref string) []string { return []string{"wait", "1", "--on", ref} },
+			wantOut: "waiting on Sam Lee"},
+		{name: "listing by name", argv: func(ref string) []string { return []string{"list", "--person", ref} },
+			wantOut: "owed to Sam Lee"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -138,6 +162,8 @@ func TestPersonByNameAsByID(t *testing.T) {
 				newDB(t)
 				mustRun(t, "person", "add", "Alex Kim")
 				mustRun(t, "person", "add", "Sam Lee")
+				mustRun(t, "add", "Review acme/repo#12")
+				mustRun(t, "add", "Send the notes", "--owed-to", "2")
 				if tt.deleted {
 					mustRun(t, "person", "rm", "2")
 				}
@@ -158,6 +184,14 @@ func TestPersonByNameAsByID(t *testing.T) {
 		r := run(t, "person", "show", "Nobody", "--json")
 		if r.code != 1 || !strings.Contains(r.stderr, `"code":"person_not_found"`) {
 			t.Errorf("exit %d, stderr %q; want 1 and person_not_found", r.code, r.stderr)
+		}
+	})
+
+	t.Run("Missing id in a list", func(t *testing.T) {
+		newDB(t)
+		r := run(t, "list", "--person", "99")
+		if r.code != 1 || !strings.Contains(r.stderr, "Person 99 does not exist.") {
+			t.Errorf("exit %d, stderr %q; want 1 saying person 99 does not exist", r.code, r.stderr)
 		}
 	})
 }

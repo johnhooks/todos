@@ -184,7 +184,7 @@ func TestFoldedSearchAndSorts(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newTestStore(t)
 	for _, in := range []NewIssue{
-		{Title: "Beta"}, {Title: "Café meeting", OwedTo: "Zoë"}, {Title: "alpha", Notes: "see the Ελληνικά notes"}, {Title: "éclair"}, {Title: "Éclair"},
+		{Title: "Beta"}, {Title: "Café meeting"}, {Title: "alpha", Notes: "see the Ελληνικά notes"}, {Title: "éclair"}, {Title: "Éclair"},
 	} {
 		mustAdd(t, s, in)
 	}
@@ -223,9 +223,6 @@ func TestFoldedSearchAndSorts(t *testing.T) {
 	}{
 		{name: "search with accents", got: func() []string { return issues(query.View{Search: "CAFÉ"}) }, want: "[Café meeting]"},
 		{name: "search notes in Greek", got: func() []string { return issues(query.View{Search: "ΕΛΛΗΝΙΚΆ"}) }, want: "[alpha]"},
-		{name: "person with accents", got: func() []string {
-			return issues(query.View{Filters: []query.Filter{query.Is("person", "ZOË")}})
-		}, want: "[Café meeting]"},
 		{name: "title sort", got: func() []string {
 			return issues(query.View{Sort: &query.Sort{Field: "title", Direction: query.Asc}})
 		}, want: "[alpha Beta Café meeting éclair Éclair]"},

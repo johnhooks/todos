@@ -53,6 +53,7 @@ func TestJSONFields(t *testing.T) {
 
 func TestAdd(t *testing.T) {
 	newDB(t)
+	who := addPeople(t, "Sam", "QA", "Sam Lee", "Alex Kim")
 	var billing store.Project
 	withStore(t, func(ctx context.Context, s *store.Store) {
 		var err error
@@ -69,14 +70,21 @@ func TestAdd(t *testing.T) {
 		want  issueOut
 	}{
 		{
-			name: "with flags",
+			name: "Add with flags",
 			argv: []string{"Reply on ABC-123", "-p", "high", "--due", "2026-10-20", "--owed-to", "Sam", "--source", "acme/repo"},
-			want: issueOut{Title: "Reply on ABC-123", Status: "open", Priority: "high", DueOn: "2026-10-20", OwedTo: "Sam", Source: "acme/repo"},
+			want: issueOut{Title: "Reply on ABC-123", Status: "open", Priority: "high", DueOn: "2026-10-20",
+				OwedTo: []personRefOut{{who["Sam"], "Sam"}}, Source: "acme/repo"},
 		},
 		{
-			name: "waiting",
+			name: "Add waiting",
 			argv: []string{"Review acme/repo#12", "--wait-on", "QA"},
-			want: issueOut{Title: "Review acme/repo#12", Status: "waiting", WaitingOn: "QA"},
+			want: issueOut{Title: "Review acme/repo#12", Status: "waiting", WaitingOn: []personRefOut{{who["QA"], "QA"}}},
+		},
+		{
+			name: "Waiting on two people",
+			argv: []string{"Review acme/repo#12", "--wait-on", "sam lee", "--wait-on", itoa(who["Alex Kim"])},
+			want: issueOut{Title: "Review acme/repo#12", Status: "waiting",
+				WaitingOn: []personRefOut{{who["Alex Kim"], "Alex Kim"}, {who["Sam Lee"], "Sam Lee"}}},
 		},
 		{
 			name: "sub-issue takes the parent's project",
@@ -104,6 +112,17 @@ func TestAdd(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Owed to someone unknown", func(t *testing.T) {
+		before := len(listJSON(t, "--all"))
+		r := run(t, "add", "Send the notes", "--owed-to", "Nobody")
+		if r.code != 1 || !strings.Contains(r.stderr, `"Nobody" does not exist`) {
+			t.Errorf("exit %d, stderr %q; want 1 saying Nobody does not exist", r.code, r.stderr)
+		}
+		if after := len(listJSON(t, "--all")); after != before {
+			t.Errorf("issues went from %d to %d", before, after)
+		}
+	})
 }
 
 func TestReasonRecorded(t *testing.T) {
@@ -129,6 +148,7 @@ func TestReasonRecorded(t *testing.T) {
 
 func TestList(t *testing.T) {
 	newDB(t)
+	addPeople(t, "QA")
 	open := addJSON(t, "Open one", "--owed-to", "QA", "-p", "urgent", "--due", "2026-10-20", "--link", prURL)
 	waiting := addJSON(t, "Waiting one", "--wait-on", "qa", "-p", "high", "--parent", itoa(open.ID))
 	done := addJSON(t, "Done one")
@@ -156,7 +176,7 @@ func TestList(t *testing.T) {
 	}{
 		{name: "default", want: []string{open.Title, waiting.Title}},
 		// --all, so issues that are not QA's are there to leave out.
-		{name: "person", argv: []string{"--all", "--person", "qa"}, want: []string{open.Title, waiting.Title}},
+		{name: "Waiting on a person", argv: []string{"--all", "--person", "qa"}, want: []string{open.Title, waiting.Title}},
 		{name: "done today", argv: []string{"--status", "done", "--closed-since", "today"}, want: []string{done.Title}},
 		{name: "nothing closed since tomorrow", argv: []string{"--status", "done", "--closed-since", "tomorrow"}, want: nil},
 		{name: "everything live", argv: []string{"--all"}, want: []string{open.Title, waiting.Title, done.Title, snoozed.Title}},
@@ -182,7 +202,7 @@ func TestList(t *testing.T) {
 
 	t.Run("text layout", func(t *testing.T) {
 		out := mustRun(t, "list").stdout
-		for _, w := range []string{"ID", "TITLE", "Open one", "owed to QA", "labels billing review", "waiting on qa"} {
+		for _, w := range []string{"ID", "TITLE", "Open one", "owed to QA", "labels billing review", "waiting on QA"} {
 			if !strings.Contains(out, w) {
 				t.Errorf("list lacks %q:\n%s", w, out)
 			}
@@ -248,12 +268,20 @@ func TestEdit(t *testing.T) {
 	})
 	parent := addJSON(t, "Parent")
 
+	addPeople(t, "Sam Lee", "Alex Kim")
 	tests := []struct {
 		name     string
+		add      []string // more flags for the issue edited
 		argv     []string
 		wantCode int
 		check    func(t *testing.T, got issueOut)
 	}{
+		{name: "Owed to no one", add: []string{"--owed-to", "Sam Lee", "--owed-to", "Alex Kim"}, argv: []string{"--owed-to", ""}, check: func(t *testing.T, got issueOut) {
+			if len(got.OwedTo) != 0 || got.Priority != "high" || got.Title != "Edited" {
+				t.Errorf("got %+v, want owed to no one and the rest unchanged", got)
+			}
+		}},
+		{name: "empty person among others", add: []string{"--owed-to", "Alex Kim"}, argv: []string{"--owed-to", "Sam Lee", "--owed-to", ""}, wantCode: 2},
 		{name: "clearing a due date", argv: []string{"--due", ""}, check: func(t *testing.T, got issueOut) {
 			if got.DueOn != "" || got.Priority != "high" || got.Title != "Edited" {
 				t.Errorf("got %+v, want no due date and the rest unchanged", got)
@@ -282,7 +310,7 @@ func TestEdit(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			is := addJSON(t, "Edited", "-p", "high", "--due", "2026-10-20", "--parent", itoa(parent.ID), "--project", itoa(billing.ID))
+			is := addJSON(t, append([]string{"Edited", "-p", "high", "--due", "2026-10-20", "--parent", itoa(parent.ID), "--project", itoa(billing.ID)}, tt.add...)...)
 			r := run(t, append(append([]string{"edit", itoa(is.ID)}, tt.argv...), "--json")...)
 			if r.code != tt.wantCode {
 				t.Fatalf("exit %d, want %d: %s", r.code, tt.wantCode, r.stderr)
@@ -296,6 +324,7 @@ func TestEdit(t *testing.T) {
 
 func TestEditFields(t *testing.T) {
 	newDB(t)
+	who := addPeople(t, "QA", "Sam")
 	billing, launch := projectJSON(t, "add", "Billing"), projectJSON(t, "add", "Launch")
 	id := itoa(addJSON(t, "Draft plan", "--wait-on", "QA").ID)
 	show := func() issueOut {
@@ -312,7 +341,8 @@ func TestEditFields(t *testing.T) {
 		}
 	}
 	got := show()
-	if got.Title != "Reply on ABC-123" || got.Notes != "first line\nsecond line" || got.WaitingOn != "Sam" || got.OwedTo != "QA" || got.ProjectID != launch.ID {
+	if got.Title != "Reply on ABC-123" || got.Notes != "first line\nsecond line" || !reflect.DeepEqual(got.WaitingOn, []personRefOut{{who["Sam"], "Sam"}}) ||
+		!reflect.DeepEqual(got.OwedTo, []personRefOut{{who["QA"], "QA"}}) || got.ProjectID != launch.ID {
 		t.Errorf("got %+v, want every field edited", got)
 	}
 	mustRun(t, "edit", id, "--project", "billing")
@@ -367,12 +397,14 @@ func TestStatusCommands(t *testing.T) {
 		}
 	})
 
-	t.Run("wait", func(t *testing.T) {
+	t.Run("Waiting on two people", func(t *testing.T) {
 		newDB(t)
-		is := addJSON(t, "x")
-		got := decode[issueOut](t, mustRun(t, "wait", itoa(is.ID), "--on", "QA", "--json").stdout)
-		if got.Status != "waiting" || got.WaitingOn != "QA" {
-			t.Errorf("got %+v, want waiting on QA", got)
+		who := addPeople(t, "QA", "Sam Lee", "Alex Kim")
+		is := addJSON(t, "x", "--wait-on", "QA")
+		got := decode[issueOut](t, mustRun(t, "wait", itoa(is.ID), "--on", "Sam Lee", "--on", "Alex Kim", "--json").stdout)
+		want := []personRefOut{{who["Alex Kim"], "Alex Kim"}, {who["Sam Lee"], "Sam Lee"}}
+		if got.Status != "waiting" || !reflect.DeepEqual(got.WaitingOn, want) {
+			t.Errorf("got %+v, want waiting on Alex Kim and Sam Lee alone", got)
 		}
 	})
 

@@ -429,12 +429,35 @@ func (s *Store) RestorePerson(ctx context.Context, id int64) error {
 	}, slog.Int64("person", id))
 }
 
-// PurgePerson permanently removes a deleted person and their history.
+// PurgePerson permanently removes a deleted person and their history, and
+// takes them off every issue they were on, live or deleted.
 func (s *Store) PurgePerson(ctx context.Context, id int64) error {
 	return s.write(ctx, "purge_person", func(tx *sql.Tx, now string) (bool, error) {
 		if _, err := deletedPerson(ctx, tx, id); err != nil {
 			return false, err
 		}
+		held, err := idsWhere(ctx, tx, `id IN (SELECT issue_id FROM issue_people WHERE person_id = ?)`, id)
+		if err != nil {
+			return false, err
+		}
+		// Saved as an update, so each issue records the change as a project
+		// purge has its issues record theirs.
+		gone := newPersonSet([]int64{id})
+		for _, issue := range held {
+			old, err := loadIssueRow(ctx, tx, issue.(int64))
+			if err != nil {
+				return false, err
+			}
+			row := old
+			row.WaitingOn, row.OwedTo = newPersonSet(old.WaitingOn.minus(gone)), newPersonSet(old.OwedTo.minus(gone))
+			if row.Status == StatusWaiting && row.WaitingOn == "" {
+				row.Status = StatusOpen
+			}
+			if err := saveIssue(ctx, tx, issue.(int64), old, row, now); err != nil {
+				return false, err
+			}
+		}
+		// Only person events set person_id, so their issues' events stay.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM changes WHERE person_id = ?`, id); err != nil {
 			return false, fmt.Errorf("could not erase person history, %w", err)
 		}

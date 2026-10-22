@@ -174,8 +174,8 @@ func pruneChangesets(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// fields lists every column an issue change can carry, keyed by column name.
-// A test keeps it in step with the issues table.
+// fields lists every field an issue change can carry, keyed by column name.
+// A test keeps it in step with the issues table and the roles of issue_people.
 func (r issueRow) fields() map[string]any {
 	priority := any(nil)
 	if r.Priority != 0 {
@@ -188,8 +188,8 @@ func (r issueRow) fields() map[string]any {
 		"notes":         nullString(r.Notes),
 		"status":        nullString(string(r.Status)),
 		"priority":      priority,
-		"waiting_on":    nullString(r.WaitingOn),
-		"owed_to":       nullString(r.OwedTo),
+		"waiting_on":    r.WaitingOn.orNil(),
+		"owed_to":       r.OwedTo.orNil(),
 		"due_on":        nullString(r.DueOn),
 		"snoozed_until": nullString(r.SnoozedUntil),
 		"source":        nullString(r.Source),
@@ -391,8 +391,8 @@ func (s *Store) changesBatch(ctx context.Context, q string, args []any, out []Ch
 	return out, nil
 }
 
-// decodeFields keeps whole numbers as int64 so ids compare with the store's
-// own types instead of arriving as float64.
+// decodeFields keeps whole numbers as int64, in lists too, so ids compare
+// with the store's own types instead of arriving as float64.
 func decodeFields(raw string) (map[string]FieldDiff, error) {
 	var pairs map[string][2]jsontext.Value
 	if err := jsonv2.Unmarshal([]byte(raw), &pairs); err != nil {
@@ -400,11 +400,11 @@ func decodeFields(raw string) (map[string]FieldDiff, error) {
 	}
 	out := make(map[string]FieldDiff, len(pairs))
 	for k, p := range pairs {
-		old, err := fieldValue(p[0])
+		old, err := FieldValue(p[0])
 		if err != nil {
 			return nil, err
 		}
-		next, err := fieldValue(p[1])
+		next, err := FieldValue(p[1])
 		if err != nil {
 			return nil, err
 		}
@@ -413,12 +413,29 @@ func decodeFields(raw string) (map[string]FieldDiff, error) {
 	return out, nil
 }
 
-func fieldValue(raw jsontext.Value) (any, error) {
-	if raw.Kind() == '0' {
+// FieldValue reads one value of a change's fields as history returns it, for
+// a Service that reads history from elsewhere.
+func FieldValue(raw jsontext.Value) (any, error) {
+	switch raw.Kind() {
+	case '0':
 		if i, err := strconv.ParseInt(string(raw), 10, 64); err == nil {
 			return i, nil
 		}
 		return strconv.ParseFloat(string(raw), 64)
+	case '[':
+		var items []jsontext.Value
+		if err := jsonv2.Unmarshal(raw, &items); err != nil {
+			return nil, err
+		}
+		out := make([]any, len(items))
+		for i, item := range items {
+			v, err := FieldValue(item)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = v
+		}
+		return out, nil
 	}
 	var v any
 	err := jsonv2.Unmarshal(raw, &v)

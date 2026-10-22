@@ -26,7 +26,7 @@ Every write that changes an issue, project, person, comment, label assignment or
 - **THEN** the update is rejected and no changeset is recorded
 
 ### Requirement: Change kinds
-Changes SHALL be recorded as follows:
+Changes SHALL be recorded as follows. Who an issue waits on and who it is owed to SHALL be recorded as lists of person ids in ascending order, an empty set as empty.
 
 | Write | Change | Concerns | Fields |
 |---|---|---|---|
@@ -42,6 +42,7 @@ Changes SHALL be recorded as follows:
 | Project purged | `issue_updated` | each issue that was in it | the project, from the purged project to none |
 | Person created or updated | `person_created`, `person_updated` | the person | as for issues |
 | Person deleted or restored | `person_deleted`, `person_restored` | the person | none |
+| Person purged | `issue_updated` | each issue they were on | `waiting_on` and `owed_to` without them, and the status from `waiting` to `open` when no one is left to wait on |
 
 #### Scenario: Purging a project
 - **WHEN** deleted project 2 holding issue 4 is purged
@@ -62,6 +63,14 @@ Changes SHALL be recorded as follows:
 #### Scenario: Setting a person's identity
 - **WHEN** person 3 is given the GitHub login `samlee`
 - **THEN** one changeset with operation `update_person` holds a `person_updated` change for person 3 recording `github` from empty to `samlee`
+
+#### Scenario: Waiting on two people
+- **WHEN** open issue 4 is set to `waiting` on persons 5 and 3
+- **THEN** one changeset holds an `issue_updated` change for issue 4 recording status from `open` to `waiting` and `waiting_on` from empty to `[3, 5]`
+
+#### Scenario: Purging a person on an issue
+- **WHEN** deleted person 3 is purged and waiting issue 4 waits on person 3 alone
+- **THEN** a changeset with operation `purge_person` holds an `issue_updated` change for issue 4 recording `waiting_on` from `[3]` to empty and status from `waiting` to `open`
 
 ### Requirement: Entry point and reason
 A write SHALL accept an optional entry point naming where it came from, such as `cli`, `web` or `mcp` with the directory of the session, and an optional reason. Both SHALL be one line, trimmed, and stored on the write's changeset. A write without them SHALL record a changeset with both empty.
@@ -104,7 +113,7 @@ Each changeset returned SHALL carry only the changes that match what was asked f
 - **THEN** two changesets are returned, holding `person_created` and `person_updated` changes for person 3
 
 ### Requirement: Purging erases history
-Purging an issue SHALL erase the changes of every issue it removes, including their comment, label, link and relation changes, and every change on another issue that names a removed issue as the other end of a relation. Purging a comment SHALL erase the changes that concern it. Purging a project SHALL erase the project's own changes and SHALL keep its issues' changes. Purging a person SHALL erase the person's own changes. A changeset left with no changes, including the purge's own, SHALL be removed.
+Purging an issue SHALL erase the changes of every issue it removes, including their comment, label, link and relation changes, and every change on another issue that names a removed issue as the other end of a relation. Purging a comment SHALL erase the changes that concern it. Purging a project SHALL erase the project's own changes and SHALL keep its issues' changes. Purging a person SHALL erase the person's own changes and SHALL keep the changes of the issues they were on, as a project purge keeps its issues' changes. A changeset left with no changes, including the purge's own, SHALL be removed.
 
 #### Scenario: Purged issue
 - **WHEN** deleted issue 4 is purged and its history is read
@@ -121,6 +130,10 @@ Purging an issue SHALL erase the changes of every issue it removes, including th
 #### Scenario: Purged person
 - **WHEN** deleted person 3 is purged and history is read with `person_id` `is` 3
 - **THEN** the read fails with a not-found error and no change concerning person 3 remains
+
+#### Scenario: Purged person's issues
+- **WHEN** issue 4 was set to `waiting` on person 3, and person 3 is deleted and purged
+- **THEN** issue 4's history still holds the change that set it waiting on person 3
 
 ### Requirement: Ids are not reused
 An issue, project, person, comment, link, label, relation, changeset or change SHALL never be given the id of one that existed before, even after that one is removed or purged, so a saved id always names the same record.

@@ -107,6 +107,16 @@ func (a *api) add(body string) int64 {
 	return int64(r.body["id"].(float64))
 }
 
+// person makes a person and returns their id.
+func (a *api) person(name string) int64 {
+	a.t.Helper()
+	r := a.do("POST", "/api/people", `{"name":"`+name+`"}`)
+	if r.status != http.StatusCreated {
+		a.t.Fatalf("adding person %s answered %d: %s", name, r.status, r.raw)
+	}
+	return int64(r.body["id"].(float64))
+}
+
 func q(v string) string { return "?view=" + url.QueryEscape(v) }
 
 // route is one request and the answer it should get.

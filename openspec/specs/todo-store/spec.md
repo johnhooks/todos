@@ -70,30 +70,46 @@ An issue's priority SHALL be one of `urgent`, `high`, `medium`, `low`, or none. 
 - **THEN** the change is rejected
 
 ### Requirement: Waiting on someone
-An issue with status `waiting` SHALL name who it waits on. Moving an issue out of `waiting` SHALL clear who it waits on.
+An issue SHALL wait on a set of people, given by their ids and replaced as a whole. An issue with status `waiting` SHALL wait on at least one person, and only an issue that is or becomes `waiting` SHALL be given people to wait on; anything else SHALL fail with `invalid` naming `waiting_on`. Moving an issue out of `waiting` SHALL clear who it waits on.
 
 #### Scenario: Waiting without a name
-- **WHEN** an issue is set to `waiting` without saying who it waits on
-- **THEN** the change is rejected
+- **WHEN** an issue is set to `waiting` without saying who it waits on, or waiting on an empty set
+- **THEN** the change is rejected as `invalid` naming `waiting_on`
 
 #### Scenario: Waiting with a name
-- **WHEN** an issue is set to `waiting` on `QA`
-- **THEN** its status is `waiting` and it waits on `QA`
+- **WHEN** an issue is set to `waiting` on persons 3 and 5
+- **THEN** its status is `waiting` and it waits on both
 
 #### Scenario: No longer waiting
-- **WHEN** an issue waiting on `QA` is set to `open`
+- **WHEN** an issue waiting on person 3 is set to `open`
 - **THEN** it waits on no one
 
+#### Scenario: Waiting on someone else
+- **WHEN** an issue waiting on persons 3 and 5 is updated to wait on person 5
+- **THEN** it is still `waiting`, and waits on person 5 alone
+
+#### Scenario: People to wait on for an open issue
+- **WHEN** an open issue is updated to wait on person 3 without being set to `waiting`
+- **THEN** the change is rejected as `invalid` naming `waiting_on`
+
 ### Requirement: Owed to someone
-An issue MAY name who it is owed to, independent of its status. The name SHALL be a single line, trimmed, and SHALL be removable. Closing an issue SHALL keep who it was owed to.
+An issue MAY be owed to a set of people, given by their ids and replaced as a whole, independent of its status. An empty set SHALL clear it. Closing an issue SHALL keep who it was owed to.
 
 #### Scenario: Owed to a person
-- **WHEN** an issue is added owed to `Sam`
-- **THEN** it is owed to `Sam`
+- **WHEN** an issue is added owed to person 3
+- **THEN** it is owed to person 3
 
 #### Scenario: Owed and waiting
-- **WHEN** an issue owed to `Sam` is set to `waiting` on `QA`
-- **THEN** it is owed to `Sam` and waits on `QA`
+- **WHEN** an issue owed to person 3 is set to `waiting` on person 5
+- **THEN** it is owed to person 3 and waits on person 5
+
+#### Scenario: Owed to and waiting on the same person
+- **WHEN** an issue owed to person 3 is set to `waiting` on person 3
+- **THEN** it is owed to person 3 and waits on person 3
+
+#### Scenario: Owed to no one
+- **WHEN** an issue owed to persons 3 and 5 is updated to be owed to an empty set
+- **THEN** it is owed to no one
 
 ### Requirement: Closing and reopening
 Setting an issue to `done` or `dropped` SHALL record when it was closed and SHALL clear any snooze. Setting a closed issue back to `open` or `waiting` SHALL clear the closed time. Moving between `done` and `dropped` SHALL keep the original closed time.
@@ -196,7 +212,7 @@ A comment SHALL be non-empty markdown text added to an existing issue, stored wi
 ### Requirement: Reading issues
 The store SHALL return a single issue by id with its parent, its project, its direct sub-issues, its labels, its links and its comments, or a not-found error.
 
-Listing SHALL take a view (see `list-query`) and return a page of issues. `search` SHALL match its text against title and notes, ignoring case. Ignoring case SHALL apply to letters of any script, here, in the `person` and `labels` filters and in the `title` sort. The fields SHALL be:
+Listing SHALL take a view (see `list-query`) and return a page of issues. `search` SHALL match its text against title and notes, ignoring case. Ignoring case SHALL apply to letters of any script, here, in the `labels` filter and in the `title` sort. The fields SHALL be:
 
 | Field | Operators | Value |
 |---|---|---|
@@ -205,7 +221,7 @@ Listing SHALL take a view (see `list-query`) and return a page of issues. `searc
 | `project_id` | `is`, `is_not`, `is_any`, `is_none` | a project id; null with `is` or `is_not` |
 | `parent_id` | `is`, `is_not`, `is_any`, `is_none` | an issue id, matching its direct sub-issues; null with `is` or `is_not` |
 | `labels` | `is_any`, `is_all`, `is_none` | label names, matched ignoring case |
-| `person` | `is` | a name, matched ignoring case against who it waits on or who it is owed to |
+| `person` | `is` | a person id, matching issues that wait on them or are owed to them |
 | `link` | `is` | a ref, or anything a ref is parsed from, matching issues with a link to it |
 | `due_on` | `is`, `is_not` with null; `before`, `after`, `before_inc`, `after_inc`, `on` | a date |
 | `created_at`, `updated_at`, `closed_at` | `is`, `is_not` with null; `before`, `after`, `before_inc`, `after_inc`, `on` | a date or time |
@@ -214,7 +230,7 @@ Listing SHALL take a view (see `list-query`) and return a page of issues. `searc
 
 The defaults SHALL be `status` `is_any` `open` and `waiting`, `snoozed` `is` false and `deleted` `is` false, except that a view with `deleted` `is` true SHALL get no status or snoozed default. Issues SHALL be sortable by `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` (ignoring case) and `id`. The default sort SHALL be `priority` `asc`: `urgent` first and no priority last, then by due date with undated issues after dated ones, then oldest first.
 
-Every returned issue SHALL carry its parent id, its project, its labels, and the number of its direct sub-issues, in total and closed.
+Every returned issue SHALL carry its parent id, its project, its labels, who it waits on, who it is owed to, and the number of its direct sub-issues, in total and closed.
 
 #### Scenario: Default list
 - **WHEN** issues are listed with an empty view
@@ -229,11 +245,11 @@ Every returned issue SHALL carry its parent id, its project, its labels, and the
 - **THEN** only issues with a due date on or before that day are returned
 
 #### Scenario: Person filter
-- **WHEN** issues are listed with `person` `is` `qa`
-- **THEN** issues waiting on `QA` and issues owed to `QA` are returned
+- **WHEN** issues are listed with `person` `is` 3
+- **THEN** issues waiting on person 3 and issues owed to person 3 are returned, and no others
 
 #### Scenario: Accented text
-- **WHEN** issue 4 is titled `Café meeting` and owed to `Zoë`, and issues are listed with the search `CAFÉ`, or with `person` `is` `ZOË`
+- **WHEN** issue 4 is titled `Café meeting` and issues are listed with the search `CAFÉ`
 - **THEN** issue 4 is returned
 
 #### Scenario: Already tracked
@@ -337,7 +353,7 @@ Restoring a deleted issue SHALL clear its deleted mark and SHALL clear it on eve
 - **THEN** the restore fails with `issue_not_deleted` and issue 4 is unchanged
 
 ### Requirement: Purging an issue
-Purging SHALL permanently remove a deleted issue and every sub-issue below it at any depth, with their comments, links and label assignments. Labels themselves SHALL remain. Purging an issue that is not deleted SHALL fail with `issue_not_deleted` and remove nothing.
+Purging SHALL permanently remove a deleted issue and every sub-issue below it at any depth, with their comments, links, label assignments and the people on them. Labels and people themselves SHALL remain. Purging an issue that is not deleted SHALL fail with `issue_not_deleted` and remove nothing.
 
 #### Scenario: Purging a deleted issue
 - **WHEN** deleted issue 4 with deleted sub-issue 5, two comments, a link and the label `review` is purged
@@ -394,7 +410,7 @@ Deleting a comment SHALL mark it deleted and leave it out when its issue is read
 - **THEN** the second delete fails with `comment_deleted`
 
 ### Requirement: Text values
-Every text value the store keeps SHALL be valid UTF-8. Single-line values are an issue's title, who it waits on, who it is owed to and its source; a project's name; a person's name, email, GitHub login, Linear id and Slack id; a label's name; and a write's reason and entry point. They SHALL be trimmed and SHALL NOT hold a control character (tab, DEL and the C1 range included), U+2028, U+2029, or a bidirectional embedding, override or isolate character. Multi-line values are an issue's notes, a project's description, a person's notes and private notes, and a comment's body. They SHALL keep line breaks and tabs, SHALL store `\r\n` as `\n`, and SHALL NOT hold any other control character or a bidirectional character listed above. A required value made only of whitespace and invisible formatting characters, such as a zero-width space or a byte order mark, SHALL count as empty. A value that breaks these rules SHALL be rejected as `invalid`, naming its field. The rules SHALL apply to the values a write sets; a stored value carried over unchanged SHALL NOT be checked again.
+Every text value the store keeps SHALL be valid UTF-8. Single-line values are an issue's title and its source; a project's name; a person's name, email, GitHub login, Linear id and Slack id; a label's name; and a write's reason and entry point. They SHALL be trimmed and SHALL NOT hold a control character (tab, DEL and the C1 range included), U+2028, U+2029, or a bidirectional embedding, override or isolate character. Multi-line values are an issue's notes, a project's description, a person's notes and private notes, and a comment's body. They SHALL keep line breaks and tabs, SHALL store `\r\n` as `\n`, and SHALL NOT hold any other control character or a bidirectional character listed above. A required value made only of whitespace and invisible formatting characters, such as a zero-width space or a byte order mark, SHALL count as empty. A value that breaks these rules SHALL be rejected as `invalid`, naming its field. The rules SHALL apply to the values a write sets; a stored value carried over unchanged SHALL NOT be checked again.
 
 #### Scenario: Invalid UTF-8
 - **WHEN** an issue is added with a title holding the bytes `FF FE`
@@ -405,8 +421,8 @@ Every text value the store keeps SHALL be valid UTF-8. Single-line values are an
 - **THEN** it is rejected as `invalid` with field `title`
 
 #### Scenario: Tab in a single-line value
-- **WHEN** an issue is added owed to `Sam` followed by a tab and `Kim`
-- **THEN** it is rejected as `invalid` with field `owed_to`
+- **WHEN** a person is created with the name `Sam` followed by a tab and `Lee`
+- **THEN** it is rejected as `invalid` with field `name`
 
 #### Scenario: Source on one line
 - **WHEN** an issue is added with source `acme/repo` followed by a line break and `more`
@@ -442,3 +458,26 @@ An update SHALL accept the updated timestamp of the issue as the caller read it.
 #### Scenario: Unchanged since it was read
 - **WHEN** an issue is updated with its current updated timestamp written in another offset
 - **THEN** the update applies
+
+### Requirement: People on an issue
+Who an issue waits on and who it is owed to SHALL each be a set of person ids. A person given twice in one set SHALL count once, and the same person MAY be in both sets. A person a write puts on an issue in a role they did not already hold SHALL exist and SHALL NOT be deleted: an id no person has SHALL fail with `person_not_found`, and a deleted person with `person_deleted`, each naming `waiting_on` or `owed_to`, before anything changes. A deleted person already on an issue SHALL stay on it through any write that keeps them, until they are purged. An issue SHALL be returned with each set as a list of people, each with their id and name, ordered by name ignoring case, and as an empty list when no one is in it.
+
+#### Scenario: Waiting on two people
+- **WHEN** an issue is added `waiting` on persons 5 and 3, where person 3 is `Alex Kim` and person 5 is `Sam Lee`
+- **THEN** it is returned waiting on `Alex Kim` (3) and then `Sam Lee` (5)
+
+#### Scenario: Unknown person
+- **WHEN** an issue is added owed to person 99 and no person has id 99
+- **THEN** it fails with `person_not_found` naming `owed_to`, and nothing is stored
+
+#### Scenario: Deleted person put on an issue
+- **WHEN** person 3 is deleted and an open issue is set to `waiting` on person 3
+- **THEN** it fails with `person_deleted` naming `waiting_on`, and the issue is unchanged
+
+#### Scenario: Deleted person kept
+- **WHEN** issue 4 is owed to person 3, person 3 is deleted, and issue 4 is updated to be owed to persons 3 and 5
+- **THEN** the update applies, and issue 4 is owed to both
+
+#### Scenario: Person given twice
+- **WHEN** an issue is added owed to persons 3 and 3
+- **THEN** it is owed to person 3 once

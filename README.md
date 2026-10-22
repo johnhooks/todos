@@ -22,13 +22,15 @@ make fuzz    # fuzz link parsing and views, 30s each; FUZZTIME=5m for longer
 ## Usage
 
 ```shell
-todos add "Reply on ABC-123" --due tomorrow --owed-to Sam -p high
+todos person add "Sam Lee" --github @samlee --slack-id U0123ABCD
+todos add "Reply on ABC-123" --due tomorrow --owed-to "sam lee" -p high
 todos list                          # open and waiting, not snoozed
-todos list --person sam --json      # waiting on or owed to Sam, as JSON
+todos list --person "sam lee" --json   # waiting on or owed to Sam Lee, as JSON
 todos list --all --sort closed_at --desc --per-page 20 --page 2
 todos show 4
 todos edit 4 --due ""               # an empty value clears a field
-todos wait 4 --on QA
+todos wait 4 --on QA --on 3         # waits on these people, in place of whoever it did
+todos edit 4 --owed-to ""           # owed to no one
 todos done 4 7 --reason "merged in acme/repo#12"
 todos comment 4 -                   # the comment from standard input
 todos label 4 review
@@ -40,11 +42,17 @@ todos list --blocked                # waiting on an open or waiting blocker
 todos rm 4                          # restore brings it back; purge --yes ends it
 todos project add Billing --target 2026-11-30
 todos add "Draft plan" --project billing
-todos person add "Sam Lee" --github @samlee --slack-id U0123ABCD
+todos person show "sam lee"         # with what waits on them and what is owed to them
 todos person list --github samlee   # by id as written, or --email, --linear-id, --slack-id
 todos person edit "sam lee" --notes -   # notes from standard input; agents may read them
 todos person edit 3 --private-notes "Ready for a lead role"   # for you alone, never given to an agent
 ```
+
+Issues wait on and are owed to people, kept as records: add someone with
+`todos person add` before putting them on an issue. `--wait-on`, `--owed-to`,
+`--on` and `--person` take a person's id or name, and the first three repeat.
+Purging a person takes them off every issue, and an issue left waiting on no
+one becomes open.
 
 Every list is a view: filters, a sort and a page, in a shape inspired by
 WordPress DataViews. `list`'s flags build one; `--view` takes one whole as
@@ -86,7 +94,7 @@ Every write takes an optional `reason`, and `via` to name where it came from
 ```text
 GET  /healthz                                          ok and the schema version
 GET  /api/issues  /api/projects  /api/people  /api/history   lists, through ?view=
-POST /api/issues                                       title, ..., parent_id, source, links
+POST /api/issues                                       title, ..., waiting_on and owed_to as person ids, source, links
 GET  PATCH DELETE /api/issues/{id}                     null in a PATCH clears a field
 POST /api/issues/{id}/restore  /api/issues/{id}/purge
 GET  /api/issues/{id}/history                          ?view=
@@ -130,7 +138,7 @@ write answers with the issue as `get_todo` reads it, or the person as
 ```text
 list_todos   the list, through an optional view, as --view takes one
 get_todo     one issue by id, with its parent, sub-issues, links, comments and relations
-add_todo     a new issue with its links, project by name
+add_todo     a new issue with its links, project by name, people by id; waiting_on alone makes it waiting
 update_todo  the fields given, null clearing one; needs if_updated_at
 add_link     a URL or path on an issue
 remove_link  a link by URL, path or ref

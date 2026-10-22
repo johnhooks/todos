@@ -27,6 +27,13 @@ type personOut struct {
 	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
 }
 
+// personDetailOut is a person with the open and waiting issues that wait on
+// them or are owed to them.
+type personDetailOut struct {
+	personOut
+	Issues []issueOut `json:"issues"`
+}
+
 func toPerson(p store.Person) personOut {
 	return personOut{
 		ID: p.ID, Name: p.Name, Email: p.Email, GitHub: p.GitHub, LinearID: p.LinearID, SlackID: p.SlackID, Notes: p.Notes,
@@ -159,7 +166,7 @@ func (a *app) personListCmd() *cobra.Command {
 func (a *app) personShowCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <person>",
-		Short: "Show a person with their ids and notes",
+		Short: "Show a person with their ids, notes and the issues that wait on them or are owed to them",
 		Args:  args(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, argv []string) error {
 			ctx := cmd.Context()
@@ -175,10 +182,17 @@ func (a *app) personShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if a.json {
-				return a.printJSON(toPerson(p))
+			// Snoozed issues are still owed, so they are listed too.
+			page, err := s.ListIssues(ctx, query.View{Filters: []query.Filter{
+				query.Is("person", id), query.IsAny("snoozed", []bool{true, false}),
+			}, PerPage: query.EveryMatch})
+			if err != nil {
+				return err
 			}
-			printPersonDetail(a.stdout, p)
+			if a.json {
+				return a.printJSON(personDetailOut{toPerson(p), toIssues(page.Items)})
+			}
+			printPersonDetail(a.stdout, p, page.Items)
 			return nil
 		},
 	}
@@ -344,7 +358,7 @@ func personRows(w io.Writer, people []store.Person, header bool) {
 	tw.Flush()
 }
 
-func printPersonDetail(w io.Writer, p store.Person) {
+func printPersonDetail(w io.Writer, p store.Person, issues []store.Issue) {
 	fmt.Fprintf(w, "Person %d: %s\n", p.ID, clean(p.Name))
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	field := func(label, v string) {
@@ -367,5 +381,9 @@ func printPersonDetail(w io.Writer, p store.Person) {
 	}
 	if p.PrivateNotes != "" {
 		fmt.Fprintf(w, "\nPrivate notes:\n%s\n", indent(cleanText(p.PrivateNotes)))
+	}
+	if len(issues) > 0 {
+		fmt.Fprintln(w, "\nOpen and waiting issues:")
+		issueRows(&indentWriter{w: w}, issues, false)
 	}
 }

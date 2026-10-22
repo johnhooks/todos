@@ -139,9 +139,10 @@ func TestListLabelsCounts(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, _ := newTestStore(t)
+	mustRoster(t, s)
 	for _, in := range []NewIssue{
 		{Title: "a"},
-		{Title: "b", Status: StatusWaiting, WaitingOn: "QA"},
+		{Title: "b", Status: StatusWaiting, WaitingOn: []int64{qa}},
 		{Title: "c", Status: StatusDone},
 	} {
 		is := mustAdd(t, s, in)

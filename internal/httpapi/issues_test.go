@@ -1,6 +1,9 @@
 package httpapi
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestIssueRoutes(t *testing.T) {
 	t.Parallel()
@@ -42,19 +45,46 @@ func TestIssueScenarios(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 
-	t.Run("adding an issue", func(t *testing.T) {
+	t.Run("Adding an issue", func(t *testing.T) {
 		r := a.do("POST", "/api/issues", `{"title":"  Write the plan ","priority":"high"}`)
 		if r.status != 201 || r.field("title") != "Write the plan" || r.field("status") != "open" || r.field("priority") != "high" {
 			t.Errorf("reply = %d %s", r.status, r.raw)
 		}
-		if r.field("parent_id") != nil || len(r.field("labels").([]any)) != 0 {
-			t.Errorf("empty fields = %s", r.raw)
+		if r.field("parent_id") != nil {
+			t.Errorf("parent_id = %v", r.field("parent_id"))
+		}
+		for _, key := range []string{"labels", "waiting_on", "owed_to"} {
+			if v, ok := r.field(key).([]any); !ok || len(v) != 0 {
+				t.Errorf("%s = %v, want an empty array", key, r.field(key))
+			}
+		}
+	})
+
+	qa := a.person("QA")
+
+	t.Run("People by id", func(t *testing.T) {
+		sam := a.person("Sam Lee")
+		r := a.do("POST", "/api/issues", `{"title":"Review acme/repo#12","status":"waiting","waiting_on":[`+itoa(sam)+`]}`)
+		want := []any{map[string]any{"id": float64(sam), "name": "Sam Lee"}}
+		if r.status != 201 || !reflect.DeepEqual(r.field("waiting_on"), want) {
+			t.Errorf("reply = %d %s, want waiting_on %v", r.status, r.raw, want)
+		}
+	})
+
+	t.Run("Person by name in a body", func(t *testing.T) {
+		before := a.do("GET", "/api/history", "").field("total")
+		r := a.do("POST", "/api/issues", `{"title":"Send the notes","owed_to":["Sam Lee"]}`)
+		if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "owed_to" {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+		if after := a.do("GET", "/api/history", "").field("total"); after != before {
+			t.Errorf("history total went from %v to %v", before, after)
 		}
 	})
 
 	t.Run("two filters", func(t *testing.T) {
-		a.add(`{"title":"waiting high","status":"waiting","waiting_on":"QA","priority":"high"}`)
-		a.add(`{"title":"waiting low","status":"waiting","waiting_on":"QA","priority":"low"}`)
+		a.add(`{"title":"waiting high","status":"waiting","waiting_on":[` + itoa(qa) + `],"priority":"high"}`)
+		a.add(`{"title":"waiting low","status":"waiting","waiting_on":[` + itoa(qa) + `],"priority":"low"}`)
 		r := a.do("GET", "/api/issues"+q(`{"filters":[{"field":"status","operator":"is","value":"waiting"},{"field":"priority","operator":"is","value":"high"}]}`), "")
 		items := r.field("items").([]any)
 		if len(items) != 1 || items[0].(map[string]any)["title"] != "waiting high" {

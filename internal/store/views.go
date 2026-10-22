@@ -31,10 +31,9 @@ func (s *Store) issueView() query.Definition {
 			"parent_id":  {Kind: query.ID, Ops: idOps, Nullable: true, Column: "i.parent_id"},
 			"labels": {Kind: query.Text, Ops: []query.Operator{query.OpIsAny, query.OpIsAll, query.OpIsNone},
 				Where: labelsWhere},
-			"person": {Kind: query.Text, Ops: []query.Operator{query.OpIs},
+			"person": {Kind: query.ID, Ops: []query.Operator{query.OpIs},
 				Where: func(_ query.Operator, vals []any) (string, []any) {
-					key := fold(vals[0].(string))
-					return "(fold(i.waiting_on) = ? OR fold(i.owed_to) = ?)", []any{key, key}
+					return "EXISTS (SELECT 1 FROM issue_people ip WHERE ip.issue_id = i.id AND ip.person_id = ?)", vals
 				}},
 			"link": {Kind: query.Text, Ops: []query.Operator{query.OpIs},
 				Where: func(_ query.Operator, vals []any) (string, []any) {

@@ -45,14 +45,14 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 - **THEN** the server stores the issue with entry point `cli`, the command prints it as it would locally, and no database file is opened
 
 ### Requirement: Adding an issue
-`todos add <title>` SHALL add an issue and print it. Flags SHALL set its notes (`--notes`), priority (`--priority`, `-p`), who it waits on (`--wait-on`, which also makes it `waiting`), who it is owed to (`--owed-to`), due date (`--due`), snooze date (`--snooze`), parent (`--parent`), project (`--project`), source (`--source`) and links (`--link`, repeatable). `--notes -` SHALL read the notes from standard input. The issue and its links SHALL be added together or not at all.
+`todos add <title>` SHALL add an issue and print it. Flags SHALL set its notes (`--notes`), priority (`--priority`, `-p`), who it waits on (`--wait-on`, repeatable, which also makes it `waiting`), who it is owed to (`--owed-to`, repeatable), due date (`--due`), snooze date (`--snooze`), parent (`--parent`), project (`--project`), source (`--source`) and links (`--link`, repeatable). `--notes -` SHALL read the notes from standard input. The issue and its links SHALL be added together or not at all.
 
 #### Scenario: Add with flags
-- **WHEN** `todos add "Reply on ABC-123" -p high --due 2026-10-20 --owed-to Sam` is run
+- **WHEN** person `Sam` exists and `todos add "Reply on ABC-123" -p high --due 2026-10-20 --owed-to Sam` is run
 - **THEN** an open issue with that title, priority `high`, due `2026-10-20` and owed to `Sam` is added and printed with its id
 
 #### Scenario: Add waiting
-- **WHEN** `todos add "Review acme/repo#12" --wait-on QA` is run
+- **WHEN** person `QA` exists and `todos add "Review acme/repo#12" --wait-on QA` is run
 - **THEN** the issue is added with status `waiting`, waiting on `QA`
 
 #### Scenario: Sub-issue in a project
@@ -67,15 +67,23 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 - **WHEN** `todos add "Review acme/repo#12" --link "see the thing"` is run
 - **THEN** it prints an error naming `see the thing`, adds nothing, and exits 1
 
+#### Scenario: Waiting on two people
+- **WHEN** people `Sam Lee` and `Alex Kim` (id 4) exist and `todos add "Review acme/repo#12" --wait-on "sam lee" --wait-on 4` is run
+- **THEN** the issue is added `waiting` on `Sam Lee` and `Alex Kim`
+
+#### Scenario: Owed to someone unknown
+- **WHEN** no person is named `Nobody` and `todos add "Send the notes" --owed-to Nobody` is run
+- **THEN** it prints that person `Nobody` does not exist, adds nothing, and exits 1
+
 ### Requirement: Listing issues
-`todos list` SHALL list issues using the store's defaults: `open` and `waiting`, not snoozed, in the store's order, a page at a time as `list-query` pages. Flags SHALL add filters to the view: `--status` (repeatable), `--all` (every status, snoozed included), `--text` (the search), `--due` (on or before), `--parent`, `--top`, `--project`, `--label` (repeatable, all required), `--person`, `--priority` (repeatable), `--link`, `--closed-since` (a date, from the start of that local day), `--snoozed` (include snoozed issues) and `--deleted` (only deleted issues). `--sort <field>` and `--desc` SHALL set the sort, and `--page` and `--per-page` the page. `--view <json>` SHALL take a whole view as JSON, `-` reading it from standard input; it SHALL NOT be combined with the filter, sort or page flags. When the store rejects a filter built from a flag, the error SHALL name that flag. Each listed issue SHALL show its id, priority, status, title, and when set its due date, who it waits on, who it is owed to, its project, its labels and its sub-issue progress. When the page holds fewer issues than matched, the text output SHALL end with the page, the number of pages and the total. With `--json` the output SHALL be an object holding `items`, `total`, `page`, `per_page`, `total_pages` and `view`.
+`todos list` SHALL list issues using the store's defaults: `open` and `waiting`, not snoozed, in the store's order, a page at a time as `list-query` pages. Flags SHALL add filters to the view: `--status` (repeatable), `--all` (every status, snoozed included), `--text` (the search), `--due` (on or before), `--parent`, `--top`, `--project`, `--label` (repeatable, all required), `--person` (a person), `--priority` (repeatable), `--link`, `--closed-since` (a date, from the start of that local day), `--snoozed` (include snoozed issues) and `--deleted` (only deleted issues). `--sort <field>` and `--desc` SHALL set the sort, and `--page` and `--per-page` the page. `--view <json>` SHALL take a whole view as JSON, `-` reading it from standard input; it SHALL NOT be combined with the filter, sort or page flags. When the store rejects a filter built from a flag, the error SHALL name that flag. Each listed issue SHALL show its id, priority, status, title, and when set its due date, who it waits on, who it is owed to, its project, its labels and its sub-issue progress. When the page holds fewer issues than matched, the text output SHALL end with the page, the number of pages and the total. With `--json` the output SHALL be an object holding `items`, `total`, `page`, `per_page`, `total_pages` and `view`.
 
 #### Scenario: Default list
 - **WHEN** `todos list` is run
 - **THEN** open and waiting issues that are not snoozed are listed, and no others
 
 #### Scenario: Waiting on a person
-- **WHEN** `todos list --person qa` is run
+- **WHEN** person `QA` exists and `todos list --person qa` is run
 - **THEN** issues waiting on `QA` or owed to `QA` are listed
 
 #### Scenario: Done today
@@ -126,7 +134,7 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 - **THEN** it prints `Issue 99 does not exist.` and exits 1
 
 ### Requirement: Changing status
-`todos done`, `todos drop` and `todos reopen` SHALL set each issue they are given to `done`, `dropped` or `open`. `todos wait <id> --on <who>` SHALL set the issue to `waiting` on that person, and SHALL be rejected without `--on`. Each command SHALL print the issue after the change. A command given several ids SHALL change each in its own write, report each failure, and exit 1 if any failed.
+`todos done`, `todos drop` and `todos reopen` SHALL set each issue they are given to `done`, `dropped` or `open`. `todos wait <id> --on <person>` SHALL set the issue to `waiting` on exactly the people given, `--on` being repeatable, in place of whoever it waited on, and SHALL be rejected without `--on`. Each command SHALL print the issue after the change. A command given several ids SHALL change each in its own write, report each failure, and exit 1 if any failed.
 
 #### Scenario: Done
 - **WHEN** `todos done 4` is run on an open issue
@@ -140,8 +148,12 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 - **WHEN** `todos wait 4` is run
 - **THEN** it prints a usage error saying `--on` is required, exits 2, and issue 4 is unchanged
 
+#### Scenario: Waiting on two people
+- **WHEN** issue 4 waits on `QA` and `todos wait 4 --on "Sam Lee" --on "Alex Kim"` is run
+- **THEN** issue 4 is `waiting` on `Sam Lee` and `Alex Kim`, and no longer on `QA`
+
 ### Requirement: Editing an issue
-`todos edit <id>` SHALL change only the fields whose flags are given: `--title`, `--notes`, `--priority`, `--status`, `--wait-on`, `--owed-to`, `--due`, `--snooze`, `--parent` and `--project`. An empty value SHALL clear an optional field; `--priority none` SHALL clear priority; `--parent 0` and `--project ""` SHALL remove the parent and the project. `--notes -` SHALL read the notes from standard input. `todos edit` with no field flags SHALL be rejected.
+`todos edit <id>` SHALL change only the fields whose flags are given: `--title`, `--notes`, `--priority`, `--status`, `--wait-on`, `--owed-to`, `--due`, `--snooze`, `--parent` and `--project`. An empty value SHALL clear an optional field; `--priority none` SHALL clear priority; `--parent 0` and `--project ""` SHALL remove the parent and the project. `--notes -` SHALL read the notes from standard input. `--wait-on` and `--owed-to` SHALL be repeatable and SHALL replace who the issue waits on or is owed to with the people given; one empty value SHALL clear it, and an empty value given with others SHALL be a usage error. `todos edit` with no field flags SHALL be rejected.
 
 #### Scenario: Clearing a due date
 - **WHEN** `todos edit 4 --due ""` is run
@@ -150,6 +162,10 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 #### Scenario: Nothing to change
 - **WHEN** `todos edit 4` is run with no field flags
 - **THEN** it prints a usage error and exits 2
+
+#### Scenario: Owed to no one
+- **WHEN** issue 4 is owed to `Sam Lee` and `Alex Kim` and `todos edit 4 --owed-to ""` is run
+- **THEN** issue 4 is owed to no one and its other fields are unchanged
 
 ### Requirement: Dates
 Date flags SHALL accept `YYYY-MM-DD`, `today` and `tomorrow`, judged by the local calendar date. Any other value SHALL be rejected as invalid input naming the flag.
@@ -212,7 +228,7 @@ Date flags SHALL accept `YYYY-MM-DD`, `today` and `tomorrow`, judged by the loca
 - **THEN** both issues are listed, the second marked as snoozed
 
 ### Requirement: JSON output
-Every command given `--json` SHALL print one JSON value on standard output instead of text: an issue, project or person list as an object holding `items`, `total`, `page`, `per_page`, `total_pages` and `view`, a label list as an array, the links printed by `link` and `unlink` as an array, a single issue, project or person as an object, and for a command over several ids an array of the changed issues. A link SHALL carry `id`, `kind`, `ref` and `url`, and its cached title, state and checked time when set. A person SHALL carry `id`, `name`, `created_at` and `updated_at`, and `email`, `github`, `linear_id`, `slack_id`, `notes`, `private_notes` and `deleted_at` when set. Field names SHALL be snake_case, unset optional fields SHALL be omitted, dates SHALL be `YYYY-MM-DD` and times RFC 3339 in UTC. `--json` SHALL take effect wherever it appears among the arguments before a `--`, including after a flag that is in error. With `--json`, a failed command SHALL print exactly one object to standard error: `error`, holding `code`, `message` and, for an error about one input, `field`. A command over several ids, labels or links that fails on more than one SHALL describe the first failure in `error` and add `errors`, an array holding every failure in order, each with `code`, `message`, `field` when set, and `target`, the id, label or link it concerns as given.
+Every command given `--json` SHALL print one JSON value on standard output instead of text: an issue, project or person list as an object holding `items`, `total`, `page`, `per_page`, `total_pages` and `view`, a label list as an array, the links printed by `link` and `unlink` as an array, a single issue, project or person as an object, and for a command over several ids an array of the changed issues. A link SHALL carry `id`, `kind`, `ref` and `url`, and its cached title, state and checked time when set. An issue's `waiting_on` and `owed_to` SHALL each be a list of people, each with `id` and `name`. A person SHALL carry `id`, `name`, `created_at` and `updated_at`, and `email`, `github`, `linear_id`, `slack_id`, `notes`, `private_notes` and `deleted_at` when set. Field names SHALL be snake_case, unset optional fields SHALL be omitted, dates SHALL be `YYYY-MM-DD` and times RFC 3339 in UTC. `--json` SHALL take effect wherever it appears among the arguments before a `--`, including after a flag that is in error. With `--json`, a failed command SHALL print exactly one object to standard error: `error`, holding `code`, `message` and, for an error about one input, `field`. A command over several ids, labels or links that fails on more than one SHALL describe the first failure in `error` and add `errors`, an array holding every failure in order, each with `code`, `message`, `field` when set, and `target`, the id, label or link it concerns as given.
 
 #### Scenario: List as JSON
 - **WHEN** `todos list --json` is run
@@ -319,7 +335,7 @@ A project given on the command line, as an argument or with `--project`, SHALL b
 - **THEN** it prints that project 99 does not exist and exits 1
 
 ### Requirement: People
-`todos person add <name>` SHALL create a person, with `--email`, `--github`, `--linear-id`, `--slack-id`, `--notes` and `--private-notes`, `-` reading either from standard input; giving `-` to both SHALL be a usage error. `todos person list` SHALL list people using the store's defaults: not deleted, by name, a page at a time as `list-query` pages. Flags SHALL add filters to the view: `--deleted` (only deleted people), `--text` (the search), and `--email`, `--github`, `--linear-id` and `--slack-id`, each matching that identity as the store reads it. `--sort <field>`, `--desc`, `--page`, `--per-page` and `--view` SHALL work as they do for `project list`, and `--view` SHALL NOT be combined with the filter, sort or page flags. When the store rejects a filter built from a flag, the error SHALL name that flag. When the page holds fewer people than matched, the text output SHALL end with the page, the number of pages and the total. `todos person show <person>` SHALL print the person, their identities, their notes, and their private notes under a heading of their own. `todos person edit <person>` SHALL change only the fields whose flags are given: `--name`, `--email`, `--github`, `--linear-id`, `--slack-id`, `--notes` and `--private-notes`; an empty value SHALL clear an identity, the notes or the private notes, and an edit with no field SHALL be a usage error. `todos person rm`, `restore` and `purge` SHALL delete, restore and purge a person, `purge` needing `--yes`.
+`todos person add <name>` SHALL create a person, with `--email`, `--github`, `--linear-id`, `--slack-id`, `--notes` and `--private-notes`, `-` reading either from standard input; giving `-` to both SHALL be a usage error. `todos person list` SHALL list people using the store's defaults: not deleted, by name, a page at a time as `list-query` pages. Flags SHALL add filters to the view: `--deleted` (only deleted people), `--text` (the search), and `--email`, `--github`, `--linear-id` and `--slack-id`, each matching that identity as the store reads it. `--sort <field>`, `--desc`, `--page`, `--per-page` and `--view` SHALL work as they do for `project list`, and `--view` SHALL NOT be combined with the filter, sort or page flags. When the store rejects a filter built from a flag, the error SHALL name that flag. When the page holds fewer people than matched, the text output SHALL end with the page, the number of pages and the total. `todos person show <person>` SHALL print the person, their identities, their notes, their private notes under a heading of their own, and every open and waiting issue that waits on them or is owed to them, snoozed ones included and shown as snoozed; with `--json` the person SHALL carry those issues as `issues`. `todos person edit <person>` SHALL change only the fields whose flags are given: `--name`, `--email`, `--github`, `--linear-id`, `--slack-id`, `--notes` and `--private-notes`; an empty value SHALL clear an identity, the notes or the private notes, and an edit with no field SHALL be a usage error. `todos person rm`, `restore` and `purge` SHALL delete, restore and purge a person, `purge` needing `--yes`.
 
 #### Scenario: Adding a person
 - **WHEN** `todos person add "Sam Lee" --github @samlee --slack-id u0123abcd` is run
@@ -353,8 +369,12 @@ A project given on the command line, as an argument or with `--project`, SHALL b
 - **WHEN** 5 people exist and `todos person list --per-page 2` is run
 - **THEN** the first two people by name are printed, followed by `Page 1 of 3, 5 people.`
 
+#### Scenario: What waits on a person
+- **WHEN** open issue 4 waits on person 3, snoozed issue 7 is owed to person 3, done issue 9 was owed to person 3, and `todos person show 3` is run
+- **THEN** it lists issues 4 and 7, issue 7 shown as snoozed, and not issue 9
+
 ### Requirement: Naming a person
-A person given on the command line SHALL be read as an id when it is a positive whole number, and otherwise as a name ignoring case, found among live and deleted people alike. A command given a person by name SHALL then behave exactly as if given its id: the same output, and the same error when the person is in the wrong state for the command. A person that does not exist SHALL fail with `person_not_found`.
+A person given on the command line, as an argument or with `--wait-on`, `--owed-to`, `--on` or `--person`, SHALL be read as an id when it is a positive whole number, and otherwise as a name ignoring case, found among live and deleted people alike. A command given a person by name SHALL then behave exactly as if given its id: the same output, and the same error when the person is in the wrong state for the command. A person that does not exist SHALL fail with `person_not_found`, including in `list --person`.
 
 #### Scenario: Deleted person by name
 - **WHEN** person `Sam Lee` (id 2) is deleted and `todos person show "sam lee"` is run
@@ -363,3 +383,11 @@ A person given on the command line SHALL be read as an id when it is a positive 
 #### Scenario: Unknown person
 - **WHEN** `todos person show Nobody --json` is run and no person has that name
 - **THEN** standard error holds an error with code `person_not_found`, and it exits 1
+
+#### Scenario: Waiting on someone by name
+- **WHEN** person `Sam Lee` has id 2 and `todos wait 4 --on "sam lee"` is run
+- **THEN** issue 4 waits on person 2, as with `todos wait 4 --on 2`
+
+#### Scenario: Missing id in a list
+- **WHEN** no person has id 99 and `todos list --person 99` is run
+- **THEN** it prints that person 99 does not exist and exits 1

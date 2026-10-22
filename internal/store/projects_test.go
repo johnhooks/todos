@@ -226,9 +226,10 @@ func TestReadingProjects(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	p := mustProject(t, s, "Soon")
+	mustRoster(t, s)
 	for _, in := range []NewIssue{
 		{Title: "open"},
-		{Title: "waiting", Status: StatusWaiting, WaitingOn: "QA"},
+		{Title: "waiting", Status: StatusWaiting, WaitingOn: []int64{qa}},
 		{Title: "done", Status: StatusDone},
 		{Title: "dropped", Status: StatusDropped},
 	} {

@@ -111,6 +111,16 @@ func addJSON(t *testing.T, argv ...string) issueOut {
 	return decode[issueOut](t, mustRun(t, append(append([]string{"add"}, argv...), "--json")...).stdout)
 }
 
+// addPeople adds each person and returns their ids by name.
+func addPeople(t *testing.T, names ...string) map[string]int64 {
+	t.Helper()
+	ids := map[string]int64{}
+	for _, name := range names {
+		ids[name] = decode[personOut](t, mustRun(t, "person", "add", name, "--json").stdout).ID
+	}
+	return ids
+}
+
 func listJSON(t *testing.T, argv ...string) []issueOut {
 	t.Helper()
 	return decode[pageOut[issueOut]](t, mustRun(t, append(append([]string{"list"}, argv...), "--json")...).stdout).Items
@@ -264,6 +274,7 @@ func TestSnoozeTomorrow(t *testing.T) {
 
 func TestCommandLog(t *testing.T) {
 	newDB(t)
+	addPeople(t, "Sam")
 	var buf bytes.Buffer
 	ctx := logging.ContextWithLogger(context.Background(), logging.New(&buf, slog.LevelDebug))
 

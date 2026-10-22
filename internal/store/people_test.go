@@ -302,6 +302,35 @@ func TestDeletePerson(t *testing.T) {
 		mustPerson(t, s, NewPerson{Name: "Sam Lee", SlackID: "U0123ABCD"})
 	})
 
+	t.Run("Purging a person on issues", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		mustRoster(t, s)
+		alone := mustAdd(t, s, NewIssue{Title: "alone", Status: StatusWaiting, WaitingOn: []int64{sam}})
+		shared := mustAdd(t, s, NewIssue{Title: "shared", Status: StatusWaiting, WaitingOn: []int64{sam, alex}})
+		owed := mustAdd(t, s, NewIssue{Title: "owed", OwedTo: []int64{sam}})
+		gone := mustAdd(t, s, NewIssue{Title: "gone", OwedTo: []int64{sam}})
+		mustDelete(t, s, gone.ID)
+		if err := s.DeletePerson(ctx, sam); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PurgePerson(ctx, sam); err != nil {
+			t.Fatal(err)
+		}
+		if got := mustGet(t, s, alone.ID); got.Status != StatusOpen || len(got.WaitingOn) != 0 {
+			t.Errorf("alone is %s on %v, want open on no one", got.Status, refIDs(got.WaitingOn))
+		}
+		if got := mustGet(t, s, shared.ID); got.Status != StatusWaiting || !sameIDs(got.WaitingOn, alex) {
+			t.Errorf("shared is %s on %v, want waiting on Alex Kim alone", got.Status, refIDs(got.WaitingOn))
+		}
+		// A deleted issue loses them too, so restoring it cannot bring back
+		// someone purged.
+		for _, is := range []Issue{owed, gone} {
+			if got := mustGet(t, s, is.ID); len(got.OwedTo) != 0 {
+				t.Errorf("%s is owed to %v, want no one", is.Title, refIDs(got.OwedTo))
+			}
+		}
+	})
+
 	t.Run("restoring", func(t *testing.T) {
 		s, _ := newTestStore(t)
 		p := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
