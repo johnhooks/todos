@@ -85,6 +85,16 @@ func personID(ctx context.Context, s store.People, ref string) (int64, error) {
 	return p.ID, nil
 }
 
+// findPerson reads a person given as personID takes one, for a command that
+// needs more than the id. A name is found and read in one lookup.
+func findPerson(ctx context.Context, s store.People, ref string) (store.Person, error) {
+	ref = strings.TrimSpace(ref)
+	if id, err := strconv.ParseInt(ref, 10, 64); err == nil && id > 0 {
+		return s.GetPerson(ctx, id)
+	}
+	return s.PersonByName(ctx, ref)
+}
+
 // listFlag reads a repeatable flag that replaces a whole list. One empty value
 // gives an empty list, which clears it; an empty value among others is a
 // usage error, so it is never read as one of them.

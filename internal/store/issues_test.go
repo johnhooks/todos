@@ -261,6 +261,12 @@ func TestPriorityPeopleAndDates(t *testing.T) {
 				t.Errorf("waiting on %+v, want bea and then Sam Lee", is.WaitingOn)
 			}
 		}},
+		{name: "Waiting without a status", start: NewIssue{Title: "x", WaitingOn: []int64{sam}}, check: func(t *testing.T, is Issue) {
+			if is.Status != StatusWaiting || !sameIDs(is.WaitingOn, sam) {
+				t.Errorf("got %s on %v, want waiting on Sam Lee", is.Status, refIDs(is.WaitingOn))
+			}
+		}},
+		{name: "error on adding open with people to wait on", start: NewIssue{Title: "x", Status: StatusOpen, WaitingOn: []int64{sam}}, wantErr: errs.Invalid, wantField: "waiting_on"},
 		{name: "Unknown person", start: NewIssue{Title: "x", OwedTo: []int64{99}}, wantErr: errs.PersonNotFound, wantField: "owed_to"},
 		{name: "Deleted person put on an issue", start: NewIssue{Title: "x"}, deleted: sam, patch: IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{sam}}, wantErr: errs.PersonDeleted, wantField: "waiting_on"},
 		{name: "Deleted person kept", start: NewIssue{Title: "x", OwedTo: []int64{sam}}, deleted: sam, patch: IssuePatch{OwedTo: &[]int64{sam, alex}}, check: func(t *testing.T, is Issue) {

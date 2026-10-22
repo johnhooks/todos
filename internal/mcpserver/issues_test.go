@@ -215,13 +215,6 @@ func TestAddTodoScenarios(t *testing.T) {
 		}
 	})
 
-	t.Run("Waiting without a status", func(t *testing.T) {
-		qa := e.person(store.NewPerson{Name: "QA"})
-		if r := e.call("add_todo", `{"title":"Review acme/repo#12","waiting_on":[`+itoa(qa)+`]}`); r.isError || r.get("status") != "waiting" {
-			t.Errorf("answered %s, want a waiting issue", r.text)
-		}
-	})
-
 	t.Run("unknown project", func(t *testing.T) {
 		before, err := e.st.ListIssues(ctx, query.View{})
 		if err != nil {

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-People are the ones issues wait on or are owed to, kept as records so one person is known by the same name in the list and by their email, GitHub login, Linear id and Slack id in the services the work lives in, with private notes kept on them.
+People are the ones issues wait on or are owed to, kept as records so one person is known by the same name in the list and by their emails, GitHub logins, Linear ids and Slack ids in the services the work lives in, with private notes kept on them.
 
 ## Requirements
 

@@ -117,10 +117,6 @@ func (t tools) addTodo(ctx context.Context, args []byte) ([]byte, error) {
 		return nil, err
 	}
 	ctx = writing(ctx, in.Reason)
-	// As todos add --wait-on does, so an agent names the people and not also the status.
-	if len(in.WaitingOn) > 0 && in.Status == "" {
-		in.Status = store.StatusWaiting
-	}
 	is := store.NewIssue{
 		Title: in.Title, Notes: in.Notes, Status: in.Status, Priority: in.Priority,
 		WaitingOn: in.WaitingOn, OwedTo: in.OwedTo, DueOn: in.DueOn, SnoozedUntil: in.SnoozedUntil,

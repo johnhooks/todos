@@ -214,7 +214,7 @@ func (r personRow) fields() map[string]any {
 		"private_notes": nullString(r.PrivateNotes),
 	}
 	for i, sv := range services {
-		out[sv.field] = r.IDs[i].orNil()
+		out[sv.field] = r.Identities[i].orNil()
 	}
 	return out
 }

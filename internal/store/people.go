@@ -58,7 +58,7 @@ type PersonPatch struct {
 	IfUpdatedAt  *time.Time
 }
 
-// The lists of ids each type holds, in the order of services.
+// The lists of identities each type holds, in the order of services.
 
 func (p *Person) lists() [len(services)]*[]string {
 	return [...]*[]string{&p.Emails, &p.GitHubLogins, &p.LinearIDs, &p.SlackIDs}
@@ -74,14 +74,14 @@ func (p PersonPatch) lists() [len(services)]*[]string {
 
 type personRow struct {
 	Name         string
-	IDs          [len(services)]identityList
+	Identities   [len(services)]identityList
 	Notes        string
 	PrivateNotes string
 	DeletedAt    string
 }
 
-// service is one the work lives in. The rules, the writes, the people view
-// and search all range over services, so another is one more entry.
+// service is one the work lives in. The CHECK on person_identities.service
+// lists them again, so a new one goes there too.
 type service struct {
 	field string // in the API and in history
 	name  string // in person_identities
@@ -169,15 +169,14 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) (Pers
 			}
 		}
 		row := old
-		for _, f := range []struct {
-			from *string
-			to   *string
-		}{
-			{p.Name, &row.Name}, {p.Notes, &row.Notes}, {p.PrivateNotes, &row.PrivateNotes},
-		} {
-			if f.from != nil {
-				*f.to = *f.from
-			}
+		if p.Name != nil {
+			row.Name = *p.Name
+		}
+		if p.Notes != nil {
+			row.Notes = *p.Notes
+		}
+		if p.PrivateNotes != nil {
+			row.PrivateNotes = *p.PrivateNotes
 		}
 		if err := applyPersonRules(ctx, tx, id, &old, &row, p.lists(), false); err != nil {
 			return false, err
@@ -214,7 +213,7 @@ func personUnchangedSince(ctx context.Context, tx *sql.Tx, id int64, read time.T
 	return nil
 }
 
-// applyPersonRules checks row against old. given holds the list of ids the
+// applyPersonRules checks row against old. given holds the identities the
 // write gives for each service, nil for one it leaves alone.
 func applyPersonRules(ctx context.Context, tx *sql.Tx, id int64, old, row *personRow, given [len(services)]*[]string, isNew bool) error {
 	var err error
@@ -227,7 +226,7 @@ func applyPersonRules(ctx context.Context, tx *sql.Tx, id int64, old, row *perso
 	}
 	for i, sv := range services {
 		if given[i] != nil {
-			if row.IDs[i], err = identities(sv, old.IDs[i], *given[i]); err != nil {
+			if row.Identities[i], err = identities(sv, old.Identities[i], *given[i]); err != nil {
 				return err
 			}
 		}
@@ -248,10 +247,10 @@ func applyPersonRules(ctx context.Context, tx *sql.Tx, id int64, old, row *perso
 	}
 	for i, sv := range services {
 		held := map[string]bool{}
-		for _, v := range old.IDs[i].values() {
+		for _, v := range old.Identities[i].values() {
 			held[sv.key(v)] = true
 		}
-		for _, v := range row.IDs[i].values() {
+		for _, v := range row.Identities[i].values() {
 			if held[sv.key(v)] {
 				continue
 			}
@@ -313,7 +312,7 @@ func taken(err error, deleted sql.NullString, field, held string) error {
 // and row. A new spelling leaves and joins under one key, so deletes go first.
 func saveIdentities(ctx context.Context, tx *sql.Tx, id int64, old, row personRow) error {
 	for i, sv := range services {
-		was, now := old.IDs[i].values(), row.IDs[i].values()
+		was, now := old.Identities[i].values(), row.Identities[i].values()
 		for _, v := range was {
 			if slices.Contains(now, v) {
 				continue
@@ -395,12 +394,12 @@ func loadPersonRow(ctx context.Context, q queryer, id int64) (personRow, error) 
 		return r, fmt.Errorf("could not load person, %w", err)
 	}
 	r.DeletedAt = deleted.String
-	lists, err := identitiesOf(ctx, q, []int64{id})
+	lists, err := identitiesFor(ctx, q, []int64{id})
 	if err != nil {
 		return r, err
 	}
 	for i, sv := range services {
-		r.IDs[i] = newIdentityList(sv, lists[id][i])
+		r.Identities[i] = newIdentityList(sv, lists[id][i])
 	}
 	return r, nil
 }
@@ -444,45 +443,46 @@ func scanPerson(sc interface{ Scan(...any) error }, extra ...any) (Person, error
 	return p, nil
 }
 
-// identitiesOf returns the ids of each person in ids, in the order of
-// services, each list ordered by key.
-func identitiesOf(ctx context.Context, q queryer, ids []int64) (map[int64][len(services)][]string, error) {
-	index := map[string]int{}
-	for i, sv := range services {
-		index[sv.name] = i
-	}
+// identitiesFor returns the identities of each person, keyed by their id: a
+// list per service, in the order of services, each ordered by key.
+func identitiesFor(ctx context.Context, q queryer, ids []int64) (map[int64][len(services)][]string, error) {
 	out := map[int64][len(services)][]string{}
 	for batch := range slices.Chunk(ids, batchSize) {
-		rows, err := q.QueryContext(ctx, `SELECT person_id, service, value FROM person_identities
-			WHERE person_id IN (`+placeholders(len(batch))+`) ORDER BY person_id, service, value_key`, anys(batch)...)
-		if err != nil {
-			return nil, fmt.Errorf("could not load identities, %w", err)
-		}
-		for rows.Next() {
-			var id int64
-			var svc, v string
-			if err := rows.Scan(&id, &svc, &v); err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("could not read identity, %w", err)
-			}
-			lists := out[id]
-			lists[index[svc]] = append(lists[index[svc]], v)
-			out[id] = lists
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return nil, fmt.Errorf("could not load identities, %w", err)
+		if err := identitiesBatch(ctx, q, batch, out); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
 }
 
-// withIdentities fills in the ids of each person in ps.
+func identitiesBatch(ctx context.Context, q queryer, ids []int64, out map[int64][len(services)][]string) error {
+	rows, err := q.QueryContext(ctx, `SELECT person_id, service, value FROM person_identities
+		WHERE person_id IN (`+placeholders(len(ids))+`) ORDER BY value_key`, anys(ids)...)
+	if err != nil {
+		return fmt.Errorf("could not load identities, %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var name, v string
+		if err := rows.Scan(&id, &name, &v); err != nil {
+			return fmt.Errorf("could not read identity, %w", err)
+		}
+		i := slices.IndexFunc(services[:], func(sv service) bool { return sv.name == name })
+		lists := out[id]
+		lists[i] = append(lists[i], v)
+		out[id] = lists
+	}
+	return rows.Err()
+}
+
+// withIdentities fills in the identities of each person in ps.
 func (s *Store) withIdentities(ctx context.Context, ps []Person) error {
 	ids := make([]int64, len(ps))
 	for i, p := range ps {
 		ids[i] = p.ID
 	}
-	lists, err := identitiesOf(ctx, s.db, ids)
+	lists, err := identitiesFor(ctx, s.db, ids)
 	if err != nil {
 		return err
 	}

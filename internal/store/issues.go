@@ -91,7 +91,7 @@ type PersonRef struct {
 type NewIssue struct {
 	Title        string
 	Notes        string
-	Status       Status // default open
+	Status       Status // default waiting when WaitingOn names anyone, else open
 	Priority     Priority
 	WaitingOn    []int64 // person ids
 	OwedTo       []int64
@@ -162,6 +162,9 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 		}
 		if row.Status == "" {
 			row.Status = StatusOpen
+			if row.WaitingOn != "" {
+				row.Status = StatusWaiting
+			}
 		}
 		n, err := priorityNumber(in.Priority)
 		if err != nil {

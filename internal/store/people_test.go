@@ -22,8 +22,8 @@ func mustPerson(t *testing.T, s *Store, in NewPerson) Person {
 	return p
 }
 
-// idLists returns p's ids, in the order of services.
-func idLists(p Person) [len(services)][]string {
+// identityLists returns p's identities, in the order of services.
+func identityLists(p Person) [len(services)][]string {
 	var out [len(services)][]string
 	for i, l := range p.lists() {
 		out[i] = *l
@@ -46,7 +46,7 @@ func TestCreatePerson(t *testing.T) {
 	t.Run("New person", func(t *testing.T) {
 		s, _ := newTestStore(t)
 		p := mustPerson(t, s, NewPerson{Name: " Sam Lee "})
-		if p.Name != "Sam Lee" || !reflect.DeepEqual(idLists(p), idLists(Person{})) || p.Notes != "" {
+		if p.Name != "Sam Lee" || !reflect.DeepEqual(identityLists(p), identityLists(Person{})) || p.Notes != "" {
 			t.Errorf("got %+v", p)
 		}
 	})
@@ -133,7 +133,7 @@ func TestIdentities(t *testing.T) {
 				}
 				return
 			}
-			if got, want := idLists(p), idLists(tt.want); !reflect.DeepEqual(got, want) {
+			if got, want := identityLists(p), identityLists(tt.want); !reflect.DeepEqual(got, want) {
 				t.Errorf("identities = %q, want %q", got, want)
 			}
 		})

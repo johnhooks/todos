@@ -33,7 +33,7 @@ Opening the store SHALL bring an older database up to the current schema without
 - **THEN** opening fails and the file is not modified
 
 ### Requirement: Adding an issue
-An issue SHALL have a title that is a single non-empty line. Leading and trailing whitespace SHALL be trimmed. Every other field SHALL be optional. A new issue's status SHALL be `open` and its priority none unless given. Adding SHALL return the issue with its id and its created and updated timestamps.
+An issue SHALL have a title that is a single non-empty line. Leading and trailing whitespace SHALL be trimmed. Every other field SHALL be optional. A new issue's status SHALL be `open`, or `waiting` when it is added with people to wait on, and its priority none, unless given. Adding SHALL return the issue with its id and its created and updated timestamps.
 
 #### Scenario: Minimal issue
 - **WHEN** an issue is added with the title `Reply on ABC-123`
@@ -70,7 +70,7 @@ An issue's priority SHALL be one of `urgent`, `high`, `medium`, `low`, or none. 
 - **THEN** the change is rejected
 
 ### Requirement: Waiting on someone
-An issue SHALL wait on a set of people, given by their ids and replaced as a whole. An issue with status `waiting` SHALL wait on at least one person, and only an issue that is or becomes `waiting` SHALL be given people to wait on; anything else SHALL fail with `invalid` naming `waiting_on`. Moving an issue out of `waiting` SHALL clear who it waits on.
+An issue SHALL wait on a set of people, given by their ids and replaced as a whole. An issue with status `waiting` SHALL wait on at least one person, and only an issue that is or becomes `waiting` SHALL be given people to wait on; anything else SHALL fail with `invalid` naming `waiting_on`. An issue added with people to wait on and no status SHALL be added as `waiting`. Moving an issue out of `waiting` SHALL clear who it waits on.
 
 #### Scenario: Waiting without a name
 - **WHEN** an issue is set to `waiting` without saying who it waits on, or waiting on an empty set
@@ -79,6 +79,10 @@ An issue SHALL wait on a set of people, given by their ids and replaced as a who
 #### Scenario: Waiting with a name
 - **WHEN** an issue is set to `waiting` on persons 3 and 5
 - **THEN** its status is `waiting` and it waits on both
+
+#### Scenario: Waiting without a status
+- **WHEN** an issue is added waiting on person 3, with no status
+- **THEN** it is added as `waiting` on person 3
 
 #### Scenario: No longer waiting
 - **WHEN** an issue waiting on person 3 is set to `open`

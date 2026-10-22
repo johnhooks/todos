@@ -41,9 +41,6 @@ func (a *app) addCmd() *cobra.Command {
 			if in.OwedTo, err = personIDs(ctx, s, "owed-to", owedTo); err != nil {
 				return err
 			}
-			if len(in.WaitingOn) > 0 {
-				in.Status = store.StatusWaiting
-			}
 			if cmd.Flags().Changed("project") {
 				id, err := projectID(ctx, s, project)
 				if err != nil {
@@ -146,15 +143,13 @@ func (a *app) listCmd() *cobra.Command {
 				if strings.TrimSpace(person) == "" {
 					return errs.Field("person", "--person takes a person id or name.")
 				}
-				id, err := personID(ctx, s, person)
+				// Read, not only resolved, since a filter on a missing id
+				// would only list nothing.
+				p, err := findPerson(ctx, s, person)
 				if err != nil {
 					return err
 				}
-				// A filter on a missing id would only list nothing.
-				if _, err := s.GetPerson(ctx, id); err != nil {
-					return err
-				}
-				add("person", query.Is("person", id))
+				add("person", query.Is("person", p.ID))
 			}
 			if len(priorities) > 0 {
 				add("priority", query.IsAny("priority", priorities))

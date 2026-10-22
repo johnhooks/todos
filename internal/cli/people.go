@@ -155,7 +155,7 @@ func (a *app) personListCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.BoolVar(&deleted, "deleted", false, "only deleted people")
-	f.StringVar(&text, "text", "", "text in the name, email or notes")
+	f.StringVar(&text, "text", "", "text in the name, emails or notes")
 	f.StringVar(&email, "email", "", "only the person with this email")
 	f.StringVar(&github, "github", "", "only the person with this GitHub login")
 	f.StringVar(&linearID, "linear-id", "", "only the person with this Linear id")
@@ -175,17 +175,13 @@ func (a *app) personShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id, err := personID(ctx, s, argv[0])
-			if err != nil {
-				return err
-			}
-			p, err := s.GetPerson(ctx, id)
+			p, err := findPerson(ctx, s, argv[0])
 			if err != nil {
 				return err
 			}
 			// Snoozed issues are still owed, so they are listed too.
 			page, err := s.ListIssues(ctx, query.View{Filters: []query.Filter{
-				query.Is("person", id), query.IsAny("snoozed", []bool{true, false}),
+				query.Is("person", p.ID), query.IsAny("snoozed", []bool{true, false}),
 			}, PerPage: query.EveryMatch})
 			if err != nil {
 				return err
@@ -316,15 +312,11 @@ func (a *app) personPurgeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id, err := personID(ctx, s, argv[0])
+			p, err := findPerson(ctx, s, argv[0])
 			if err != nil {
 				return err
 			}
-			p, err := s.GetPerson(ctx, id)
-			if err != nil {
-				return err
-			}
-			if err := s.PurgePerson(ctx, id); err != nil {
+			if err := s.PurgePerson(ctx, p.ID); err != nil {
 				return err
 			}
 			if a.json {
