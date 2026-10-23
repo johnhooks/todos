@@ -102,7 +102,7 @@ Two blocks. `today` is the page; `issue` is a row, so Upcoming and the Logbook c
         <li class="issue__detail">picked 2026-10-19</li>
       </ul>
       <ul class="issue__links">
-        <li><a class="issue__link" href="https://github.com/acme/repo/pull/12">acme/repo#12</a></li>
+        <li><a class="issue__link" href="https://github.com/acme/repo/pull/12" target="_blank" rel="noopener">acme/repo#12</a></li>
         <li><span class="issue__link issue__link--file">/srv/notes/plan.md</span></li>
       </ul>
       <details class="issue__notes">
@@ -115,9 +115,9 @@ After the rebase it goes to QA.</p>
 </main>
 ```
 
-With nothing picked, `today__empty` replaces the list. Details use the command line's words (`waiting`, `waiting on Sam Lee`, `owed to ...`, `due 2026-10-30`, `picked 2026-10-19`, `project Launch`, `labels a b`) in its order. `waiting` stands alone only when no one is named. Blocked-by and sub-issue counts are left out to keep the row short; adding them is a template change.
+With nothing picked, `today__empty` replaces the list. Details use the command line's words (`waiting`, `waiting on Sam Lee`, `owed to ...`, `due 2026-10-30`, `picked 2026-10-19`, `project Launch`, `labels a b`) in its order. Blocked-by and sub-issue counts are left out to keep the row short; adding them is a template change.
 
-- **Links:** a link reads as its ref (`acme/repo#12`, `ABC-123`), the form a person types, and opens in the same tab. A `file` link is text: a page served over `http` cannot open a local path. The cached `Title` is empty until `add-link-refresh` fills it, so it is not used yet. `html/template` also refuses an unsafe scheme in `href`, which covers a row stored before links were checked.
+- **Links:** a link reads as its ref (`acme/repo#12`, `ABC-123`), the form a person types, and opens in a new tab (`target="_blank" rel="noopener"`), so the page stays open as the day's list. A `file` link is text: a page served over `http` cannot open a local path. The cached `Title` is empty until `add-link-refresh` fills it, so it is not used yet. `html/template` also refuses an unsafe scheme in `href`, which covers a row stored before links were checked.
 - **Notes:** a `<details>` only when the issue has notes, closed by default, with `white-space: pre-wrap` on the body so line breaks show and nothing is parsed as markup. Ticking checkboxes in notes is `add-web-actions`.
 
 `site.css` defines on `:root` the only literal values: colours (`--color-bg`, `--color-surface`, `--color-text`, `--color-muted`, `--color-line`, `--color-accent`), fonts (`--font-sans`, `--font-mono` for ids and dates), sizes (`--text-sm`, `--text-md`, `--text-lg`), spacing in 4 px steps (`--space-1` to `--space-4`), `--row-height` and `--radius`. Class rules use only those properties, so a dark palette later is one block reassigning the colours. The look is flat and dense: one-pixel lines, no shadows or gradients, the accent only on urgent priority.

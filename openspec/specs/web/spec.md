@@ -1,8 +1,10 @@
+# web Specification
+
 ## Purpose
 
 The pages `todos serve` serves to a browser over the store: what each page shows, the stylesheet they share, and how a page answers a path, a method or a failure it cannot serve.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Serving the pages
 `todos serve` SHALL serve the pages on the address it serves the HTTP API, behind the local request protection `http-api` describes. Every path not under `/api/`, and other than `/healthz` and `/mcp`, SHALL belong to the pages. A page SHALL answer as HTML with the content type `text/html; charset=utf-8`, and with a Content-Security-Policy that allows only a stylesheet from the server itself and forbids the page being framed. A page SHALL load nothing from another address. `GET /` SHALL redirect to `/today`.
@@ -16,7 +18,7 @@ The pages `todos serve` serves to a browser over the store: what each page shows
 - **THEN** the response is status 200 with content type `text/html; charset=utf-8`, and its Content-Security-Policy allows a stylesheet from the server, forbids framing, and allows nothing else
 
 ### Requirement: Today page
-`GET /today` SHALL list every issue picked for today, in the store's order, and SHALL NEVER page: every pick SHALL be listed at once. The page SHALL say how many issues are picked. Each issue SHALL show its id, its priority unless it has none, and its title, and, when they apply, that it is waiting, the names of the people it waits on and is owed to, its due date, its project, its labels, and the day it was picked when that day is before today, so an issue carried over says since when. Each issue SHALL also show each of its links, as a link to its address when the link is a web address and as text otherwise, and its notes as text keeping their line breaks, closed until opened. Today SHALL be the server's local date, as a pick's day is. With nothing picked, the page SHALL say so.
+`GET /today` SHALL list every issue picked for today, in the store's order, and SHALL NEVER page: every pick SHALL be listed at once. The page SHALL say how many issues are picked. Each issue SHALL show its id, its priority unless it has none, and its title, and, when they apply, that it is waiting, the names of the people it waits on and is owed to, its due date, its project, its labels, and the day it was picked when that day is before today, so an issue carried over says since when. Each issue SHALL also show each of its links, as a link to its address opening in a new tab when the link is a web address, and as text otherwise, and its notes as text keeping their line breaks, closed until opened. Today SHALL be the server's local date, as a pick's day is. With nothing picked, the page SHALL say so.
 
 #### Scenario: What today holds
 - **WHEN** issue 4 is picked, issue 5 is not, and `GET /today` is requested
@@ -36,7 +38,7 @@ The pages `todos serve` serves to a browser over the store: what each page shows
 
 #### Scenario: Links on a row
 - **WHEN** issue 4 is picked and linked to `https://github.com/acme/repo/pull/12`
-- **THEN** its row links to that address, reading `acme/repo#12`
+- **THEN** its row links to that address in a new tab, reading `acme/repo#12`
 
 #### Scenario: File link
 - **WHEN** issue 4 is picked and linked to the file `/srv/notes/plan.md`

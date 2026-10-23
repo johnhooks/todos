@@ -120,7 +120,8 @@ so each behaves the same and none reaches the database another way.
 | Change | Covers | Status |
 |---|---|---|
 | `add-today` | Things' Today, cut to the pick: `todos today` lists every issue picked for today, without paging, each showing the day it was picked so carry-over is plain; picking and snoozing clear each other, and closing clears the pick; `0002`, the first migration that keeps data | done |
-| `add-web-list` | Pages served by `todos serve` with htmx, in Things' shape: Today (picked, due or overdue, and snoozes ending today), Upcoming, Waiting by person, Someday, and a Logbook of what closed, by day; search through the view | planned |
+| `add-web-today` | The first page on `todos serve`: Today, read only, each pick with its details, its links one click away and its notes closed until opened; plain HTML and one stylesheet built into the binary, no script; the pages answer their own misses in HTML, while paths under `/api/` and `/healthz` keep the JSON error shape | done |
+| `add-web-list` | Pages served by `todos serve` with htmx, in Things' shape: Upcoming, Waiting by person, and a Logbook of what closed, by day; search through the view | planned |
 | `add-web-actions` | Quick add with pasted URLs; done, wait, drop inline; notes with tickable checkboxes | planned |
 
 ## Later
@@ -138,6 +139,10 @@ so each behaves the same and none reaches the database another way.
   is worth it.
 - Theming and a considered visual design.
 - Keep long titles from pushing the list's details off-screen.
+- A light notes editor on the page, as an option: the markdown itself in a textarea,
+  with a preview the server renders and a few keys for lists, saved with the read
+  time so an agent's write in between is not lost. Not a rich editor: converting
+  markdown to a document and back rewrites the formatting agents wrote.
 
 ## Out of scope
 

@@ -64,8 +64,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mux.ServeHTTP(rec, r)
 	}
 	// The route, never the path or query, which can hold names, titles and
-	// search text.
-	if route == "" {
+	// search text. A mounted handler's own mux sets r.Pattern again, so after
+	// serving it names the route that answered, such as a page's; a refused
+	// request keeps the route found before the checks.
+	if r.Pattern != "" {
+		route = r.Pattern
+	}
+	if route == "" || catchAll[route] {
 		route = "unmatched"
 	}
 	logging.LoggerFromContext(r.Context()).LogAttrs(r.Context(), slog.LevelInfo, "request",
@@ -82,6 +87,11 @@ func localHost(host string) bool {
 		u.RawQuery == "" && u.Fragment == "" && IsLoopback(strings.ToLower(u.Hostname()))
 }
 
+// catchAll holds the patterns that take every method and say only that no
+// route matched: the API's misses, and the pages mounted at "/", whose own
+// miss is their mux's "/".
+var catchAll = map[string]bool{"/": true, "/api/": true, "/healthz": true}
+
 // miss answers 405, with the methods the path takes, when another method
 // would match it, and 404 when none would.
 func (s *Server) miss(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +99,7 @@ func (s *Server) miss(w http.ResponseWriter, r *http.Request) {
 	for _, m := range methods {
 		probe := r.Clone(r.Context())
 		probe.Method = m
-		if _, route := s.mux.Handler(probe); route != "" {
+		if _, route := s.mux.Handler(probe); route != "" && !catchAll[route] {
 			allowed = append(allowed, m)
 			// A GET route takes HEAD too.
 			if m == http.MethodGet {
@@ -121,6 +131,11 @@ func (s *Server) handle(pattern string, h handler) {
 }
 
 func (s *Server) routes() {
+	// More specific than "/", so a miss under the API answers in the error
+	// shape whatever is mounted there.
+	s.mux.HandleFunc("/api/", s.miss)
+	s.mux.HandleFunc("/healthz", s.miss)
+
 	s.handle("GET /healthz", s.health)
 
 	s.handle("GET /api/issues", s.listIssues)

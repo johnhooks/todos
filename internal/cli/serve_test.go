@@ -120,6 +120,14 @@ func TestServeStopsOnASignal(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("health = %d", resp.StatusCode)
 	}
+	resp, err = http.Get(base + "/today")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("today = %d", resp.StatusCode)
+	}
 	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`
 	req, err := http.NewRequest("POST", base+"/mcp", strings.NewReader(initialize))
 	if err != nil {

@@ -1,0 +1,171 @@
+/* Every literal value is a property on :root and the rules use only those,
+   so a dark palette is one block reassigning the colours. */
+:root {
+  --color-bg: #f5f5f3;
+  --color-surface: #ffffff;
+  --color-text: #1f2328;
+  --color-muted: #6a6f76;
+  --color-line: #dddcd7;
+  --color-accent: #c2410c;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.25rem;
+  --leading: 1.45;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+
+  --row-height: 36px;
+  --radius: 4px;
+  --line: 1px;
+  --page-width: 56rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--leading);
+}
+
+.today,
+.problem {
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+
+.today__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+
+.today__heading,
+.problem__heading {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.today__date {
+  margin-left: var(--space-2);
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: normal;
+}
+
+.today__count {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.today__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--color-surface);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius);
+}
+
+.today__empty {
+  margin: 0;
+  padding: var(--space-4) 0;
+  color: var(--color-muted);
+}
+
+.issue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--row-height);
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--line) solid var(--color-line);
+}
+
+.issue:first-child {
+  border-top: 0;
+}
+
+.issue--carried {
+  background: var(--color-bg);
+}
+
+.issue__id {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.issue__priority {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.issue__priority--urgent {
+  color: var(--color-accent);
+}
+
+.issue__title {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.issue__details,
+.issue__links {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 0 var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.issue__link {
+  color: var(--color-text);
+}
+
+.issue__link--file {
+  font-family: var(--font-mono);
+}
+
+.issue__notes {
+  flex-basis: 100%;
+  font-size: var(--text-sm);
+}
+
+.issue__notes-summary {
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.issue__notes-body {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+}
+
+.problem__message {
+  color: var(--color-muted);
+}

@@ -15,14 +15,17 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"todos/internal/errs"
 	"todos/internal/logging"
 	"todos/internal/query"
 	"todos/internal/store"
+	"todos/internal/web"
 )
 
-// api is a server over a fresh store in a temporary file, with its log kept.
+// api is a server over a fresh store in a temporary file, with the pages
+// mounted as todos serve mounts them and its log kept.
 type api struct {
 	t    *testing.T
 	path string
@@ -39,7 +42,9 @@ func newAPI(t *testing.T) *api {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return &api{t: t, path: path, st: st, srv: NewServer(st, st.SchemaVersion), log: &bytes.Buffer{}}
+	srv := NewServer(st, st.SchemaVersion)
+	srv.Mount("/", web.New(st, time.Now))
+	return &api{t: t, path: path, st: st, srv: srv, log: &bytes.Buffer{}}
 }
 
 // raw writes rows the way a database from before the text rules may hold
@@ -79,13 +84,19 @@ func (r reply) field(path string) any {
 	return v
 }
 
-func (a *api) do(method, path, body string) reply {
-	a.t.Helper()
+// serve sends a request as a local client would, logging to a.log.
+func (a *api) serve(method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Host = "127.0.0.1:8090"
 	ctx := logging.ContextWithLogger(req.Context(), logging.New(a.log, slog.LevelInfo))
 	rec := httptest.NewRecorder()
 	a.srv.ServeHTTP(rec, req.WithContext(ctx))
+	return rec
+}
+
+func (a *api) do(method, path, body string) reply {
+	a.t.Helper()
+	rec := a.serve(method, path, body)
 	r := reply{status: rec.Code, header: rec.Header(), raw: rec.Body.String()}
 	if strings.HasPrefix(strings.TrimSpace(r.raw), "[") {
 		_ = jsonv2.Unmarshal(rec.Body.Bytes(), &r.list)
@@ -183,8 +194,10 @@ func TestErrors(t *testing.T) {
 			t.Errorf("%s %s: Allow = %q", method, path, allow)
 		}
 	}
-	if allow := a.do("POST", "/api/labels", "").header.Get("Allow"); allow != "GET, HEAD" {
-		t.Errorf("Allow on /api/labels = %q, want GET, HEAD", allow)
+	for _, path := range []string{"/api/labels", "/healthz"} {
+		if allow := a.do("POST", path, "").header.Get("Allow"); allow != "GET, HEAD" {
+			t.Errorf("Allow on %s = %q, want GET, HEAD", path, allow)
+		}
 	}
 	r := a.do("POST", "/api/issues", `{"title":" "}`)
 	if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "title" || r.field("error.message") != "Title is required." {
@@ -198,17 +211,30 @@ func TestErrors(t *testing.T) {
 		r.field("error.filter.index").(float64) != 1 || strings.HasPrefix(r.field("error.filter.detail").(string), "Filter") {
 		t.Errorf("filter error: %d %s", r.status, r.raw)
 	}
-	if r := a.do("GET", "/nowhere", ""); r.field("error.filter") != nil {
+	if r := a.do("GET", "/api/nowhere", ""); r.field("error.filter") != nil {
 		t.Errorf("filter set on another error: %s", r.raw)
 	}
+
+	t.Run("unknown path", func(t *testing.T) {
+		if r := a.do("GET", "/api/nowhere", ""); r.status != 404 || r.field("error.code") != "not_found" ||
+			!strings.Contains(r.field("error.message").(string), "/api/nowhere") {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+	})
 
 	t.Run("missing record and missing path", func(t *testing.T) {
 		if r := a.do("GET", "/api/issues/99", ""); r.status != 404 || r.field("error.code") != "issue_not_found" {
 			t.Errorf("missing record: %d %s", r.status, r.raw)
 		}
-		if r := a.do("GET", "/nowhere", ""); r.status != 404 || r.field("error.code") != "not_found" ||
-			!strings.Contains(r.field("error.message").(string), "/nowhere") {
+		if r := a.do("GET", "/api/nothing", ""); r.status != 404 || r.field("error.code") != "not_found" {
 			t.Errorf("missing path: %d %s", r.status, r.raw)
+		}
+	})
+
+	t.Run("path outside the API", func(t *testing.T) {
+		rec := a.serve("GET", "/nowhere", "")
+		if rec.Code != 404 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+			t.Errorf("answered %d %q: %s", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
 		}
 	})
 
@@ -350,7 +376,7 @@ func TestInvalidUTF8Answers(t *testing.T) {
 		path string
 		want int
 	}{
-		{"/%ff", 404},
+		{"/api/%ff", 404},
 		{"/api/issues?%ff=1", 400},
 		{"/api/labels?%ff=1", 400},
 		{"/api/issues/" + itoa(id), 200},
@@ -425,24 +451,49 @@ func TestHealthAndRequestLog(t *testing.T) {
 	a.do("POST", "/api/projects", `{"name":"Launch"}`)
 	a.log.Reset()
 	a.do("GET", "/api/projects/named/Launch", "")
-	var entries []map[string]any
+	if strings.Contains(a.log.String(), "Launch") {
+		t.Errorf("the log holds the name:\n%s", a.log)
+	}
+	if got := a.requests(); len(got) != 1 || got[0]["route"] != "GET /api/projects/named/{name}" || got[0]["status"].(float64) != 200 {
+		t.Errorf("request entries = %v", got)
+	}
+
+	t.Run("logged page", func(t *testing.T) {
+		a.log.Reset()
+		a.serve("GET", "/today", "")
+		if got := a.requests(); len(got) != 1 || got[0]["route"] != "GET /today" || got[0]["status"].(float64) != 200 {
+			t.Errorf("request entries = %v", got)
+		}
+	})
+
+	t.Run("logged miss", func(t *testing.T) {
+		a.log.Reset()
+		a.serve("GET", "/api/nowhere", "")
+		a.serve("GET", "/nowhere", "")
+		got := a.requests()
+		if len(got) != 2 {
+			t.Fatalf("request entries = %v", got)
+		}
+		for _, e := range got {
+			if e["route"] != "unmatched" || e["status"].(float64) != 404 {
+				t.Errorf("request entries = %v", got)
+			}
+		}
+	})
+}
+
+// requests reads the request entries from the log.
+func (a *api) requests() []map[string]any {
+	a.t.Helper()
+	var out []map[string]any
 	for _, line := range strings.Split(strings.TrimSpace(a.log.String()), "\n") {
 		var e map[string]any
 		if err := jsonv2.Unmarshal([]byte(line), &e); err != nil {
-			t.Fatal(err)
+			a.t.Fatal(err)
 		}
-		entries = append(entries, e)
-		if strings.Contains(line, "Launch") {
-			t.Errorf("log line holds the name: %s", line)
-		}
-	}
-	var requests []map[string]any
-	for _, e := range entries {
 		if e["msg"] == "request" {
-			requests = append(requests, e)
+			out = append(out, e)
 		}
 	}
-	if len(requests) != 1 || requests[0]["route"] != "GET /api/projects/named/{name}" || requests[0]["status"].(float64) != 200 {
-		t.Errorf("request entries = %v", requests)
-	}
+	return out
 }

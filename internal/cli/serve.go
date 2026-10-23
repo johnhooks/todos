@@ -18,6 +18,7 @@ import (
 	"todos/internal/httpapi"
 	"todos/internal/logging"
 	"todos/internal/mcpserver"
+	"todos/internal/web"
 )
 
 // shutdownGrace is how long a stopping server lets requests in flight finish.
@@ -27,7 +28,7 @@ func (a *app) serveCmd() *cobra.Command {
 	var addr string
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Serve the HTTP API and MCP over the database, on this machine only",
+		Short: "Serve the HTTP API, MCP and the web pages over the database, on this machine only",
 		Args:  args(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !localAddr(addr) {
@@ -53,6 +54,7 @@ func (a *app) serveCmd() *cobra.Command {
 			}
 			api := httpapi.NewServer(st, st.SchemaVersion)
 			api.Mount("/mcp", mcpserver.New(st, cmd.Root().Version))
+			api.Mount("/", web.New(st, a.now))
 			srv := &http.Server{
 				Handler:           api,
 				ReadHeaderTimeout: 5 * time.Second,
@@ -72,6 +74,7 @@ func (a *app) serveCmd() *cobra.Command {
 			served := make(chan error, 1)
 			go func() { served <- srv.Serve(ln) }()
 			fmt.Fprintf(a.stdout, "Serving the API on http://%s and MCP on http://%[1]s/mcp\n", ln.Addr())
+			fmt.Fprintf(a.stdout, "Today is on http://%s/today\n", ln.Addr())
 
 			select {
 			case err := <-served:

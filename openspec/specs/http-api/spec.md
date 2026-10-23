@@ -54,15 +54,19 @@ The server SHALL offer every operation of the store, each running that operation
 - people: `GET` and `POST /api/people`, `GET`, `PATCH` and `DELETE /api/people/{id}`, `POST /api/people/{id}/restore` and `/purge`, and `GET /api/people/named/{name}`, finding a person by name as the store does;
 - history: `GET /api/history`.
 
-A path the server does not have SHALL answer status 404 with code `not_found`, and a path it has, asked with a method it does not take, status 405 with code `method_not_allowed` and an `Allow` header naming the methods it takes.
+A path under `/api/`, or `/healthz`, that the server does not have SHALL answer status 404 with code `not_found`, and such a path it has, asked with a method it does not take, status 405 with code `method_not_allowed` and an `Allow` header naming the methods it takes. Every other path SHALL belong to the pages, which answer it as `web` describes.
 
 #### Scenario: Unknown path
-- **WHEN** `GET /nowhere` is requested
+- **WHEN** `GET /api/nowhere` is requested
 - **THEN** the response is status 404 with code `not_found` and a message naming the path
 
 #### Scenario: Wrong method
 - **WHEN** `PUT /api/issues/1` or `POST /healthz` is requested
 - **THEN** the response is status 405 with code `method_not_allowed`, and `POST /api/labels` names `GET, HEAD` in its `Allow` header
+
+#### Scenario: Path outside the API
+- **WHEN** `GET /nowhere` is requested
+- **THEN** the pages answer it, not the JSON error shape
 
 #### Scenario: Store rules apply
 - **WHEN** `POST /api/issues` is sent with the title `" "`
@@ -177,7 +181,7 @@ An id in a path SHALL be a whole number above 0 written in decimal digits that f
 - **THEN** the issue constraint is not added again, and the filter count and matching total remain unchanged, including when the returned view already holds 100 filters
 
 ### Requirement: Error shape
-Every error response SHALL have a JSON body `{"error":{"code":...,"message":...}}` whose code is one of those `errors` defines. The status SHALL follow the code's kind, so each code always answers with one status: `invalid` 400; `not_found` and every domain code of kind `not_found` 404; every domain code of kind `deleted`, `not_deleted`, `exists`, `stale`, `cycle` or `chain` 409; `forbidden` 403; `method_not_allowed` 405; `too_large` 413; and `internal` 500. An error about one input SHALL name it in `field`. An error about one filter of a view SHALL also give `filter`, holding the filter's `index` from 0 and the `detail` without its place, so a client that built the view from its own inputs can name the input instead. An internal error's message SHALL NOT include its cause; the cause SHALL be logged.
+Every error response other than a page's, which `web` describes, SHALL have a JSON body `{"error":{"code":...,"message":...}}` whose code is one of those `errors` defines. The status SHALL follow the code's kind, so each code always answers with one status: `invalid` 400; `not_found` and every domain code of kind `not_found` 404; every domain code of kind `deleted`, `not_deleted`, `exists`, `stale`, `cycle` or `chain` 409; `forbidden` 403; `method_not_allowed` 405; `too_large` 413; and `internal` 500. An error about one input SHALL name it in `field`. An error about one filter of a view SHALL also give `filter`, holding the filter's `index` from 0 and the `detail` without its place, so a client that built the view from its own inputs can name the input instead. An internal error's message SHALL NOT include its cause; the cause SHALL be logged.
 
 #### Scenario: Error about a filter
 - **WHEN** `GET /api/issues` is asked with a view whose second filter is `priority` `is` `critical`
@@ -207,11 +211,19 @@ A write SHALL record as its entry point the body's `via` when given, and `api` o
 - **THEN** its history records entry point `cli`
 
 ### Requirement: Request log
-Each request SHALL be logged once when it finishes, in the log beside the database, with its method, the route it matched, its status and its duration. The log SHALL NOT hold a request's body, its query parameters, or a name or title from its path.
+Each request SHALL be logged once when it finishes, in the log beside the database, with its method, the route it matched, its status and its duration. For a page, the route SHALL be the page's own, such as `GET /today`. A request for a path no route or page has SHALL be logged with the route `unmatched`. The log SHALL NOT hold a request's body, its query parameters, or a name or title from its path.
 
 #### Scenario: Logged request
 - **WHEN** `GET /api/projects/named/Launch` is answered
 - **THEN** the log holds one entry for route `GET /api/projects/named/{name}` with status 200, and no entry contains `Launch`
+
+#### Scenario: Logged page
+- **WHEN** `GET /today` is answered
+- **THEN** the log holds one entry for route `GET /today` with status 200
+
+#### Scenario: Logged miss
+- **WHEN** `GET /api/nowhere` and `GET /nowhere` are answered
+- **THEN** the log holds an entry for each with route `unmatched` and status 404
 
 ### Requirement: Patching from the version read
 `PATCH /api/issues/{id}` and `PATCH /api/people/{id}` SHALL also take `if_updated_at`, an RFC 3339 time with an offset, passed to the store as the updated timestamp the caller read. A value that is not such a time, and null, SHALL be refused as invalid, naming `if_updated_at`. An issue changed since SHALL answer status 409 with code `issue_stale`, and a person changed since with code `person_stale`, each with field `if_updated_at`. The HTTP client SHALL send the read time whenever its caller gives one.

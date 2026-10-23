@@ -96,6 +96,9 @@ unless `--addr` names another address. Until sign-in exists it listens only on
 this machine and refuses any other address. An interrupt stops it after the
 requests in flight finish.
 
+It also serves the Today page at `/today`, where `/` sends a browser: every
+issue picked for today with its details, its links and its notes, read only.
+
 With `TODOS_SERVER` set, for example to `http://127.0.0.1:8090`, every other
 command sends its work to that server instead of opening a database file, with
 the same output and exit codes. It must be `https` unless the server is on

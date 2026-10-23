@@ -7,9 +7,10 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) ./cmd/todos
 
-# dev serves the list with air, rebuilt and restarted on every Go change; see
-# .air.toml. An MCP session stays connected across a restart, as the server is
-# stateless, but sees new tools or instructions only once it reconnects.
+# dev serves the list with air, rebuilt and restarted on every change to Go, a
+# template or the stylesheet; see .air.toml. An MCP session stays connected
+# across a restart, as the server is stateless, but sees new tools or
+# instructions only once it reconnects.
 dev:
 	air
 
