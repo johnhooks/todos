@@ -19,6 +19,11 @@ original design had one long-running server instead.
 Stdio only works when the agent and the database are on the same machine. It cannot
 serve another device. Reaching the list from several devices means a hosted server.
 
+On 2026-10-22 `add-mcp-stdio` brought `todos mcp` back as a local way in, beside the
+server rather than instead of it: a client that launches its server, or a session
+given a scratch database, needs nothing running, and with `TODOS_SERVER` set it still
+reaches the one list the server holds.
+
 ## Why Cloudflare, at first
 
 Hosting the Go binary needs a server, HTTPS through a proxy, backups and sign-in, each

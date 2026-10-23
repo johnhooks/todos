@@ -1,10 +1,12 @@
-// Package mcpserver is the MCP server todos serve mounts at /mcp: tools for
-// agents over the same service as the command line and the HTTP API.
+// Package mcpserver is the MCP server todos serve mounts at /mcp and todos
+// mcp runs over stdio: tools for agents over the same service as the command
+// line and the HTTP API.
 package mcpserver
 
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -43,6 +45,28 @@ type Service interface {
 // New returns the MCP endpoint over svc. It is stateless, each request
 // standing alone, so a client keeps working when the server restarts.
 func New(svc Service, version string) http.Handler {
+	s := newServer(svc, version)
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s },
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+}
+
+// Serve runs one MCP session over in and out, one JSON-RPC message per line,
+// until in ends or ctx is done. Either is a normal end. The caller owns in
+// and out, so the session never closes them.
+func Serve(ctx context.Context, svc Service, version string, in io.Reader, out io.Writer) error {
+	err := newServer(svc, version).Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(in), Writer: nopCloser{out}})
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }
+
+// newServer builds the server both transports run.
+func newServer(svc Service, version string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "todos", Version: version}, &mcp.ServerOptions{
 		Instructions: instructions,
 		// Tools alone, without listChanged or logging: the server sends no
@@ -62,8 +86,7 @@ func New(svc Service, version string) http.Handler {
 	add(s, updatePersonTool, t.updatePerson)
 	// The SDK's own Logger is left unset: nothing promises its entries hold
 	// no record content.
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	return s
 }
 
 type tools struct{ svc Service }

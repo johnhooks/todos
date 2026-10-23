@@ -1,6 +1,6 @@
 ## Context
 
-See proposal.md for why, and the specs for the behaviour. `mcpserver.New` builds one `mcp.Server`, with the instructions, the tools-only capabilities and the six tools, and wraps it in the SDK's stateless Streamable HTTP handler. The tools take the logger from their context for the tool log, and `writing` puts entry point `mcp` on each write's context. In `internal/cli`, `open` returns the store, or an HTTP client when `TODOS_SERVER` is set; every command's context carries entry point `cli` and any `--reason`; `serve` gives each request a context of its own holding only the logger, so neither reaches its writes. `main` opens the log beside the database path and writes to standard error only when there is no path, never to standard output. The SDK's `IOTransport` speaks newline-delimited JSON-RPC over any reader and writer, and `Server.Run` blocks until the client closes the connection or its context ends. `make check` runs the command line's tests a second time against a server.
+See proposal.md for why, and the specs for the behaviour. `mcpserver.New` builds one `mcp.Server`, with the instructions, the tools-only capabilities and the nine tools, and wraps it in the SDK's stateless Streamable HTTP handler. The tools take the logger from their context for the tool log, and `writing` puts entry point `mcp` on each write's context. In `internal/cli`, `open` returns the store, or an HTTP client when `TODOS_SERVER` is set; every command's context carries entry point `cli` and any `--reason`; `serve` gives each request a context of its own holding only the logger, so neither reaches its writes. `main` opens the log beside the database path and writes to standard error only when there is no path, never to standard output. The SDK's `IOTransport` speaks newline-delimited JSON-RPC over any reader and writer, and `Server.Run` blocks until the client closes the connection or its context ends. `make check` runs the command line's tests a second time against a server.
 
 ## Goals / Non-Goals
 
@@ -50,6 +50,7 @@ The stdio server is the same `mcp.Server`, so it advertises tools alone. A persi
 - [A stdio process on the local file while `todos serve` runs on it] → The command line already does this; the store opens SQLite in WAL mode with a busy timeout and immediate write transactions.
 - [Through `TODOS_SERVER`, the server is down] → Each tool call answers an internal error, with the detail in the local log, as other commands report an unreachable server.
 - [A process outlives its client] → It exits when its standard input closes, which happens when the client exits.
+- [Input closes while requests are unanswered] → The SDK cancels requests still in flight when its input ends, so they go unanswered. MCP clients close the input only to end a session, so the command does not hold back the end of input to answer them.
 - [A connected client keeps an old binary] → A stdio server is relaunched by its client; a new session runs the new build.
 
 ## Tests

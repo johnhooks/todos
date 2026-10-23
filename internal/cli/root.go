@@ -225,7 +225,7 @@ func (a *app) newRoot(version string) *cobra.Command {
 		a.deleteCmd("restore", "Restore deleted issues", store.Issues.RestoreIssue),
 		a.purgeCmd(),
 		a.projectCmd(), a.personCmd(),
-		a.serveCmd(),
+		a.serveCmd(), a.mcpCmd(),
 	)
 	return root
 }

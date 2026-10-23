@@ -138,6 +138,19 @@ restarts. Register it once for every project:
 claude mcp add --scope user --transport http todos http://127.0.0.1:8090/mcp
 ```
 
+`todos mcp` serves the same tools over standard input and output, for a client
+that launches its server, so nothing needs to be running. It reaches the list
+as every command does, the database `TODOS_DB` names or the server
+`TODOS_SERVER` names, and prints nothing but protocol on standard output:
+
+```shell
+claude mcp add --scope user todos -- /path/to/todos mcp
+```
+
+In a client's JSON configuration that is
+`{"command": "/path/to/todos", "args": ["mcp"], "env": {"TODOS_DB": "/path/to/todos.db"}}`.
+A stdio session runs the binary it launched until the client starts it again.
+
 The tools read and write the list; results are the HTTP API's JSON, and every
 write answers with the issue as `get_todo` reads it, or the person as
 `list_people` shows them:
