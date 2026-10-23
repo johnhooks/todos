@@ -23,7 +23,7 @@ func fullIssue(id int64) store.Issue {
 	return store.Issue{
 		ID: id, ParentID: 2, ProjectID: 3, ProjectName: "Billing migration", Title: "Review acme/repo#12",
 		Notes: "- [ ] read", Status: store.StatusDone, Priority: store.PriorityHigh,
-		WaitingOn: []store.PersonRef{{ID: 4, Name: "Sam Lee"}}, OwedTo: []store.PersonRef{{ID: 5, Name: "Ana"}, {ID: 6, Name: "Bo"}}, DueOn: "2026-10-20", SnoozedUntil: "2026-10-16", Source: "acme/repo#12",
+		WaitingOn: []store.PersonRef{{ID: 4, Name: "Sam Lee"}}, OwedTo: []store.PersonRef{{ID: 5, Name: "Ana"}, {ID: 6, Name: "Bo"}}, DueOn: "2026-10-20", SnoozedUntil: "2026-10-16", TodaySince: "2026-10-15", Source: "acme/repo#12",
 		CreatedAt: t0, UpdatedAt: t1, ClosedAt: t1, DeletedAt: t1, Labels: []string{"review", "q4"},
 		BlockedBy: []int64{7, 9}, SubIssueCount: 3, SubIssueClosedCount: 1,
 	}
@@ -128,7 +128,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 
 	// A client that does not share these types reads records by these keys,
 	// and the round trip survives a renamed one.
-	issueKeys := "id parent_id project_id project title notes status priority waiting_on owed_to due_on snoozed_until " +
+	issueKeys := "id parent_id project_id project title notes status priority waiting_on owed_to due_on snoozed_until today_since " +
 		"source labels blocked_by sub_issue_count sub_issue_closed_count created_at updated_at closed_at deleted_at"
 	for name, tt := range map[string]struct {
 		v    any

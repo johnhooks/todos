@@ -221,6 +221,9 @@ func (c *Client) AddIssue(ctx context.Context, in store.NewIssue) (store.Issue, 
 	if in.Status != "" {
 		body.Status = some(string(in.Status))
 	}
+	if in.Today {
+		body.Today = some(true)
+	}
 	// A nil project lets a sub-issue take its parent's; 0 names none.
 	if in.ProjectID != nil {
 		body.ProjectID = some(*in.ProjectID)
@@ -251,7 +254,7 @@ func (c *Client) UpdateIssue(ctx context.Context, id int64, p store.IssuePatch) 
 	body := issuePatchBody{
 		meta: metaOf(ctx), Title: given(p.Title), Notes: given(p.Notes), Status: text(p.Status),
 		Priority: text(p.Priority), WaitingOn: given(p.WaitingOn), OwedTo: given(p.OwedTo),
-		DueOn: given(p.DueOn), SnoozedUntil: given(p.SnoozedUntil),
+		DueOn: given(p.DueOn), SnoozedUntil: given(p.SnoozedUntil), Today: given(p.Today),
 		ParentID: given(p.ParentID), ProjectID: given(p.ProjectID),
 	}
 	if p.IfUpdatedAt != nil {

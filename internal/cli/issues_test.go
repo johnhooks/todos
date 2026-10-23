@@ -356,6 +356,89 @@ func TestEditFields(t *testing.T) {
 	}
 }
 
+func TestToday(t *testing.T) {
+	t.Run("Picking an issue", func(t *testing.T) {
+		newDB(t)
+		is := addJSON(t, "x")
+		if got := decode[issueOut](t, mustRun(t, "edit", itoa(is.ID), "--today", "--json").stdout); got.TodaySince == "" {
+			t.Errorf("got %+v, want it picked", got)
+		}
+	})
+
+	t.Run("What today holds", func(t *testing.T) {
+		newDB(t)
+		picked := addJSON(t, "picked")
+		addJSON(t, "plain")
+		mustRun(t, "edit", itoa(picked.ID), "--today")
+		page := decode[pageOut[issueOut]](t, mustRun(t, "today", "--json").stdout)
+		if got := titles(page.Items); !slices.Equal(got, []string{"picked"}) {
+			t.Errorf("today = %v, want picked alone", got)
+		}
+		if out := mustRun(t, "today").stdout; !strings.Contains(out, "picked") || strings.Contains(out, "plain") {
+			t.Errorf("today prints\n%s\nwant picked and not plain", out)
+		}
+	})
+
+	t.Run("Every pick on one page", func(t *testing.T) {
+		newDB(t)
+		for range 35 {
+			addJSON(t, "x", "--today")
+		}
+		if out := mustRun(t, "today").stdout; strings.Contains(out, "Page ") || strings.Count(out, "\n") != 36 {
+			t.Errorf("today prints %d lines, want a header and 35 picks with no page line", strings.Count(out, "\n"))
+		}
+	})
+
+	t.Run("Unpicking", func(t *testing.T) {
+		newDB(t)
+		is := addJSON(t, "x", "--today")
+		if got := decode[issueOut](t, mustRun(t, "edit", itoa(is.ID), "--today=false", "--json").stdout); got.TodaySince != "" {
+			t.Errorf("got %+v, want it no longer picked", got)
+		}
+	})
+
+	t.Run("Picking a closed issue", func(t *testing.T) {
+		newDB(t)
+		is := addJSON(t, "x")
+		mustRun(t, "done", itoa(is.ID))
+		if r := run(t, "edit", itoa(is.ID), "--today"); r.code != 1 || !strings.Contains(r.stderr, "cannot be picked for today") {
+			t.Errorf("exit %d, stderr %q; want 1 saying it cannot be picked", r.code, r.stderr)
+		}
+	})
+
+	t.Run("today only lists", func(t *testing.T) {
+		newDB(t)
+		is := addJSON(t, "x")
+		if r := run(t, "today", itoa(is.ID)); r.code != 2 {
+			t.Errorf("today with an id exit %d, want 2", r.code)
+		}
+	})
+
+	t.Run("Add for today", func(t *testing.T) {
+		newDB(t)
+		before := time.Now()
+		if is := addJSON(t, "Reply on ABC-123", "--today"); !slices.Contains(spanDays(before), is.TodaySince) {
+			t.Errorf("today_since = %q, want today", is.TodaySince)
+		}
+	})
+
+	t.Run("Carried over", func(t *testing.T) {
+		newDB(t)
+		before := time.Now()
+		is := addJSON(t, "Reply on ABC-123", "--today")
+		day := is.TodaySince
+		if !slices.Contains(spanDays(before), day) {
+			t.Fatalf("today_since = %q, want today", day)
+		}
+		if out := mustRun(t, "today").stdout; !strings.Contains(out, "picked "+day) {
+			t.Errorf("today prints\n%s\nwant the day it was picked", out)
+		}
+		if out := mustRun(t, "show", itoa(is.ID)).stdout; !strings.Contains(out, "since "+day) {
+			t.Errorf("show prints\n%s\nwant the day it was picked", out)
+		}
+	})
+}
+
 func TestStatusCommands(t *testing.T) {
 	t.Run("done", func(t *testing.T) {
 		newDB(t)

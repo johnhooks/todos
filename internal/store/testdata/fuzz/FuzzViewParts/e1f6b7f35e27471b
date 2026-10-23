@@ -1,0 +1,12 @@
+go test fuzz v1
+byte('\x02')
+byte('·')
+string("[1]")
+byte('\x03')
+byte('I')
+string("1")
+byte('3')
+bool(false)
+int16(0)
+int16(-1)
+string("")

@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Change kinds
-Changes SHALL be recorded as follows. Who an issue waits on and who it is owed to SHALL be recorded as lists of person ids in ascending order, and a person's identities in a service as the list of its values in the order they are returned; an empty list SHALL be recorded as empty. A pick for today SHALL be recorded as the field `today_since`, and a Someday mark as `someday_since`, each holding the day it was set, so history shows what was picked each day and what carried over.
+Changes SHALL be recorded as follows. Who an issue waits on and who it is owed to SHALL be recorded as lists of person ids in ascending order, and a person's identities in a service as the list of its values in the order they are returned; an empty list SHALL be recorded as empty. A pick for today SHALL be recorded as the field `today_since`, holding the day it was made, so history shows what was picked each day and what carried over.
 
 | Write | Change | Concerns | Fields |
 |---|---|---|---|

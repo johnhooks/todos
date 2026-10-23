@@ -213,6 +213,7 @@ func (a *app) newRoot(version string) *cobra.Command {
 		a.statusCmd("drop", "Drop issues that no longer matter", store.StatusDropped),
 		a.statusCmd("reopen", "Reopen issues", store.StatusOpen),
 		a.waitCmd(),
+		a.todayCmd(),
 		a.commentCmd(),
 		a.labelCmd("label", "Put labels on an issue", store.Labels.AddLabel),
 		a.labelCmd("unlabel", "Take labels off an issue", store.Labels.RemoveLabel),

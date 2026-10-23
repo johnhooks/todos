@@ -168,6 +168,18 @@ func required[T any](o optional[T], key string) (*T, error) {
 	return &o.Value, nil
 }
 
+// flag reads today, where false takes the issue out, so null is refused
+// rather than read as clearing.
+func flag(o optional[bool], key string) (*bool, error) {
+	if o.Null {
+		return nil, errs.Field(key, fmt.Sprintf("%s cannot be null; give true or false.", key))
+	}
+	if !o.Set {
+		return nil, nil
+	}
+	return &o.Value, nil
+}
+
 // present returns a field a route needs, refusing it absent or null.
 func present[T any](o optional[T], key string) (T, error) {
 	if !o.Set || o.Null {
@@ -193,6 +205,7 @@ type newIssueBody struct {
 	OwedTo       []int64          `json:"owed_to,omitzero"`
 	DueOn        string           `json:"due_on,omitzero"`
 	SnoozedUntil string           `json:"snoozed_until,omitzero"`
+	Today        optional[bool]   `json:"today,omitzero"`
 	Source       string           `json:"source,omitzero"`
 	ParentID     int64            `json:"parent_id,omitzero"`
 	ProjectID    optional[int64]  `json:"project_id,omitzero"`
@@ -205,9 +218,14 @@ func (b newIssueBody) issue() (store.NewIssue, error) {
 	if b.Status.Null {
 		return store.NewIssue{}, errs.Field("status", "status cannot be null; leave it out for the default.")
 	}
+	today, err := flag(b.Today, "today")
+	if err != nil {
+		return store.NewIssue{}, err
+	}
 	in := store.NewIssue{
 		Title: b.Title, Notes: b.Notes, Status: store.Status(b.Status.Value), Priority: store.Priority(b.Priority),
 		WaitingOn: b.WaitingOn, OwedTo: b.OwedTo, DueOn: b.DueOn, SnoozedUntil: b.SnoozedUntil,
+		Today:  today != nil && *today,
 		Source: b.Source, ParentID: b.ParentID, Links: b.Links,
 	}
 	in.ProjectID = b.ProjectID.orClear(0)
@@ -224,6 +242,7 @@ type issuePatchBody struct {
 	OwedTo       optional[[]int64] `json:"owed_to,omitzero"`
 	DueOn        optional[string]  `json:"due_on,omitzero"`
 	SnoozedUntil optional[string]  `json:"snoozed_until,omitzero"`
+	Today        optional[bool]    `json:"today,omitzero"`
 	ParentID     optional[int64]   `json:"parent_id,omitzero"`
 	ProjectID    optional[int64]   `json:"project_id,omitzero"`
 	// A string, parsed here, so a bad time is refused in the API's words
@@ -240,10 +259,14 @@ func (b issuePatchBody) patch() (store.IssuePatch, error) {
 	if err != nil {
 		return store.IssuePatch{}, err
 	}
+	today, err := flag(b.Today, "today")
+	if err != nil {
+		return store.IssuePatch{}, err
+	}
 	p := store.IssuePatch{
 		Title: title, Notes: b.Notes.orClear(""),
 		WaitingOn: b.WaitingOn.orClear([]int64{}), OwedTo: b.OwedTo.orClear([]int64{}),
-		DueOn: b.DueOn.orClear(""), SnoozedUntil: b.SnoozedUntil.orClear(""),
+		DueOn: b.DueOn.orClear(""), SnoozedUntil: b.SnoozedUntil.orClear(""), Today: today,
 		ParentID: b.ParentID.orClear(0), ProjectID: b.ProjectID.orClear(0),
 	}
 	if status != nil {

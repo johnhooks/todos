@@ -26,7 +26,7 @@ Every write that changes an issue, project, person, comment, label assignment or
 - **THEN** the update is rejected and no changeset is recorded
 
 ### Requirement: Change kinds
-Changes SHALL be recorded as follows. Who an issue waits on and who it is owed to SHALL be recorded as lists of person ids in ascending order, and a person's identities in a service as the list of its values in the order they are returned; an empty list SHALL be recorded as empty.
+Changes SHALL be recorded as follows. Who an issue waits on and who it is owed to SHALL be recorded as lists of person ids in ascending order, and a person's identities in a service as the list of its values in the order they are returned; an empty list SHALL be recorded as empty. A pick for today SHALL be recorded as the field `today_since`, holding the day it was made, so history shows what was picked each day and what carried over.
 
 | Write | Change | Concerns | Fields |
 |---|---|---|---|
@@ -71,6 +71,10 @@ Changes SHALL be recorded as follows. Who an issue waits on and who it is owed t
 #### Scenario: Purging a person on an issue
 - **WHEN** deleted person 3 is purged and waiting issue 4 waits on person 3 alone
 - **THEN** a changeset with operation `purge_person` holds an `issue_updated` change for issue 4 recording `waiting_on` from `[3]` to empty and status from `waiting` to `open`
+
+#### Scenario: Closing a picked issue
+- **WHEN** issue 4, picked for today on 2026-10-23, is set to `done` that day
+- **THEN** one changeset holds an `issue_updated` change for issue 4 recording status from `open` to `done`, and `today_since` from `2026-10-23` to empty
 
 ### Requirement: Entry point and reason
 A write SHALL accept an optional entry point naming where it came from, such as `cli`, `web` or `mcp` with the directory of the session, and an optional reason. Both SHALL be one line, trimmed, and stored on the write's changeset. A write without them SHALL record a changeset with both empty.

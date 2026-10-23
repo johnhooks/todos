@@ -116,7 +116,7 @@ An issue MAY be owed to a set of people, given by their ids and replaced as a wh
 - **THEN** it is owed to no one
 
 ### Requirement: Closing and reopening
-Setting an issue to `done` or `dropped` SHALL record when it was closed and SHALL clear any snooze. Setting a closed issue back to `open` or `waiting` SHALL clear the closed time. Moving between `done` and `dropped` SHALL keep the original closed time.
+Setting an issue to `done` or `dropped` SHALL record when it was closed and SHALL clear any snooze and any pick for today. Setting a closed issue back to `open` or `waiting` SHALL clear the closed time, and SHALL NOT bring back a pick. Moving between `done` and `dropped` SHALL keep the original closed time.
 
 #### Scenario: Done
 - **WHEN** an open issue is set to `done`
@@ -129,6 +129,10 @@ Setting an issue to `done` or `dropped` SHALL record when it was closed and SHAL
 #### Scenario: Closing a snoozed issue
 - **WHEN** an issue snoozed until next week is set to `done`
 - **THEN** it is no longer snoozed
+
+#### Scenario: Closing a picked issue
+- **WHEN** an issue picked for today is set to `done`, then set back to `open`
+- **THEN** it is not picked
 
 ### Requirement: Dates
 Due dates and snooze dates SHALL be calendar dates in `YYYY-MM-DD` form, with no time of day. An invalid date SHALL be rejected. Either date SHALL be removable.
@@ -230,11 +234,12 @@ Listing SHALL take a view (see `list-query`) and return a page of issues. `searc
 | `due_on` | `is`, `is_not` with null; `before`, `after`, `before_inc`, `after_inc`, `on` | a date |
 | `created_at`, `updated_at`, `closed_at` | `is`, `is_not` with null; `before`, `after`, `before_inc`, `after_inc`, `on` | a date or time |
 | `snoozed` | `is`, `is_any` | `true` for issues snoozed past today, `false` for the rest |
+| `today` | `is` | `true` for issues picked for today, `false` for the rest |
 | `deleted` | `is` | `true` for deleted issues only, `false` for live issues only |
 
 The defaults SHALL be `status` `is_any` `open` and `waiting`, `snoozed` `is` false and `deleted` `is` false, except that a view with `deleted` `is` true SHALL get no status or snoozed default. Issues SHALL be sortable by `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` (ignoring case) and `id`. The default sort SHALL be `priority` `asc`: `urgent` first and no priority last, then by due date with undated issues after dated ones, then oldest first.
 
-Every returned issue SHALL carry its parent id, its project, its labels, who it waits on, who it is owed to, and the number of its direct sub-issues, in total and closed.
+Every returned issue SHALL carry its parent id, its project, its labels, who it waits on, who it is owed to, the day it was picked for today when it is, and the number of its direct sub-issues, in total and closed.
 
 #### Scenario: Default list
 - **WHEN** issues are listed with an empty view
@@ -287,6 +292,10 @@ Every returned issue SHALL carry its parent id, its project, its labels, who it 
 #### Scenario: Snoozed included
 - **WHEN** issues are listed with `snoozed` `is_any` true and false
 - **THEN** open and waiting issues are returned whether or not they are snoozed
+
+#### Scenario: Today's list
+- **WHEN** issues are listed with `today` `is` true, and open issue 4 is picked, open issue 5 is due today, and open issue 6 is neither
+- **THEN** issue 4 is returned, and not 5 or 6
 
 #### Scenario: Deleted issues
 - **WHEN** a done issue and a snoozed open issue are deleted and issues are listed with `deleted` `is` true
@@ -485,3 +494,42 @@ Who an issue waits on and who it is owed to SHALL each be a set of person ids. A
 #### Scenario: Person given twice
 - **WHEN** an issue is added owed to persons 3 and 3
 - **THEN** it is owed to person 3 once
+
+### Requirement: Today
+An open or waiting issue MAY be picked for today. Picking SHALL record the local calendar date of the machine as the day it was picked, and picking an issue already picked SHALL keep the day it was first picked. A pick SHALL stay, from one day to the next, until the issue is unpicked, snoozed or closed. Picking and snoozing SHALL each clear the other, and a write that does both SHALL be rejected as `invalid` naming `today` before anything changes. Picking a closed issue SHALL be rejected as `invalid` naming `today`. An issue SHALL be in Today when it is picked, and in no other way: a due date or a snooze SHALL NOT put it there.
+
+#### Scenario: Picking an issue
+- **WHEN** open issue 4 is picked for today on 2026-10-23
+- **THEN** it is in Today, picked on `2026-10-23`
+
+#### Scenario: Carried over
+- **WHEN** issue 4 is picked on 2026-10-23 and issues in Today are listed on 2026-10-26
+- **THEN** issue 4 is returned, still picked on `2026-10-23`
+
+#### Scenario: Picked again
+- **WHEN** issue 4, picked on 2026-10-23, is picked again on 2026-10-26
+- **THEN** it is still picked on `2026-10-23`
+
+#### Scenario: Unpicking
+- **WHEN** picked issue 4 is unpicked
+- **THEN** it is no longer in Today
+
+#### Scenario: Due today is not picked
+- **WHEN** issue 4 is due today and not picked
+- **THEN** it is not in Today
+
+#### Scenario: Picking a snoozed issue
+- **WHEN** issue 4 is snoozed until next week and is picked for today
+- **THEN** it is picked and no longer snoozed
+
+#### Scenario: Snoozing a picked issue
+- **WHEN** picked issue 4 is snoozed until next week
+- **THEN** it is snoozed and no longer picked
+
+#### Scenario: Picking and snoozing at once
+- **WHEN** issue 4 is picked for today and snoozed until next week in one write
+- **THEN** the change is rejected as `invalid` naming `today`, and issue 4 is unchanged
+
+#### Scenario: Picking a closed issue
+- **WHEN** done issue 4 is picked for today
+- **THEN** the change is rejected as `invalid` naming `today`

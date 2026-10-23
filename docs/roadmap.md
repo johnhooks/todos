@@ -119,7 +119,7 @@ so each behaves the same and none reaches the database another way.
 
 | Change | Covers | Status |
 |---|---|---|
-| `add-today-someday` | Things' Today and Someday: pick an item for today, kept until it is closed or unpicked so carry-over shows, and Today also holding what is due or overdue and snoozes ending today; set one aside for Someday with no date, out of the list until it is brought back; a pick, a Someday mark and a snooze each clear the others; `0002`, the first migration that keeps data | proposed |
+| `add-today` | Things' Today, cut to the pick: `todos today` lists every issue picked for today, without paging, each showing the day it was picked so carry-over is plain; picking and snoozing clear each other, and closing clears the pick; `0002`, the first migration that keeps data | done |
 | `add-web-list` | Pages served by `todos serve` with htmx, in Things' shape: Today (picked, due or overdue, and snoozes ending today), Upcoming, Waiting by person, Someday, and a Logbook of what closed, by day; search through the view | planned |
 | `add-web-actions` | Quick add with pasted URLs; done, wait, drop inline; notes with tickable checkboxes | planned |
 
@@ -128,10 +128,12 @@ so each behaves the same and none reaches the database another way.
 - Output schemas for the MCP tools, generated from the HTTP API's JSON types, once a program calls the tools through an MCP SDK and needs typed results; Claude reads the text block, so none needs them yet.
 - Full-text search with word matching and ranking, behind the view's `search`.
 - Feed the day's history into an end-of-day summary.
+- Someday, as an option: set an item aside with no date, out of the list until it is
+  brought back, as Things does. Left out of `add-today` to keep it to the pick.
 - An option to learn the owner's load: estimates in coarse steps (5 minutes to 4
   hours), mostly set by agents when they capture an item, and a time log of the
   chunks spent on an item over several days, mostly added by agents for work done
-  in a session. With the picks `add-today-someday` records, they would show the
+  in a session. With the picks `add-today` records, they would show the
   estimated work closed each day, and picked against finished. Undecided whether it
   is worth it.
 - Theming and a considered visual design.
@@ -149,7 +151,6 @@ MCP server like any other client.
   can still reshape them.
 - Specs and tests use made-up examples (`acme/repo#12`, `ABC-123`), never real names,
   tickets or PRs.
-- Until real items are stored (the list moving out of `tmp/TODO.md`), a schema change
-  edits `internal/store/migrations/0001_initial.sql` in place, and its proposal says to
-  recreate local databases: the version stays 1, so an old one opens and fails at its
-  first query. After that, every schema change is a new migration that keeps the data.
+- Every schema change is a new migration that keeps the data. `0001_initial.sql` is
+  the schema as designed up to the first real items, and `0002` (`add-today`)
+  was the first to keep them.

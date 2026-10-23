@@ -207,6 +207,18 @@ func TestServicesAgree(t *testing.T) {
 			}
 			return ignore(s.PurgePerson(ctx, 1))
 		}},
+		{"add an issue for today", "", func(ctx context.Context, s store.Service) (any, error) {
+			return s.AddIssue(ctx, store.NewIssue{Title: "Now", Today: true})
+		}},
+		{"pick an issue for today", "", func(ctx context.Context, s store.Service) (any, error) {
+			return s.UpdateIssue(ctx, 1, store.IssuePatch{Today: ptr(true)})
+		}},
+		{"unpick it", "", func(ctx context.Context, s store.Service) (any, error) {
+			return s.UpdateIssue(ctx, 1, store.IssuePatch{Today: ptr(false)})
+		}},
+		{"refuse picking and snoozing at once", errs.Invalid, func(ctx context.Context, s store.Service) (any, error) {
+			return s.UpdateIssue(ctx, 1, store.IssuePatch{Today: ptr(true), SnoozedUntil: ptr("2026-11-01")})
+		}},
 		{"history", "", func(ctx context.Context, s store.Service) (any, error) { return s.History(ctx, query.View{}) }},
 		{"history of an issue", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", 1)}})

@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"reflect"
+	"slices"
 	"testing"
+	"time"
 )
 
 func TestIssueRoutes(t *testing.T) {
@@ -57,6 +59,35 @@ func TestIssueScenarios(t *testing.T) {
 			if v, ok := r.field(key).([]any); !ok || len(v) != 0 {
 				t.Errorf("%s = %v, want an empty array", key, r.field(key))
 			}
+		}
+		if r.field("today_since") != "" {
+			t.Errorf("today_since = %v, want an empty string", r.field("today_since"))
+		}
+	})
+
+	t.Run("Picking with a patch", func(t *testing.T) {
+		id := itoa(a.add(`{"title":"Reply on ABC-123"}`))
+		before := time.Now()
+		r := a.do("PATCH", "/api/issues/"+id, `{"today":true}`)
+		if day, _ := r.field("today_since").(string); r.status != 200 || !slices.Contains(spanDays(before), day) {
+			t.Errorf("reply = %d %s, want today_since today", r.status, r.raw)
+		}
+	})
+
+	t.Run("Null for today", func(t *testing.T) {
+		id := itoa(a.add(`{"title":"Reply on ABC-123"}`))
+		before := a.do("GET", "/api/history", "").field("total")
+		for _, tt := range []struct{ method, path, body, field string }{
+			{"PATCH", "/api/issues/" + id, `{"today":null}`, "today"},
+			{"POST", "/api/issues", `{"title":"Send the notes","today":null}`, "today"},
+		} {
+			r := a.do(tt.method, tt.path, tt.body)
+			if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != tt.field {
+				t.Errorf("%s %s = %d %s, want invalid naming %s", tt.method, tt.body, r.status, r.raw, tt.field)
+			}
+		}
+		if after := a.do("GET", "/api/history", "").field("total"); after != before {
+			t.Errorf("history total %v, then %v; want no write", before, after)
 		}
 	})
 
@@ -162,4 +193,15 @@ func TestIssueScenarios(t *testing.T) {
 			}
 		}
 	})
+}
+
+// spanDays lists the local dates from before to now: one, or two when the
+// clock crossed midnight in between, so a test of the day a write records
+// cannot fail on the stroke of it.
+func spanDays(before time.Time) []string {
+	days := []string{before.Format(time.DateOnly)}
+	if now := time.Now().Format(time.DateOnly); now != days[0] {
+		days = append(days, now)
+	}
+	return days
 }

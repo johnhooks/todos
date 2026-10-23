@@ -26,7 +26,7 @@ type IssueDetail struct {
 
 const (
 	issueColumns = `i.id, i.parent_id, i.project_id, COALESCE(p.name, ''), i.title, i.notes, i.status,
-	i.priority, i.due_on, i.snoozed_until, i.source, i.created_at, i.updated_at, i.closed_at, i.deleted_at,
+	i.priority, i.due_on, i.snoozed_until, i.today_since, i.source, i.created_at, i.updated_at, i.closed_at, i.deleted_at,
 	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL),
 	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND c.status IN ('done','dropped'))`
 	issueFrom   = ` FROM issues i LEFT JOIN projects p ON p.id = i.project_id`
@@ -39,9 +39,9 @@ func scanIssue(sc interface{ Scan(...any) error }, extra ...any) (Issue, error) 
 	var parent, project sql.NullInt64
 	var status, created, updated string
 	var priority int
-	var due, snooze, closed, deleted sql.NullString
+	var due, snooze, today, closed, deleted sql.NullString
 	err := sc.Scan(append([]any{&is.ID, &parent, &project, &is.ProjectName, &is.Title, &is.Notes, &status, &priority,
-		&due, &snooze, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssueCount, &is.SubIssueClosedCount}, extra...)...)
+		&due, &snooze, &today, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssueCount, &is.SubIssueClosedCount}, extra...)...)
 	if err != nil {
 		return is, err
 	}
@@ -49,6 +49,7 @@ func scanIssue(sc interface{ Scan(...any) error }, extra ...any) (Issue, error) 
 	is.Status = Status(status)
 	is.Priority = priorityNames[priority]
 	is.DueOn, is.SnoozedUntil = due.String, snooze.String
+	is.TodaySince = today.String
 	is.CreatedAt, is.UpdatedAt = parseTime(created), parseTime(updated)
 	if closed.Valid {
 		is.ClosedAt = parseTime(closed.String)

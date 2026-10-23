@@ -276,6 +276,80 @@ func TestUpgradeKeepsData(t *testing.T) {
 	}
 }
 
+// TestOlderDatabase upgrades a database built from 0001 alone through the
+// real migrations, so a step that rebuilds a table must keep its rows.
+func TestOlderDatabase(t *testing.T) {
+	t.Parallel()
+	ctx := quiet()
+	path := filepath.Join(t.TempDir(), "todos.db")
+	initial, err := os.ReadFile("migrations/0001_initial.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := open(ctx, path, fstest.MapFS{"0001_initial.sql": {Data: initial}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO projects (name, name_key, created_at, updated_at) VALUES ('Billing', 'billing', '2026-10-14T09:00:00Z', '2026-10-14T09:00:00Z')`,
+		`INSERT INTO issues (title, created_at, updated_at) VALUES ('Parent', '2026-10-14T09:00:00Z', '2026-10-14T09:00:00Z')`,
+		`INSERT INTO issues (parent_id, project_id, title, notes, status, priority, due_on, snoozed_until, source, created_at, updated_at, closed_at, deleted_at, deleted_with)
+		 VALUES (1, 1, 'Reply on ABC-123', 'Some notes', 'done', 2, '2026-10-20', '2026-10-18', 'acme/repo', '2026-10-14T09:00:00Z', '2026-10-15T09:00:00Z', '2026-10-15T09:00:00Z', '2026-10-16T09:00:00Z', 1)`,
+	} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Every column the issues held at version 1, as SQL literals.
+	rows, err := s.db.QueryContext(ctx, `SELECT 'quote(' || name || ')' FROM pragma_table_info('issues')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var columns []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		columns = append(columns, c)
+	}
+	rows.Close()
+	issues := func(s *Store) string {
+		t.Helper()
+		var out []string
+		rows, err := s.db.QueryContext(ctx, `SELECT `+strings.Join(columns, ` || ',' || `)+` FROM issues ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var row string
+			if err := rows.Scan(&row); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, row)
+		}
+		return strings.Join(out, "\n")
+	}
+	before := issues(s)
+	s.Close()
+
+	s, err = Open(ctx, path)
+	if err != nil {
+		t.Fatalf("upgrade Open() error = %v", err)
+	}
+	defer s.Close()
+	if v, want := userVersion(t, s), latestVersion(t); v != want {
+		t.Errorf("user_version = %d, want %d", v, want)
+	}
+	if after := issues(s); after != before {
+		t.Errorf("issues after upgrade =\n%s\nwant\n%s", after, before)
+	}
+	if n := count(t, s, `SELECT COUNT(*) FROM issues WHERE today_since IS NOT NULL`); n != 0 {
+		t.Errorf("%d issues picked by the upgrade, want none", n)
+	}
+}
+
 func TestErrorCodes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

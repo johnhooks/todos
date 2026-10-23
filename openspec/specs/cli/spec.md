@@ -7,7 +7,7 @@ The `todos` command line reads and changes the list from a terminal, for John an
 ## Requirements
 
 ### Requirement: Commands
-`todos` SHALL offer these commands. Issues use flat verbs: `add`, `list`, `show`, `edit`, `done`, `drop`, `reopen`, `wait`, `comment`, `label`, `unlabel`, `labels`, `relate`, `unrelate`, `link`, `unlink`, `rm`, `restore` and `purge`. Projects sit under `project`: `project add`, `project list`, `project show`, `project edit`, `project rm`, `project restore` and `project purge`. People sit under `person`: `person add`, `person list`, `person show`, `person edit`, `person rm`, `person restore` and `person purge`. `serve` runs the HTTP API that `http-api` describes and the MCP server that `mcp` describes. `mcp` serves the same MCP server over standard input and output, for a client that launches it. `todos --help` and `todos <command> --help` SHALL describe the commands and their flags. `todos --version` SHALL print the version.
+`todos` SHALL offer these commands. Issues use flat verbs: `add`, `list`, `show`, `edit`, `done`, `drop`, `reopen`, `wait`, `comment`, `label`, `unlabel`, `labels`, `relate`, `unrelate`, `link`, `unlink`, `rm`, `restore`, `purge` and `today`. Projects sit under `project`: `project add`, `project list`, `project show`, `project edit`, `project rm`, `project restore` and `project purge`. People sit under `person`: `person add`, `person list`, `person show`, `person edit`, `person rm`, `person restore` and `person purge`. `serve` runs the HTTP API that `http-api` describes and the MCP server that `mcp` describes. `mcp` serves the same MCP server over standard input and output, for a client that launches it. `todos --help` and `todos <command> --help` SHALL describe the commands and their flags. `todos --version` SHALL print the version.
 
 #### Scenario: Help
 - **WHEN** `todos --help` is run
@@ -45,7 +45,7 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 - **THEN** the server stores the issue with entry point `cli`, the command prints it as it would locally, and no database file is opened
 
 ### Requirement: Adding an issue
-`todos add <title>` SHALL add an issue and print it. Flags SHALL set its notes (`--notes`), priority (`--priority`, `-p`), who it waits on (`--wait-on`, repeatable, which also makes it `waiting`), who it is owed to (`--owed-to`, repeatable), due date (`--due`), snooze date (`--snooze`), parent (`--parent`), project (`--project`), source (`--source`) and links (`--link`, repeatable). `--notes -` SHALL read the notes from standard input. The issue and its links SHALL be added together or not at all.
+`todos add <title>` SHALL add an issue and print it. Flags SHALL set its notes (`--notes`), priority (`--priority`, `-p`), who it waits on (`--wait-on`, repeatable, which also makes it `waiting`), who it is owed to (`--owed-to`, repeatable), due date (`--due`), snooze date (`--snooze`), parent (`--parent`), project (`--project`), source (`--source`), links (`--link`, repeatable), and whether it is picked for today (`--today`). `--notes -` SHALL read the notes from standard input. The issue and its links SHALL be added together or not at all.
 
 #### Scenario: Add with flags
 - **WHEN** person `Sam` exists and `todos add "Reply on ABC-123" -p high --due 2026-10-20 --owed-to Sam` is run
@@ -75,8 +75,12 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 - **WHEN** no person is named `Nobody` and `todos add "Send the notes" --owed-to Nobody` is run
 - **THEN** it prints that person `Nobody` does not exist, adds nothing, and exits 1
 
+#### Scenario: Add for today
+- **WHEN** `todos add "Reply on ABC-123" --today` is run on 2026-10-23
+- **THEN** an open issue is added, picked for today on `2026-10-23`
+
 ### Requirement: Listing issues
-`todos list` SHALL list issues using the store's defaults: `open` and `waiting`, not snoozed, in the store's order, a page at a time as `list-query` pages. Flags SHALL add filters to the view: `--status` (repeatable), `--all` (every status, snoozed included), `--text` (the search), `--due` (on or before), `--parent`, `--top`, `--project`, `--label` (repeatable, all required), `--person` (a person), `--priority` (repeatable), `--link`, `--closed-since` (a date, from the start of that local day), `--snoozed` (include snoozed issues) and `--deleted` (only deleted issues). `--sort <field>` and `--desc` SHALL set the sort, and `--page` and `--per-page` the page. `--view <json>` SHALL take a whole view as JSON, `-` reading it from standard input; it SHALL NOT be combined with the filter, sort or page flags. When the store rejects a filter built from a flag, the error SHALL name that flag. Each listed issue SHALL show its id, priority, status, title, and when set its due date, who it waits on, who it is owed to, its project, its labels and its sub-issue progress. When the page holds fewer issues than matched, the text output SHALL end with the page, the number of pages and the total. With `--json` the output SHALL be an object holding `items`, `total`, `page`, `per_page`, `total_pages` and `view`.
+`todos list` SHALL list issues using the store's defaults: `open` and `waiting`, not snoozed, in the store's order, a page at a time as `list-query` pages. Flags SHALL add filters to the view: `--status` (repeatable), `--all` (every status, snoozed included), `--text` (the search), `--due` (on or before), `--parent`, `--top`, `--project`, `--label` (repeatable, all required), `--person` (a person), `--priority` (repeatable), `--link`, `--closed-since` (a date, from the start of that local day), `--snoozed` (include snoozed issues) and `--deleted` (only deleted issues). `--sort <field>` and `--desc` SHALL set the sort, and `--page` and `--per-page` the page. `--view <json>` SHALL take a whole view as JSON, `-` reading it from standard input; it SHALL NOT be combined with the filter, sort or page flags. When the store rejects a filter built from a flag, the error SHALL name that flag. Each listed issue SHALL show its id, priority, status, title, and when set its due date, who it waits on, who it is owed to, the day it was picked for today, its project, its labels and its sub-issue progress. When the page holds fewer issues than matched, the text output SHALL end with the page, the number of pages and the total. With `--json` the output SHALL be an object holding `items`, `total`, `page`, `per_page`, `total_pages` and `view`.
 
 #### Scenario: Default list
 - **WHEN** `todos list` is run
@@ -153,7 +157,7 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 - **THEN** issue 4 is `waiting` on `Sam Lee` and `Alex Kim`, and no longer on `QA`
 
 ### Requirement: Editing an issue
-`todos edit <id>` SHALL change only the fields whose flags are given: `--title`, `--notes`, `--priority`, `--status`, `--wait-on`, `--owed-to`, `--due`, `--snooze`, `--parent` and `--project`. An empty value SHALL clear an optional field; `--priority none` SHALL clear priority; `--parent 0` and `--project ""` SHALL remove the parent and the project. `--notes -` SHALL read the notes from standard input. `--wait-on` and `--owed-to` SHALL be repeatable and SHALL replace who the issue waits on or is owed to with the people given; one empty value SHALL clear it, and an empty value given with others SHALL be a usage error. `todos edit` with no field flags SHALL be rejected.
+`todos edit <id>` SHALL change only the fields whose flags are given: `--title`, `--notes`, `--priority`, `--status`, `--wait-on`, `--owed-to`, `--due`, `--snooze`, `--today`, `--parent` and `--project`. An empty value SHALL clear an optional field; `--priority none` SHALL clear priority; `--parent 0` and `--project ""` SHALL remove the parent and the project. `--notes -` SHALL read the notes from standard input. `--today` SHALL pick the issue for today, and `--today=false` SHALL unpick it. `--wait-on` and `--owed-to` SHALL be repeatable and SHALL replace who the issue waits on or is owed to with the people given; one empty value SHALL clear it, and an empty value given with others SHALL be a usage error. `todos edit` with no field flags SHALL be rejected.
 
 #### Scenario: Clearing a due date
 - **WHEN** `todos edit 4 --due ""` is run
@@ -166,6 +170,18 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 #### Scenario: Owed to no one
 - **WHEN** issue 4 is owed to `Sam Lee` and `Alex Kim` and `todos edit 4 --owed-to ""` is run
 - **THEN** issue 4 is owed to no one and its other fields are unchanged
+
+#### Scenario: Picking an issue
+- **WHEN** `todos edit 4 --today` is run on an open issue
+- **THEN** issue 4 is picked for today and printed with the day it was picked
+
+#### Scenario: Unpicking an issue
+- **WHEN** issue 4 is picked and `todos edit 4 --today=false` is run
+- **THEN** issue 4 is no longer picked
+
+#### Scenario: Picking a closed issue
+- **WHEN** issue 9 is done and `todos edit 9 --today` is run
+- **THEN** it prints that a done or dropped issue cannot be picked for today, and exits 1
 
 ### Requirement: Dates
 Date flags SHALL accept `YYYY-MM-DD`, `today` and `tomorrow`, judged by the local calendar date. Any other value SHALL be rejected as invalid input naming the flag.
@@ -395,3 +411,22 @@ A person given on the command line, as an argument or with `--wait-on`, `--owed-
 #### Scenario: Missing id in a list
 - **WHEN** no person has id 99 and `todos list --person 99` is run
 - **THEN** it prints that person 99 does not exist and exits 1
+
+### Requirement: Today
+`todos today` SHALL list every issue picked for today, in the store's order, printed as `todos list` prints issues and with `--json` as the object `todos list --json` prints, and SHALL NEVER page: every pick SHALL be listed at once. It SHALL only list, taking no arguments; an issue is picked with `todos add --today` or `todos edit <id> --today`, and unpicked with `todos edit <id> --today=false`. A picked issue SHALL be shown with the day it was picked, so an issue carried over says since when.
+
+#### Scenario: What today holds
+- **WHEN** issue 4 is picked, issue 5 is not, and `todos today` is run
+- **THEN** issue 4 is listed and issue 5 is not
+
+#### Scenario: Every pick on one page
+- **WHEN** 35 issues are picked and `todos today` is run
+- **THEN** all 35 are listed, with no page line
+
+#### Scenario: Carried over
+- **WHEN** issue 4 was picked on 2026-10-23 and `todos today` is run on 2026-10-26
+- **THEN** issue 4 is listed, shown as picked on `2026-10-23`
+
+#### Scenario: Today only lists
+- **WHEN** `todos today 4` is run
+- **THEN** it prints a usage error and exits 2

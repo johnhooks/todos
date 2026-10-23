@@ -30,6 +30,7 @@ type issueOut struct {
 	OwedTo              []personRefOut `json:"owed_to,omitempty"`
 	DueOn               string         `json:"due_on,omitempty"`
 	SnoozedUntil        string         `json:"snoozed_until,omitempty"`
+	TodaySince          string         `json:"today_since,omitempty"`
 	Source              string         `json:"source,omitempty"`
 	ParentID            int64          `json:"parent_id,omitzero"`
 	ProjectID           int64          `json:"project_id,omitzero"`
@@ -94,7 +95,7 @@ func toIssue(is store.Issue) issueOut {
 	o := issueOut{
 		ID: is.ID, Title: is.Title, Status: string(is.Status), Notes: is.Notes,
 		WaitingOn: toPersonRefs(is.WaitingOn), OwedTo: toPersonRefs(is.OwedTo), DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
-		Source: is.Source, ParentID: is.ParentID, ProjectID: is.ProjectID, Project: is.ProjectName,
+		TodaySince: is.TodaySince, Source: is.Source, ParentID: is.ParentID, ProjectID: is.ProjectID, Project: is.ProjectName,
 		Labels: is.Labels, BlockedBy: is.BlockedBy, SubIssueCount: is.SubIssueCount, SubIssueClosedCount: is.SubIssueClosedCount,
 		CreatedAt: is.CreatedAt.UTC(), UpdatedAt: is.UpdatedAt.UTC(),
 		ClosedAt: timePtr(is.ClosedAt), DeletedAt: timePtr(is.DeletedAt),
@@ -209,6 +210,7 @@ func issueDetails(is store.Issue) []string {
 	add(len(is.WaitingOn) > 0, "waiting on %s", names(is.WaitingOn))
 	add(len(is.OwedTo) > 0, "owed to %s", names(is.OwedTo))
 	add(is.SnoozedUntil != "", "snoozed until %s", is.SnoozedUntil)
+	add(is.TodaySince != "", "picked %s", is.TodaySince)
 	add(is.ProjectName != "", "project %s", clean(is.ProjectName))
 	add(len(is.Labels) > 0, "labels %s", strings.Join(cleanAll(is.Labels), " "))
 	add(len(is.BlockedBy) > 0, "blocked by %s", joinIDs(is.BlockedBy))
@@ -305,6 +307,9 @@ func (a *app) printDetail(d store.IssueDetail) error {
 	field("Due", is.DueOn)
 	field("Owed to", names(is.OwedTo))
 	field("Snoozed until", is.SnoozedUntil)
+	if is.TodaySince != "" {
+		field("Today", "since "+is.TodaySince)
+	}
 	if is.ProjectID != 0 {
 		field("Project", fmt.Sprintf("%s (%d)", clean(is.ProjectName), is.ProjectID))
 	}

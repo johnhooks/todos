@@ -69,6 +69,10 @@ A tool's arguments SHALL be a JSON object holding only the keys its input schema
 - **WHEN** `list_todos` is called with a filter on each field its description names
 - **THEN** none is refused for its field
 
+#### Scenario: Today's list
+- **WHEN** `list_todos` is called with a view holding the filter `today` `is` true
+- **THEN** it returns the issues picked for today
+
 ### Requirement: Reading an issue
 `get_todo` SHALL take `id`, a whole number above 0, and SHALL return the issue with its parent, sub-issues, links, comments and relations, with the same result `GET /api/issues/{id}` answers. A missing `id`, or one that is 0, negative or not whole, SHALL be refused as invalid, naming `id`. An issue the store does not return SHALL answer the store's `issue_not_found` error.
 
@@ -103,7 +107,7 @@ A refused or failed call SHALL answer a tool result marked as an error, not a pr
 - **THEN** it answers a tool error with code `internal`, its message does not contain the error's text, and the log holds the cause and `list_todos`
 
 ### Requirement: Instructions
-The server SHALL send instructions when a client initializes, saying that the list holds the owner's follow-ups, that `list_todos` takes a view and starts from open and waiting issues, and that `get_todo` returns an issue with everything connected to it. The instructions SHALL also give the capture rule: add an item when the owner commits to a follow-up, or when a session leaves something the owner must do later; look first for an existing item by its link, snoozed or not; link where the item came from; give a one-line title that says what to do; set `waiting_on` to the people the next move belongs to when it belongs to someone else; give the session's repository or directory as `source`; pass the `updated_at` last read as `if_updated_at`, and on `issue_stale` read the issue again before retrying; and never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more. They SHALL also give the people rule: `waiting_on` and `owed_to` take person ids, so find each person with `list_people` first; before adding someone, look them up with `list_people` by email or another id, and add them with `add_person` only when no one matches; add an id with `update_person` when a session learns it, giving that service's whole list with the new id in it; and when changing a person's notes or ids, pass the `updated_at` last read as `if_updated_at`, and on `person_stale` read the person again before retrying.
+The server SHALL send instructions when a client initializes, saying that the list holds the owner's follow-ups, that `list_todos` takes a view and starts from open and waiting issues, and that `get_todo` returns an issue with everything connected to it. The instructions SHALL also give the capture rule: add an item when the owner commits to a follow-up, or when a session leaves something the owner must do later; look first for an existing item by its link, snoozed or not; link where the item came from; give a one-line title that says what to do; set `waiting_on` to the people the next move belongs to when it belongs to someone else; give the session's repository or directory as `source`; pass the `updated_at` last read as `if_updated_at`, and on `issue_stale` read the issue again before retrying; never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more; and pick an item for today with `today` only when the owner asks. They SHALL also give the people rule: `waiting_on` and `owed_to` take person ids, so find each person with `list_people` first; before adding someone, look them up with `list_people` by email or another id, and add them with `add_person` only when no one matches; add an id with `update_person` when a session learns it, giving that service's whole list with the new id in it; and when changing a person's notes or ids, pass the `updated_at` last read as `if_updated_at`, and on `person_stale` read the person again before retrying.
 
 #### Scenario: Instructions sent
 - **WHEN** a client initializes at `/mcp`
@@ -117,6 +121,10 @@ The server SHALL send instructions when a client initializes, saying that the li
 - **WHEN** a client initializes at `/mcp`
 - **THEN** the instructions name `list_people`, `add_person`, `update_person` and `person_stale`
 
+#### Scenario: Pick rule sent
+- **WHEN** a client initializes at `/mcp`
+- **THEN** the instructions name `today` and say to pick only when the owner asks
+
 ### Requirement: Tool log
 Each tool call SHALL be logged once when it finishes, in the log beside the database, with the tool's name, its outcome, `ok` or the error code, and its duration. The log SHALL NOT hold a call's arguments or its result.
 
@@ -125,7 +133,7 @@ Each tool call SHALL be logged once when it finishes, in the log beside the data
 - **THEN** the log holds one entry for tool `list_todos` with outcome `ok`, and no entry contains `Launch`
 
 ### Requirement: Adding an issue
-`add_todo` SHALL take `title`, required, and optionally `notes`, `status`, `priority`, `waiting_on` and `owed_to`, each a list of person ids, `due_on`, `snoozed_until`, `source`, `parent_id`, `project`, a project's name, and `links`, a list of URLs or paths. It SHALL add the issue and its links in one write, as the store adds one, so the store's rules and messages apply unchanged. Without `project`, the issue SHALL take its parent's project, as the store does. A `project` the store does not find by name SHALL be refused as `project_not_found`, naming `project`, and one that is deleted as `project_deleted`, naming `project`; in both cases nothing SHALL be added, and a write tool SHALL never create a project. Null for any argument SHALL be refused as invalid, naming it.
+`add_todo` SHALL take `title`, required, and optionally `notes`, `status`, `priority`, `waiting_on` and `owed_to`, each a list of person ids, `due_on`, `snoozed_until`, `source`, `parent_id`, `project`, a project's name, `links`, a list of URLs or paths, and `today`, a boolean that picks the issue for today. It SHALL add the issue and its links in one write, as the store adds one, so the store's rules and messages apply unchanged. Without `project`, the issue SHALL take its parent's project, as the store does. A `project` the store does not find by name SHALL be refused as `project_not_found`, naming `project`, and one that is deleted as `project_deleted`, naming `project`; in both cases nothing SHALL be added, and a write tool SHALL never create a project. Null for any argument SHALL be refused as invalid, naming it.
 
 #### Scenario: Capture with a link
 - **WHEN** `add_todo` is called with title `Reply on ABC-123`, source `acme/repo` and links `["https://linear.app/acme/issue/ABC-123"]`
@@ -143,8 +151,12 @@ Each tool call SHALL be logged once when it finishes, in the log beside the data
 - **WHEN** `add_todo` is called with title `Review acme/repo#12`, status `waiting` and `waiting_on` `[3]`, and person 3 is `Sam Lee`
 - **THEN** the result is a waiting issue whose `waiting_on` is `[{"id":3,"name":"Sam Lee"}]`
 
+#### Scenario: Added for today
+- **WHEN** `add_todo` is called with title `Reply on ABC-123` and `today` true on 2026-10-23
+- **THEN** the result is an open issue whose `today_since` is `2026-10-23`
+
 ### Requirement: Updating an issue
-`update_todo` SHALL take `id` and `if_updated_at`, both required, and any of `title`, `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `parent_id` and `project`, a project's name. An omitted argument SHALL leave its field unchanged. `waiting_on` and `owed_to` SHALL take lists of person ids that replace who the issue waits on or is owed to, an empty list clearing either as null does. Null SHALL clear `notes`, `priority`, `owed_to`, `due_on` and `snoozed_until`, make the issue top level for `parent_id`, and remove it from its project for `project`. `waiting_on` SHALL take null too, though only a status other than waiting clears it, as the store requires; null for `title`, `status`, `id` or `if_updated_at` SHALL be refused as invalid, naming it. `if_updated_at`, an RFC 3339 time with an offset, SHALL be passed to the store as the updated timestamp the agent read, so an issue changed since is refused as `issue_stale` naming `if_updated_at`. `project` SHALL be found by name as `add_todo` finds it.
+`update_todo` SHALL take `id` and `if_updated_at`, both required, and any of `title`, `notes`, `status`, `priority`, `waiting_on`, `owed_to`, `due_on`, `snoozed_until`, `today`, `parent_id` and `project`, a project's name. An omitted argument SHALL leave its field unchanged. `waiting_on` and `owed_to` SHALL take lists of person ids that replace who the issue waits on or is owed to, an empty list clearing either as null does. Null SHALL clear `notes`, `priority`, `owed_to`, `due_on` and `snoozed_until`, make the issue top level for `parent_id`, and remove it from its project for `project`. `waiting_on` SHALL take null too, though only a status other than waiting clears it, as the store requires; null for `title`, `status`, `today`, `id` or `if_updated_at` SHALL be refused as invalid, naming it. `today` SHALL take `true` to pick the issue for today and `false` to unpick it. `if_updated_at`, an RFC 3339 time with an offset, SHALL be passed to the store as the updated timestamp the agent read, so an issue changed since is refused as `issue_stale` naming `if_updated_at`. `project` SHALL be found by name as `add_todo` finds it.
 
 #### Scenario: Done from the time read
 - **WHEN** `update_todo` is called for issue 4 with status `done` and the `updated_at` `get_todo` returned for it
@@ -161,6 +173,10 @@ Each tool call SHALL be logged once when it finishes, in the log beside the data
 #### Scenario: Clearing with null
 - **WHEN** `update_todo` is called for an issue owed to person 3 in a project, with high priority, with `{"owed_to":null,"project":null,"priority":null}` and its read time
 - **THEN** the issue is owed to no one, is in no project, has priority none, and its other fields are unchanged
+
+#### Scenario: Picked from the time read
+- **WHEN** `update_todo` is called for issue 4 with `today` true and its read time, on 2026-10-23
+- **THEN** the result is issue 4, picked on `2026-10-23`
 
 ### Requirement: Links
 `add_link` SHALL take `id` and `url`, a URL or path, and add the link as the store adds one. `remove_link` SHALL take `id` and `link`, a URL, path or ref, and remove the link it matches as the store does. Neither SHALL take `if_updated_at`, since neither replaces what another write set.

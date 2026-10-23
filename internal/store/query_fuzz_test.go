@@ -169,7 +169,7 @@ func wantPages(total, perPage int) int64 {
 	switch {
 	case total == 0:
 		return 0
-	case perPage == 0:
+	case perPage <= 0: // every match, on one page
 		return 1
 	}
 	n := new(big.Int).Add(big.NewInt(int64(total)), big.NewInt(int64(perPage)-1))
@@ -267,6 +267,7 @@ func FuzzViews(f *testing.F) {
 		`{"filters":[{"field":"parent_id","operator":"is_any","value":[1,2]}]}`,
 		`{"filters":[{"field":"project_id","operator":"is_not","value":null}]}`,
 		`{"filters":[{"field":"snoozed","operator":"is_any","value":[true,false]}]}`,
+		`{"filters":[{"field":"today","operator":"is","value":false}]}`,
 		`{"filters":[{"field":"issue_id","operator":"is","value":1}]}`,
 		`{"filters":[{"field":"project_id","operator":"is","value":2}]}`,
 		`{"filters":[{"field":"at","operator":"onInc","value":"2026-10-14"}]}`,
@@ -310,7 +311,7 @@ func FuzzViews(f *testing.F) {
 
 var (
 	fuzzFields = []string{"status", "priority", "project_id", "parent_id", "labels", "person", "link", "due_on",
-		"created_at", "updated_at", "closed_at", "snoozed", "blocked", "deleted", "target_on", "issue_id", "at",
+		"created_at", "updated_at", "closed_at", "snoozed", "today", "blocked", "deleted", "target_on", "issue_id", "at",
 		"name", "title", "id", ""}
 	fuzzOps = []query.Operator{query.OpIs, query.OpIsNot, query.OpIsAny, query.OpIsNone, query.OpIsAll,
 		query.OpBefore, query.OpAfter, query.OpBeforeInc, query.OpAfterInc, query.OpOn, "", "IS"}

@@ -25,6 +25,9 @@ make fuzz    # fuzz link parsing and views, 30s each; FUZZTIME=5m for longer
 todos person add "Sam Lee" --github @samlee --slack-id U0123ABCD
 todos add "Reply on ABC-123" --due tomorrow --owed-to "sam lee" -p high
 todos list                          # open and waiting, not snoozed
+todos today                         # every issue picked for today
+todos edit 4 --today                # pick it; --today=false unpicks it
+todos add "Send the notes" --today
 todos list --person "sam lee" --json   # waiting on or owed to Sam Lee, as JSON
 todos list --all --sort closed_at --desc --per-page 20 --page 2
 todos show 4
@@ -49,6 +52,10 @@ todos person list --github samlee   # by any of their ids, as written; or --emai
 todos person edit "sam lee" --notes -   # notes from standard input; agents may read them
 todos person edit 3 --private-notes "Ready for a lead role"   # for you alone, never given to an agent
 ```
+
+Today is what you picked, all of it on one page. A pick stays until the issue
+is unpicked, snoozed or closed, and shows the day it was made, so what keeps
+carrying over is plain. Picking and snoozing clear each other.
 
 Issues wait on and are owed to people, kept as records: add someone with
 `todos person add` before putting them on an issue. `--wait-on`, `--owed-to`,
@@ -159,7 +166,7 @@ write answers with the issue as `get_todo` reads it, or the person as
 list_todos   the list, through an optional view, as --view takes one
 get_todo     one issue by id, with its parent, sub-issues, links, comments and relations
 add_todo     a new issue with its links, project by name, people by id; waiting_on alone makes it waiting
-update_todo  the fields given, null clearing one; needs if_updated_at
+update_todo  the fields given, null clearing one; needs if_updated_at; today picks or unpicks
 add_link     a URL or path on an issue
 remove_link  a link by URL, path or ref
 list_people    people, through an optional view; find someone by email or id

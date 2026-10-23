@@ -71,6 +71,7 @@ type Issue struct {
 	OwedTo              []PersonRef
 	DueOn               string
 	SnoozedUntil        string
+	TodaySince          string // the day it was picked for today
 	Source              string
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
@@ -97,6 +98,7 @@ type NewIssue struct {
 	OwedTo       []int64
 	DueOn        string
 	SnoozedUntil string
+	Today        bool
 	Source       string
 	ParentID     int64
 	// nil takes the parent's project; a pointer to 0 means no project.
@@ -116,6 +118,7 @@ type IssuePatch struct {
 	OwedTo       *[]int64
 	DueOn        *string
 	SnoozedUntil *string
+	Today        *bool
 	ParentID     *int64
 	ProjectID    *int64
 	IfUpdatedAt  *time.Time
@@ -133,6 +136,7 @@ type issueRow struct {
 	OwedTo       personSet
 	DueOn        string
 	SnoozedUntil string
+	TodaySince   string
 	Source       string
 	ClosedAt     string
 	DeletedAt    string
@@ -144,6 +148,7 @@ type issueRow struct {
 type explicit struct {
 	waitingOn bool
 	snooze    bool
+	today     bool
 }
 
 func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
@@ -188,7 +193,8 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 		}
 
 		old := issueRow{}
-		if err := applyIssueRules(&old, &row, true, explicit{waitingOn: row.WaitingOn != "", snooze: in.SnoozedUntil != ""}, now); err != nil {
+		exp := explicit{waitingOn: row.WaitingOn != "", snooze: in.SnoozedUntil != "", today: in.Today}
+		if err := applyIssueRules(&old, &row, true, exp, now, s.today()); err != nil {
 			return false, err
 		}
 		if err := peopleExist(ctx, tx, old, row); err != nil {
@@ -196,10 +202,10 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 		}
 
 		res, err := tx.ExecContext(ctx, `INSERT INTO issues
-			(parent_id, project_id, title, notes, status, priority, due_on, snoozed_until, source, created_at, updated_at, closed_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			(parent_id, project_id, title, notes, status, priority, due_on, snoozed_until, today_since, source, created_at, updated_at, closed_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			nullInt(row.ParentID), nullInt(row.ProjectID), row.Title, row.Notes, string(row.Status), row.Priority,
-			nullString(row.DueOn), nullString(row.SnoozedUntil), row.Source, now, now, nullString(row.ClosedAt))
+			nullString(row.DueOn), nullString(row.SnoozedUntil), nullString(row.TodaySince), row.Source, now, now, nullString(row.ClosedAt))
 		if err != nil {
 			return false, fmt.Errorf("could not insert issue, %w", err)
 		}
@@ -283,12 +289,16 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 		if p.ProjectID != nil {
 			row.ProjectID = *p.ProjectID
 		}
+		if p.Today != nil && !*p.Today {
+			row.TodaySince = ""
+		}
 
 		exp := explicit{
 			waitingOn: p.WaitingOn != nil && len(*p.WaitingOn) > 0,
 			snooze:    p.SnoozedUntil != nil && *p.SnoozedUntil != "",
+			today:     p.Today != nil && *p.Today,
 		}
-		if err := applyIssueRules(&old, &row, false, exp, now); err != nil {
+		if err := applyIssueRules(&old, &row, false, exp, now, s.today()); err != nil {
 			return false, err
 		}
 		if row.ParentID != old.ParentID && row.ParentID != 0 {
@@ -333,10 +343,10 @@ func unchangedSince(ctx context.Context, tx *sql.Tx, id int64, read time.Time) e
 func saveIssue(ctx context.Context, tx *sql.Tx, id int64, old, row issueRow, now string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE issues SET
 		parent_id = ?, project_id = ?, title = ?, notes = ?, status = ?, priority = ?,
-		due_on = ?, snoozed_until = ?, updated_at = ?, closed_at = ?
+		due_on = ?, snoozed_until = ?, today_since = ?, updated_at = ?, closed_at = ?
 		WHERE id = ?`,
 		nullInt(row.ParentID), nullInt(row.ProjectID), row.Title, row.Notes, string(row.Status), row.Priority,
-		nullString(row.DueOn), nullString(row.SnoozedUntil), now, nullString(row.ClosedAt), id)
+		nullString(row.DueOn), nullString(row.SnoozedUntil), nullString(row.TodaySince), now, nullString(row.ClosedAt), id)
 	if err != nil {
 		return fmt.Errorf("could not update issue, %w", err)
 	}
@@ -347,8 +357,9 @@ func saveIssue(ctx context.Context, tx *sql.Tx, id int64, old, row issueRow, now
 }
 
 // applyIssueRules validates row and applies the rules that depend on the
-// previous state in old. It mutates row into what will be stored.
-func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now string) error {
+// previous state in old. It mutates row into what will be stored; today is
+// the local date a pick records.
+func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now, today string) error {
 	var err error
 	if row.Title, err = setLine(isNew, old.Title, "title", "Title", row.Title, true); err != nil {
 		return err
@@ -380,16 +391,34 @@ func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now string) e
 		row.WaitingOn = ""
 	}
 
+	// A pick and a snooze say opposite things about today.
+	if exp.today && exp.snooze {
+		return errs.Field("today", "Pick an issue for today or snooze it, not both; each clears the other.")
+	}
+
 	if row.Status.closed() {
-		if exp.snooze {
+		switch {
+		case exp.snooze:
 			return errs.Field("snoozed_until", "A done or dropped issue cannot be snoozed.")
+		case exp.today:
+			return errs.Field("today", "A done or dropped issue cannot be picked for today.")
 		}
-		row.SnoozedUntil = ""
+		row.SnoozedUntil, row.TodaySince = "", ""
 		if isNew || !old.Status.closed() {
 			row.ClosedAt = now
 		}
-	} else {
-		row.ClosedAt = ""
+		return nil
+	}
+	row.ClosedAt = ""
+	switch {
+	case exp.today:
+		// The first day is kept, so a pick that carries over says since when.
+		if row.TodaySince == "" {
+			row.TodaySince = today
+		}
+		row.SnoozedUntil = ""
+	case exp.snooze:
+		row.TodaySince = ""
 	}
 	return nil
 }
@@ -397,12 +426,12 @@ func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now string) e
 func loadIssueRow(ctx context.Context, q queryer, id int64) (issueRow, error) {
 	var r issueRow
 	var parent, project sql.NullInt64
-	var due, snooze, closed, deleted sql.NullString
+	var due, snooze, today, closed, deleted sql.NullString
 	var deletedWith sql.NullInt64
 	var status string
 	err := q.QueryRowContext(ctx, `SELECT parent_id, project_id, title, notes, status, priority,
-		due_on, snoozed_until, source, closed_at, deleted_at, deleted_with FROM issues WHERE id = ?`, id).
-		Scan(&parent, &project, &r.Title, &r.Notes, &status, &r.Priority, &due, &snooze, &r.Source, &closed, &deleted, &deletedWith)
+		due_on, snoozed_until, today_since, source, closed_at, deleted_at, deleted_with FROM issues WHERE id = ?`, id).
+		Scan(&parent, &project, &r.Title, &r.Notes, &status, &r.Priority, &due, &snooze, &today, &r.Source, &closed, &deleted, &deletedWith)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, issueNotFound(id)
 	}
@@ -412,6 +441,7 @@ func loadIssueRow(ctx context.Context, q queryer, id int64) (issueRow, error) {
 	r.ParentID, r.ProjectID = parent.Int64, project.Int64
 	r.Status = Status(status)
 	r.DueOn, r.SnoozedUntil, r.ClosedAt = due.String, snooze.String, closed.String
+	r.TodaySince = today.String
 	r.DeletedAt, r.DeletedWith = deleted.String, deletedWith.Int64
 
 	rows, err := q.QueryContext(ctx, `SELECT role, person_id FROM issue_people WHERE issue_id = ?`, id)

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"todos/internal/errs"
 	"todos/internal/query"
@@ -157,7 +158,7 @@ func TestListTodosScenarios(t *testing.T) {
 		samples := map[string]any{
 			"status": "open", "priority": "high", "project_id": 1, "parent_id": 1, "labels": "team",
 			"person": sam, "link": "acme/repo#12", "due_on": "2026-10-20", "created_at": "2026-10-20",
-			"updated_at": "2026-10-20", "closed_at": "2026-10-20", "snoozed": true, "blocked": true, "deleted": true,
+			"updated_at": "2026-10-20", "closed_at": "2026-10-20", "snoozed": true, "today": true, "blocked": true, "deleted": true,
 		}
 		for _, f := range issueFields {
 			if !strings.Contains(listTodosTool.Description, "- "+f.name+" (") {
@@ -203,6 +204,14 @@ func TestAddTodoScenarios(t *testing.T) {
 		}
 		if l := links[0].(map[string]any); l["kind"] != "linear_issue" || l["ref"] != "ABC-123" {
 			t.Errorf("link = %v", l)
+		}
+	})
+
+	t.Run("Added for today", func(t *testing.T) {
+		before := time.Now()
+		r := e.call("add_todo", `{"title":"Reply on ABC-123","today":true}`)
+		if day, _ := r.get("today_since").(string); r.isError || r.get("status") != "open" || !slices.Contains(spanDays(before), day) {
+			t.Errorf("answered %s, want an open issue picked today", r.text)
 		}
 	})
 
@@ -259,6 +268,20 @@ func TestUpdateTodoScenarios(t *testing.T) {
 		}
 	})
 
+	t.Run("Picked from the time read", func(t *testing.T) {
+		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
+		e.backdate("issues", id)
+		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
+		before := time.Now()
+		r := update(id, at, `"today":true`)
+		if day, _ := r.get("today_since").(string); r.isError || !slices.Contains(spanDays(before), day) {
+			t.Errorf("answered %s, want it picked today", r.text)
+		}
+		if r := update(id, r.get("updated_at").(string), `"today":null`); !r.isError {
+			t.Errorf("null today answered %s, want it refused", r.text)
+		}
+	})
+
 	t.Run("changed since it was read", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
 		e.backdate("issues", id)
@@ -295,4 +318,15 @@ func TestUpdateTodoScenarios(t *testing.T) {
 			t.Errorf("other fields changed: %s", r.text)
 		}
 	})
+}
+
+// spanDays lists the local dates from before to now: one, or two when the
+// clock crossed midnight in between, so a test of the day a write records
+// cannot fail on the stroke of it.
+func spanDays(before time.Time) []string {
+	days := []string{before.Format(time.DateOnly)}
+	if now := time.Now().Format(time.DateOnly); now != days[0] {
+		days = append(days, now)
+	}
+	return days
 }

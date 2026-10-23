@@ -62,6 +62,7 @@ func (a *app) addCmd() *cobra.Command {
 	f.StringArrayVar(&owedTo, "owed-to", nil, "a person it is owed to, by id or name (repeatable)")
 	f.StringVar(&due, "due", "", "due date: YYYY-MM-DD, today or tomorrow")
 	f.StringVar(&snooze, "snooze", "", "hide it until this date")
+	f.BoolVar(&in.Today, "today", false, "pick it for today")
 	f.Int64Var(&in.ParentID, "parent", 0, "parent issue id; the project is taken from it")
 	f.StringVar(&project, "project", "", "project id or name")
 	f.StringVar(&in.Source, "source", "", "where it was captured")
@@ -227,6 +228,7 @@ func (a *app) editCmd() *cobra.Command {
 	var title, notes, priority, status, due, snooze, project string
 	var waitOn, owedTo []string
 	var parent int64
+	var today bool
 	cmd := &cobra.Command{
 		Use:   "edit <id>",
 		Short: "Change an issue's fields; an empty value clears an optional one",
@@ -236,7 +238,7 @@ func (a *app) editCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !anyChanged(cmd, "title", "notes", "priority", "status", "wait-on", "owed-to", "due", "snooze", "parent", "project") {
+			if !anyChanged(cmd, "title", "notes", "priority", "status", "wait-on", "owed-to", "due", "snooze", "today", "parent", "project") {
 				return usagef("edit needs at least one field to change")
 			}
 			ctx := cmd.Context()
@@ -289,6 +291,9 @@ func (a *app) editCmd() *cobra.Command {
 				}
 				p.SnoozedUntil = &snooze
 			}
+			if changed("today") {
+				p.Today = &today
+			}
 			if changed("parent") {
 				p.ParentID = &parent
 			}
@@ -315,6 +320,7 @@ func (a *app) editCmd() *cobra.Command {
 	f.StringArrayVar(&owedTo, "owed-to", nil, "a person it is owed to, by id or name (repeatable); empty clears")
 	f.StringVar(&due, "due", "", "due date: YYYY-MM-DD, today or tomorrow")
 	f.StringVar(&snooze, "snooze", "", "hide it until this date")
+	f.BoolVar(&today, "today", false, "pick it for today; --today=false unpicks it")
 	f.Int64Var(&parent, "parent", 0, "parent issue id; 0 makes it top level")
 	f.StringVar(&project, "project", "", "project id or name; empty removes it")
 	return cmd

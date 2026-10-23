@@ -339,6 +339,94 @@ func TestPriorityPeopleAndDates(t *testing.T) {
 	}
 }
 
+// TestPickingForToday covers the writes that pick an issue for today. The
+// test clock reads 2026-10-14.
+func TestPickingForToday(t *testing.T) {
+	t.Parallel()
+	on, off := ptr(true), ptr(false)
+	tests := []struct {
+		name      string
+		start     NewIssue
+		days      int // the clock moves this far before the patches
+		patches   []IssuePatch
+		wantErr   error
+		wantField string
+		check     func(t *testing.T, is Issue)
+	}{
+		{name: "Picking an issue", start: NewIssue{Title: "x"}, patches: []IssuePatch{{Today: on}}, check: func(t *testing.T, is Issue) {
+			if is.TodaySince != "2026-10-14" {
+				t.Errorf("picked on %q, want 2026-10-14", is.TodaySince)
+			}
+		}},
+		{name: "Picked again", start: NewIssue{Title: "x", Today: true}, days: 3, patches: []IssuePatch{{Today: on}}, check: func(t *testing.T, is Issue) {
+			if is.TodaySince != "2026-10-14" {
+				t.Errorf("picked on %q, want the first day kept", is.TodaySince)
+			}
+		}},
+		{name: "Unpicking", start: NewIssue{Title: "x", Today: true}, patches: []IssuePatch{{Today: off}}, check: func(t *testing.T, is Issue) {
+			if is.TodaySince != "" {
+				t.Errorf("still picked on %q", is.TodaySince)
+			}
+		}},
+		{name: "Picking a closed issue", start: NewIssue{Title: "x", Status: StatusDone}, patches: []IssuePatch{{Today: on}},
+			wantErr: errs.Invalid, wantField: "today"},
+		{name: "Picking a snoozed issue", start: NewIssue{Title: "x", SnoozedUntil: "2026-10-21"}, patches: []IssuePatch{{Today: on}}, check: func(t *testing.T, is Issue) {
+			if is.TodaySince == "" || is.SnoozedUntil != "" {
+				t.Errorf("picked on %q, snoozed until %q; want picked and not snoozed", is.TodaySince, is.SnoozedUntil)
+			}
+		}},
+		{name: "Snoozing a picked issue", start: NewIssue{Title: "x", Today: true}, patches: []IssuePatch{{SnoozedUntil: ptr("2026-10-21")}}, check: func(t *testing.T, is Issue) {
+			if is.SnoozedUntil != "2026-10-21" || is.TodaySince != "" {
+				t.Errorf("snoozed until %q, picked on %q; want snoozed and not picked", is.SnoozedUntil, is.TodaySince)
+			}
+		}},
+		{name: "Picking and snoozing at once", start: NewIssue{Title: "x"}, patches: []IssuePatch{{Today: on, SnoozedUntil: ptr("2026-10-21")}},
+			wantErr: errs.Invalid, wantField: "today"},
+		{name: "adding picked and snoozed", start: NewIssue{Title: "x", Today: true, SnoozedUntil: "2026-10-21"},
+			wantErr: errs.Invalid, wantField: "today"},
+		{name: "Closing a picked issue", start: NewIssue{Title: "x", Today: true},
+			patches: []IssuePatch{{Status: ptr(StatusDone)}, {Status: ptr(StatusOpen)}}, check: func(t *testing.T, is Issue) {
+				if is.TodaySince != "" {
+					t.Errorf("reopened issue picked on %q, want the pick cleared by closing", is.TodaySince)
+				}
+			}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			s, c := newTestStore(t)
+			got, err := s.AddIssue(ctx, tt.start)
+			before := got
+			c.advance(time.Duration(tt.days) * 24 * time.Hour)
+			for _, p := range tt.patches {
+				if err != nil {
+					break
+				}
+				got, err = s.UpdateIssue(ctx, got.ID, p)
+			}
+			if !errors.Is(err, tt.wantErr) || errs.FieldOf(err) != tt.wantField {
+				t.Fatalf("error = %v (field %q), want %v naming %q", err, errs.FieldOf(err), tt.wantErr, tt.wantField)
+			}
+			if tt.wantErr == nil {
+				tt.check(t, got)
+				return
+			}
+			stored, err := list(ctx, s, everyLive...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case before.ID == 0 && len(stored) != 0:
+				t.Errorf("refused add stored %d issues", len(stored))
+			case before.ID != 0 && (len(stored) != 1 || !stored[0].UpdatedAt.Equal(before.UpdatedAt) || stored[0].TodaySince != before.TodaySince ||
+				stored[0].SnoozedUntil != before.SnoozedUntil):
+				t.Errorf("refused update changed the issue: %+v", stored)
+			}
+		})
+	}
+}
+
 func TestSubIssues(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

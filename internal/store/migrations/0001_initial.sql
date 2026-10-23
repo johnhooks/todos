@@ -1,5 +1,4 @@
--- The schema as designed. Until real items are stored, a change to it edits
--- this file and local databases are recreated; after that, each change is a
+-- The schema as designed, up to the first real items. Each change since is a
 -- new migration that keeps the data.
 --
 -- Every id is AUTOINCREMENT, so a removed or purged id is never given out

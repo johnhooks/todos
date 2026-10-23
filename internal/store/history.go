@@ -192,6 +192,7 @@ func (r issueRow) fields() map[string]any {
 		"owed_to":       r.OwedTo.orNil(),
 		"due_on":        nullString(r.DueOn),
 		"snoozed_until": nullString(r.SnoozedUntil),
+		"today_since":   nullString(r.TodaySince),
 		"source":        nullString(r.Source),
 		"closed_at":     nullString(r.ClosedAt),
 	}

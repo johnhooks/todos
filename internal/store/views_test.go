@@ -74,6 +74,47 @@ func TestIssueViewSnoozedAndDeleted(t *testing.T) {
 	})
 }
 
+// TestIssueViewToday reads Today as the clock moves from 2026-10-14: picked
+// issues and no others.
+func TestIssueViewToday(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, c := newTestStore(t)
+	picked := mustAdd(t, s, NewIssue{Title: "picked", Today: true})
+	mustAdd(t, s, NewIssue{Title: "due today", DueOn: "2026-10-14"})
+	mustAdd(t, s, NewIssue{Title: "plain"})
+
+	titles := func(filters ...query.Filter) []string {
+		t.Helper()
+		page, err := s.ListIssues(ctx, query.View{Filters: filters, PerPage: query.EveryMatch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.Sorted(slices.Values(titlesOf(page.Items)))
+	}
+	check := func(name string, got []string, want ...string) {
+		t.Helper()
+		if slices.Sort(want); !slices.Equal(got, want) {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+
+	check("Today's list", titles(query.Is("today", true)), "picked")
+	check("Due today is not picked", titles(query.Is("today", false)), "due today", "plain")
+
+	c.advance(3 * 24 * time.Hour)
+	page, err := s.ListIssues(ctx, query.View{Filters: []query.Filter{query.Is("today", true)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].TodaySince != "2026-10-14" {
+		t.Errorf("Carried over: Today three days on = %+v, want the pick from 2026-10-14", page.Items)
+	}
+
+	mustUpdate(t, s, picked.ID, IssuePatch{Today: ptr(false)})
+	check("Unpicking", titles(query.Is("today", true)))
+}
+
 func TestIssueViewSorts(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

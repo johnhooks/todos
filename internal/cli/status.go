@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"todos/internal/query"
 	"todos/internal/store"
 )
 
@@ -64,6 +65,20 @@ func (a *app) waitCmd() *cobra.Command {
 	}
 	cmd.Flags().StringArrayVar(&on, "on", nil, "a person it waits on, by id or name (repeatable)")
 	return cmd
+}
+
+// todayCmd lists every pick at once: a Today long enough to page is a plan
+// gone wrong. Picking is a field of the issue, set by add and edit.
+func (a *app) todayCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "today",
+		Short: "List the issues picked for today",
+		Args:  args(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			v := query.View{Filters: []query.Filter{query.Is("today", true)}, PerPage: query.EveryMatch}
+			return listPage(cmd.Context(), a, issueLister, v, nil)
+		},
+	}
 }
 
 // eachIssue runs change for each id and prints every changed issue, as an

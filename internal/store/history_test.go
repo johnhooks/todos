@@ -218,6 +218,21 @@ func TestIssueChanges(t *testing.T) {
 		}
 	})
 
+	t.Run("Closing a picked issue", func(t *testing.T) {
+		s, clk := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "a", Today: true})
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDone)})
+		_, c := latest(t, s, is.ID)
+		want := map[string]FieldDiff{
+			"status":      {"open", "done"},
+			"closed_at":   {nil, formatTime(clk.t)},
+			"today_since": {"2026-10-14", nil},
+		}
+		if c.Kind != IssueUpdated || !sameFields(c.Fields, want) {
+			t.Errorf("got %s %v, want issue_updated %v", c.Kind, c.Fields, want)
+		}
+	})
+
 	tests := []struct {
 		name    string
 		patch   IssuePatch

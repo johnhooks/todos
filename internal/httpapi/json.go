@@ -29,6 +29,7 @@ type issueJSON struct {
 	OwedTo              []personRefJSON `json:"owed_to"`
 	DueOn               string          `json:"due_on"`
 	SnoozedUntil        string          `json:"snoozed_until"`
+	TodaySince          string          `json:"today_since"`
 	Source              string          `json:"source"`
 	Labels              []string        `json:"labels"`
 	BlockedBy           []int64         `json:"blocked_by"`
@@ -201,7 +202,8 @@ func toIssue(is store.Issue) issueJSON {
 		ID: is.ID, ParentID: nullID(is.ParentID), ProjectID: nullID(is.ProjectID), Project: is.ProjectName,
 		Title: is.Title, Notes: is.Notes, Status: string(is.Status), Priority: string(is.Priority),
 		WaitingOn: each(is.WaitingOn, toPersonRef), OwedTo: each(is.OwedTo, toPersonRef), DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
-		Source: is.Source, Labels: list(is.Labels), BlockedBy: list(is.BlockedBy),
+		TodaySince: is.TodaySince,
+		Source:     is.Source, Labels: list(is.Labels), BlockedBy: list(is.BlockedBy),
 		SubIssueCount: is.SubIssueCount, SubIssueClosedCount: is.SubIssueClosedCount,
 		CreatedAt: is.CreatedAt.UTC(), UpdatedAt: is.UpdatedAt.UTC(),
 		ClosedAt: when(is.ClosedAt), DeletedAt: when(is.DeletedAt),
@@ -213,7 +215,7 @@ func (j issueJSON) store() store.Issue {
 		ID: j.ID, ParentID: fromID(j.ParentID), ProjectID: fromID(j.ProjectID), ProjectName: j.Project,
 		Title: j.Title, Notes: j.Notes, Status: store.Status(j.Status), Priority: store.Priority(j.Priority),
 		WaitingOn: nonEmpty(each(j.WaitingOn, personRefJSON.store)), OwedTo: nonEmpty(each(j.OwedTo, personRefJSON.store)),
-		DueOn: j.DueOn, SnoozedUntil: j.SnoozedUntil,
+		DueOn: j.DueOn, SnoozedUntil: j.SnoozedUntil, TodaySince: j.TodaySince,
 		Source: j.Source, Labels: nonEmpty(j.Labels), BlockedBy: nonEmpty(j.BlockedBy),
 		SubIssueCount: j.SubIssueCount, SubIssueClosedCount: j.SubIssueClosedCount,
 		CreatedAt: j.CreatedAt.UTC(), UpdatedAt: j.UpdatedAt.UTC(),

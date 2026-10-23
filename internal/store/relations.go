@@ -132,7 +132,7 @@ func (s *Store) AddRelation(ctx context.Context, issueID int64, kind RelationKin
 			return false, err
 		}
 		if rel.kind == "duplicate" {
-			return true, dropDuplicate(ctx, tx, rel.from, now)
+			return true, dropDuplicate(ctx, tx, rel.from, now, s.today())
 		}
 		return true, nil
 	}, slog.Int64("issue", issueID), slog.Int64("related", otherID))
@@ -251,8 +251,8 @@ func checkDuplicate(ctx context.Context, tx *sql.Tx, rel relationRow) error {
 }
 
 // dropDuplicate drops an open or waiting duplicate the way an update would,
-// so closed time and snooze follow the same rules.
-func dropDuplicate(ctx context.Context, tx *sql.Tx, id int64, now string) error {
+// so closed time, snooze and a pick for today follow the same rules.
+func dropDuplicate(ctx context.Context, tx *sql.Tx, id int64, now, today string) error {
 	old, err := liveIssue(ctx, tx, id)
 	if err != nil {
 		return err
@@ -262,7 +262,7 @@ func dropDuplicate(ctx context.Context, tx *sql.Tx, id int64, now string) error 
 	}
 	row := old
 	row.Status = StatusDropped
-	if err := applyIssueRules(&old, &row, false, explicit{}, now); err != nil {
+	if err := applyIssueRules(&old, &row, false, explicit{}, now, today); err != nil {
 		return err
 	}
 	return saveIssue(ctx, tx, id, old, row, now)

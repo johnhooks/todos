@@ -60,6 +60,13 @@ func (s *Store) issueView() query.Definition {
 					}
 					return "NOT " + has, nil
 				}},
+			"today": {Kind: query.Bool, Ops: []query.Operator{query.OpIs},
+				Where: func(_ query.Operator, vals []any) (string, []any) {
+					if vals[0].(bool) {
+						return "i.today_since IS NOT NULL", nil
+					}
+					return "i.today_since IS NULL", nil
+				}},
 			"deleted": deletedField("i"),
 		},
 		Sorts: map[string]query.SortKey{

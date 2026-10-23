@@ -68,6 +68,7 @@ func issueProps() map[string]any {
 			"description": "The ids of the people the outcome is owed to, from list_people."},
 		"due_on":        map[string]any{"type": "string", "format": "date", "description": "When it is due, YYYY-MM-DD."},
 		"snoozed_until": map[string]any{"type": "string", "format": "date", "description": "Out of the default list until this date, YYYY-MM-DD."},
+		"today":         map[string]any{"type": "boolean", "description": "true picks it for today and false takes it out; only when the owner asks."},
 		"parent_id":     map[string]any{"type": "integer", "minimum": 1, "description": "The parent issue's id, making this a sub-issue."},
 		"project":       map[string]any{"type": "string", "description": "An existing project's name; no project is ever created here."},
 		"reason":        reasonProp,
@@ -107,6 +108,7 @@ func (t tools) addTodo(ctx context.Context, args []byte) ([]byte, error) {
 		OwedTo       []int64        `json:"owed_to"`
 		DueOn        string         `json:"due_on"`
 		SnoozedUntil string         `json:"snoozed_until"`
+		Today        bool           `json:"today"`
 		Source       string         `json:"source"`
 		ParentID     int64          `json:"parent_id"`
 		Project      *string        `json:"project"`
@@ -120,7 +122,7 @@ func (t tools) addTodo(ctx context.Context, args []byte) ([]byte, error) {
 	is := store.NewIssue{
 		Title: in.Title, Notes: in.Notes, Status: in.Status, Priority: in.Priority,
 		WaitingOn: in.WaitingOn, OwedTo: in.OwedTo, DueOn: in.DueOn, SnoozedUntil: in.SnoozedUntil,
-		Source: in.Source, ParentID: in.ParentID, Links: in.Links,
+		Today: in.Today, Source: in.Source, ParentID: in.ParentID, Links: in.Links,
 	}
 	if in.Project != nil {
 		id, err := t.projectID(ctx, *in.Project)
@@ -185,6 +187,7 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 		OwedTo       optional[[]int64]        `json:"owed_to"`
 		DueOn        optional[string]         `json:"due_on"`
 		SnoozedUntil optional[string]         `json:"snoozed_until"`
+		Today        *bool                    `json:"today"`
 		ParentID     optional[int64]          `json:"parent_id"`
 		Project      optional[string]         `json:"project"`
 		Reason       *string                  `json:"reason"`
@@ -204,7 +207,7 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 	p := store.IssuePatch{
 		Title: in.Title, Status: in.Status, Notes: in.Notes.orClear(""), Priority: in.Priority.orClear(store.PriorityNone),
 		WaitingOn: in.WaitingOn.orClear([]int64{}), OwedTo: in.OwedTo.orClear([]int64{}),
-		DueOn: in.DueOn.orClear(""), SnoozedUntil: in.SnoozedUntil.orClear(""),
+		DueOn: in.DueOn.orClear(""), SnoozedUntil: in.SnoozedUntil.orClear(""), Today: in.Today,
 		ParentID: in.ParentID.orClear(0), IfUpdatedAt: &seen,
 	}
 	if in.Project.Set {
@@ -267,6 +270,7 @@ var issueFields = []viewField{
 	{"updated_at", dateOps, "a date or time; is and is_not take only null"},
 	{"closed_at", dateOps, "a date or time; is and is_not take only null, for open or closed"},
 	{"snoozed", []query.Operator{query.OpIs, query.OpIsAny}, "true or false"},
+	{"today", []query.Operator{query.OpIs}, "true for issues picked for today"},
 	{"blocked", []query.Operator{query.OpIs}, "true for an issue an open issue blocks"},
 	{"deleted", []query.Operator{query.OpIs}, "true lists deleted issues only"},
 }

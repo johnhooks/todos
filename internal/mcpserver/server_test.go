@@ -261,6 +261,16 @@ func TestServingScenarios(t *testing.T) {
 		}
 	})
 
+	t.Run("Pick rule sent", func(t *testing.T) {
+		res, _ := e.initialize()
+		text, _ := res["instructions"].(string)
+		for _, word := range []string{"today", "only when the owner asks"} {
+			if !strings.Contains(text, word) {
+				t.Errorf("the instructions do not say %q", word)
+			}
+		}
+	})
+
 	t.Run("capture rule sent", func(t *testing.T) {
 		res, _ := e.initialize()
 		text, _ := res["instructions"].(string)
