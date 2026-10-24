@@ -47,6 +47,11 @@ always apply:
 
 Before adding an error or an error code, read `docs/errors.md`.
 
+## Pages
+
+Before changing a template or the stylesheet in `internal/web`, read
+`docs/design-system.md`.
+
 ## Rules for agents
 
 - Add an item when John commits to a follow-up, or when a session leaves something he

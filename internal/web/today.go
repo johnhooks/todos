@@ -23,7 +23,6 @@ type issueRow struct {
 	ID       int64
 	Priority store.Priority // empty when it has none
 	Title    string
-	Carried  bool
 	Details  []string
 	Links    []linkRow
 	Notes    string
@@ -61,11 +60,10 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 }
 
 func newIssueRow(d store.IssueDetail, today string) issueRow {
-	row := issueRow{ID: d.ID, Title: d.Title, Notes: d.Notes, Carried: d.TodaySince != "" && d.TodaySince < today}
+	row := issueRow{ID: d.ID, Title: d.Title, Notes: d.Notes, Details: details(d.Issue, today)}
 	if d.Priority != store.PriorityNone {
 		row.Priority = d.Priority
 	}
-	row.Details = details(d.Issue, row.Carried)
 	for _, l := range d.Links {
 		lr := linkRow{Ref: l.Ref}
 		if l.Kind != links.File {
@@ -78,7 +76,7 @@ func newIssueRow(d store.IssueDetail, today string) issueRow {
 
 // details are the command line's, in its order, with its status column as
 // waiting. A pick's day shows only once it has carried over.
-func details(is store.Issue, carried bool) []string {
+func details(is store.Issue, today string) []string {
 	var d []string
 	add := func(cond bool, format string, args ...any) {
 		if cond {
@@ -89,7 +87,7 @@ func details(is store.Issue, carried bool) []string {
 	add(is.DueOn != "", "due %s", is.DueOn)
 	add(len(is.WaitingOn) > 0, "waiting on %s", names(is.WaitingOn))
 	add(len(is.OwedTo) > 0, "owed to %s", names(is.OwedTo))
-	add(carried, "picked %s", is.TodaySince)
+	add(is.TodaySince != "" && is.TodaySince < today, "picked %s", is.TodaySince)
 	add(is.ProjectName != "", "project %s", is.ProjectName)
 	add(len(is.Labels) > 0, "labels %s", strings.Join(is.Labels, " "))
 	return d

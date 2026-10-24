@@ -25,3 +25,10 @@ In both light and dark, text on a page, muted text included, SHALL contrast by a
 #### Scenario: Focus on a link
 - **WHEN** a link on a row gets keyboard focus, in either mode
 - **THEN** it shows a ring that contrasts by at least 3:1 with the row
+
+### Requirement: Priority icons
+A page SHALL show an issue's priority as an icon. Low, medium and high SHALL be three rising bars, with one, two or all three solid and those above the level drawn faintly. Urgent SHALL be an exclamation mark in a square lit in the accent. The icon SHALL be drawn in the page itself, loading nothing, and hidden from a screen reader. The priority's name SHALL stay in the page as text, for a screen reader, and show on hover.
+
+#### Scenario: Priority as an icon
+- **WHEN** issues are picked with priority urgent, high, medium and low, and one with none, and `GET /today` is requested
+- **THEN** each row with a priority holds one icon, the bars for low, medium and high and the exclamation mark for urgent, hidden from a screen reader, and the priority's name as text, and the row with none holds no icon

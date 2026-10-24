@@ -60,10 +60,10 @@ func TestToday(t *testing.T) {
 		s.raw(`UPDATE issues SET today_since = ? WHERE id = ?`, "2026-10-23", carried)
 		s.raw(`UPDATE issues SET today_since = ? WHERE id = ?`, day.Format("2006-01-02"), fresh)
 		got := rows(s.get("/today").body)
-		if row := got[carried]; !strings.Contains(row, `<li class="issue__detail">picked 2026-10-23</li>`) || !strings.HasPrefix(row, `issue--carried"`) {
+		if row := got[carried]; !strings.Contains(row, `<li class="issue__detail">picked 2026-10-23</li>`) {
 			t.Errorf("carried row:\n%s", row)
 		}
-		if row := got[fresh]; row == "" || strings.Contains(row, "picked") || strings.Contains(row, "issue--carried") {
+		if row := got[fresh]; row == "" || strings.Contains(row, "picked") {
 			t.Errorf("fresh row:\n%s", row)
 		}
 	})
@@ -108,6 +108,33 @@ func TestToday(t *testing.T) {
 		}
 		if row := got[bare]; row == "" || strings.Contains(row, "issue__notes") {
 			t.Errorf("row without notes:\n%s", row)
+		}
+	})
+
+	t.Run("Priority as an icon", func(t *testing.T) {
+		s := newSite(t)
+		icons := map[store.Priority]string{
+			store.PriorityUrgent: "square-exclamation-point",
+			store.PriorityHigh:   "chart-no-axes-column-increasing",
+			store.PriorityMedium: "chart-no-axes-column-increasing",
+			store.PriorityLow:    "chart-no-axes-column-increasing",
+		}
+		ids := map[store.Priority]int64{}
+		for p := range icons {
+			ids[p] = s.pick(store.NewIssue{Title: string(p), Priority: p})
+		}
+		none := s.pick(store.NewIssue{Title: "none"})
+		got := rows(s.get("/today").body)
+		for p, icon := range icons {
+			row := got[ids[p]]
+			if strings.Count(row, "<svg") != 1 || !strings.Contains(row, `<svg class="icon icon--`+icon+`" `) || !strings.Contains(row, `aria-hidden="true"`) ||
+				!strings.Contains(row, `<span class="issue__priority-name">`+string(p)+`</span>`) ||
+				!strings.Contains(row, `<span class="issue__priority issue__priority--`+string(p)+`" title="`+string(p)+`">`) {
+				t.Errorf("%s row:\n%s", p, row)
+			}
+		}
+		if row := got[none]; row == "" || strings.Contains(row, "<svg") || strings.Contains(row, "issue__priority") {
+			t.Errorf("row with no priority:\n%s", row)
 		}
 	})
 

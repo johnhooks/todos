@@ -2,17 +2,23 @@
 {{define "content"}}
 <main class="today">
   <header class="today__header">
-    <h1 class="today__heading">Today <time class="today__date" datetime="{{.Day}}">{{.Day}}</time></h1>
+    <h1 class="today__heading">Today</h1>
+    <time class="today__date" datetime="{{.Day}}">{{.Day}}</time>
     <p class="today__count">{{len .Issues}} picked</p>
   </header>
   {{- with .Issues}}
   <ol class="today__list">
     {{- range .}}
-    <li class="issue{{if .Carried}} issue--carried{{end}}">
-      <span class="issue__id">{{.ID}}</span>
+    <li class="issue">
       {{- with .Priority}}
-      <span class="issue__priority issue__priority--{{.}}">{{.}}</span>
+      <span class="issue__priority issue__priority--{{.}}" title="{{.}}">
+        {{- if eq . "urgent"}}{{template "icon-square-exclamation-point"}}
+        {{- else}}{{template "icon-chart-no-axes-column-increasing"}}
+        {{- end -}}
+        <span class="issue__priority-name">{{.}}</span>
+      </span>
       {{- end}}
+      <span class="issue__id">{{.ID}}</span>
       <span class="issue__title">{{.Title}}</span>
       {{- with .Details}}
       <ul class="issue__details">

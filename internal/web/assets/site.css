@@ -1,30 +1,73 @@
-/* Every literal value is a property on :root and the rules use only those,
-   so a dark palette is one block reassigning the colours. */
+/* docs/design-system.md describes this file. A colour value is written only on
+   a primitive, rules name roles, and the dark block reassigns every role, so
+   theme_test.go relies on this order: :root, the dark block, then the rules. */
 :root {
-  --color-bg: #f5f5f3;
-  --color-surface: #ffffff;
-  --color-text: #1f2328;
-  --color-muted: #6a6f76;
-  --color-line: #dddcd7;
-  --color-accent: #c2410c;
+  color-scheme: light dark;
 
-  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --grey-7: #070707;
+  --grey-17: #111111;
+  --grey-18: #121212;
+  --grey-30: #1e1e1e;
+  --grey-36: #242424;
+  --grey-54: #363636;
+  --grey-62: #3e3e3e;
+  --grey-79: #4f4f4f;
+  --grey-110: #6e6e6e;
+  --grey-165: #a5a5a5;
+  --grey-170: #aaaaaa;
+  --grey-198: #c6c6c6;
+  --grey-207: #cfcfcf;
+  --grey-216: #d8d8d8;
+  --amber-300: #ffad56;
+  --amber-400: #ffb901;
+  --cyan-400: #03c3d5;
+  --cyan-700: #006d7a;
 
-  --text-sm: 0.8125rem;
-  --text-md: 0.9375rem;
-  --text-lg: 1.25rem;
-  --leading: 1.45;
+  --color-frame: var(--grey-110);
+  --color-surface: var(--grey-165);
+  --color-view: var(--grey-198);
+  --color-control: var(--grey-207);
+  --color-line: var(--grey-79);
+  --color-text: var(--grey-18);
+  --color-muted: var(--grey-79);
+  --color-accent: var(--amber-400);
+  --color-on-accent: var(--grey-18);
+  --color-focus: var(--cyan-700);
+
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text-sm: 11px;
+  --text-md: 12px;
+  --text-lg: 14px;
+  --leading: 1.35;
 
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
 
-  --row-height: 36px;
-  --radius: 4px;
+  --control-height: 20px;
+  --icon-size: 16px;
+  --row-height: 28px;
+  --radius-control: 2px;
+  --radius-panel: 4px;
   --line: 1px;
-  --page-width: 56rem;
+  --focus-width: 2px;
+  --page-width: 720px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-frame: var(--grey-36);
+    --color-surface: var(--grey-54);
+    --color-view: var(--grey-62);
+    --color-control: var(--grey-30);
+    --color-line: var(--grey-17);
+    --color-text: var(--grey-216);
+    --color-muted: var(--grey-170);
+    --color-accent: var(--amber-300);
+    --color-on-accent: var(--grey-7);
+    --color-focus: var(--cyan-400);
+  }
 }
 
 *,
@@ -35,70 +78,82 @@
 
 body {
   margin: 0;
-  background: var(--color-bg);
+  padding: var(--space-2);
+  background: var(--color-frame);
   color: var(--color-text);
-  font-family: var(--font-sans);
+  font-family: var(--font);
   font-size: var(--text-md);
   line-height: var(--leading);
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--line);
 }
 
 .today,
 .problem {
   max-width: var(--page-width);
   margin: 0 auto;
-  padding: var(--space-4);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+
+.today {
+  background: var(--color-surface);
 }
 
 .today__header {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
-  padding-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3);
 }
 
-.today__heading,
-.problem__heading {
-  margin: 0;
+.today__heading {
+  margin: 0 auto 0 0;
   font-size: var(--text-lg);
+  line-height: var(--control-height);
 }
 
-.today__date {
-  margin-left: var(--space-2);
-  color: var(--color-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: normal;
-}
-
+.today__date,
 .today__count {
   margin: 0;
-  color: var(--color-muted);
+  padding: 0 var(--space-2);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-control);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(var(--control-height) - 2 * var(--line));
+}
+
+.today__list,
+.today__empty {
+  margin: 0;
+  background: var(--color-view);
+  border-top: var(--line) solid var(--color-line);
 }
 
 .today__list {
-  margin: 0;
   padding: 0;
   list-style: none;
-  background: var(--color-surface);
-  border: var(--line) solid var(--color-line);
-  border-radius: var(--radius);
 }
 
 .today__empty {
-  margin: 0;
-  padding: var(--space-4) 0;
+  padding: var(--space-4) var(--space-3);
   color: var(--color-muted);
 }
 
 .issue {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: flex-start;
+  align-content: center;
   gap: var(--space-1) var(--space-2);
   min-height: var(--row-height);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border-top: var(--line) solid var(--color-line);
 }
 
@@ -106,23 +161,69 @@ body {
   border-top: 0;
 }
 
-.issue--carried {
-  background: var(--color-bg);
+/* Centring the row would sink the icon to the middle of a title that wraps, so
+   the id and the title centre their first line in the icon's square instead. */
+.issue__id,
+.issue__title {
+  padding-block: calc((var(--control-height) - 1lh) / 2);
 }
 
 .issue__id {
   color: var(--color-muted);
-  font-family: var(--font-mono);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: bold;
+}
+
+/* A row with no priority keeps its square's room, so the ids line up. */
+.issue__id:first-child {
+  margin-left: calc(var(--control-height) + var(--space-2));
+}
+
+/* A stroke of 3 on Lucide's 24 px grid is 2 px at this size; its own 2 is too
+   faint to scan. */
+.icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  stroke-width: 3;
 }
 
 .issue__priority {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  border-radius: var(--radius-control);
   color: var(--color-muted);
-  font-size: var(--text-sm);
+}
+
+/* The bars above a priority's level stay faint, so the level reads against the
+   whole meter. */
+.issue__priority--low .icon > :nth-child(n + 2),
+.issue__priority--medium .icon > :nth-child(3) {
+  opacity: 0.3;
 }
 
 .issue__priority--urgent {
-  color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+/* The lit square is the icon's square, so only its mark is drawn. */
+.issue__priority--urgent rect {
+  display: none;
+}
+
+/* Hidden from sight but read out, since the icon is hidden from a screen
+   reader. */
+.issue__priority-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .issue__title {
@@ -141,6 +242,7 @@ body {
   list-style: none;
   color: var(--color-muted);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .issue__link {
@@ -148,7 +250,7 @@ body {
 }
 
 .issue__link--file {
-  font-family: var(--font-mono);
+  color: var(--color-muted);
 }
 
 .issue__notes {
@@ -157,6 +259,7 @@ body {
 }
 
 .issue__notes-summary {
+  width: fit-content;
   color: var(--color-muted);
   cursor: pointer;
 }
@@ -166,6 +269,25 @@ body {
   white-space: pre-wrap;
 }
 
+.problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--color-view);
+}
+
+.problem__heading {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
 .problem__message {
+  margin: 0;
   color: var(--color-muted);
+}
+
+.problem__home {
+  color: var(--color-text);
 }

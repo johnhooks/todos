@@ -121,6 +121,7 @@ so each behaves the same and none reaches the database another way.
 |---|---|---|
 | `add-today` | Things' Today, cut to the pick: `todos today` lists every issue picked for today, without paging, each showing the day it was picked so carry-over is plain; picking and snoozing clear each other, and closing clears the pick; `0002`, the first migration that keeps data | done |
 | `add-web-today` | The first page on `todos serve`: Today, read only, each pick with its details, its links one click away and its notes closed until opened; plain HTML and one stylesheet built into the binary, no script; the pages answer their own misses in HTML, while paths under `/api/` and `/healthz` keep the JSON error shape | done |
+| `add-web-theme` | A small design system after Ableton Live: grey panels on a darker frame, Live's amber kept for urgent priorities, dense rows; light and dark following the system, in CSS alone; colours as primitives and roles, with text held to 4.5:1 by a test; `docs/design-system.md` | done |
 | `add-web-list` | Pages served by `todos serve` with htmx, in Things' shape: Upcoming, Waiting by person, and a Logbook of what closed, by day; search through the view | planned |
 | `add-web-actions` | Quick add with pasted URLs; done, wait, drop inline; notes with tickable checkboxes | planned |
 
@@ -137,7 +138,8 @@ so each behaves the same and none reaches the database another way.
   in a session. With the picks `add-today` records, they would show the
   estimated work closed each day, and picked against finished. Undecided whether it
   is worth it.
-- Theming and a considered visual design.
+- A switch on the page between light and dark, beside following the system; and Live's
+  warm and cool tones and its high-contrast themes, perhaps through `prefers-contrast`.
 - Keep long titles from pushing the list's details off-screen.
 - A light notes editor on the page, as an option: the markdown itself in a textarea,
   with a preview the server renders and a few keys for lists, saved with the read

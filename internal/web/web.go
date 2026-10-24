@@ -23,7 +23,7 @@ var embedded embed.FS
 // Each page's set is parsed at package start, so a broken template fails
 // every test rather than a request.
 var (
-	layout    = template.Must(template.ParseFS(embedded, "templates/layout.html"))
+	layout    = template.Must(template.ParseFS(embedded, "templates/layout.html", "templates/icons.html"))
 	errorPage = page("error.html")
 	todayPage = page("today.html")
 	assets    = must(fs.Sub(embedded, "assets"))

@@ -98,6 +98,7 @@ requests in flight finish.
 
 It also serves the Today page at `/today`, where `/` sends a browser: every
 issue picked for today with its details, its links and its notes, read only.
+The pages follow the system's light or dark setting.
 
 With `TODOS_SERVER` set, for example to `http://127.0.0.1:8090`, every other
 command sends its work to that server instead of opening a database file, with
