@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,14 +19,27 @@ type todayData struct {
 	Issues []issueRow
 }
 
+// Bar is Today's bar: its name, the day and how many are picked.
+func (d todayData) Bar() bar {
+	return bar{Name: "Today", Day: d.Day, Count: fmt.Sprintf("%d picked", len(d.Issues))}
+}
+
 // issueRow is one issue as the issue block shows it.
 type issueRow struct {
 	ID       int64
 	Priority store.Priority // empty when it has none
 	Title    string
-	Details  []string
+	Details  []detail
 	Links    []linkRow
 	Notes    string
+}
+
+// detail is one of a row's details. Kind marks it waiting or alert, and a
+// project's detail carries the project's colour.
+type detail struct {
+	Text  string
+	Kind  string
+	Color store.ProjectColor
 }
 
 type linkRow struct {
@@ -43,6 +57,7 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := todayData{Day: p.now().Format(time.DateOnly)}
+	colors := map[int64]store.ProjectColor{}
 	for _, is := range picks.Items {
 		d, err := p.svc.GetIssue(r.Context(), is.ID)
 		// The list and the reads are not one snapshot, so a pick deleted or
@@ -54,13 +69,23 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 			fail(w, r, err)
 			return
 		}
-		data.Issues = append(data.Issues, newIssueRow(d, data.Day))
+		if _, read := colors[d.ProjectID]; d.ProjectID != 0 && !read {
+			proj, err := p.svc.GetProject(r.Context(), d.ProjectID)
+			// A project purged since the issue was read leaves the row without
+			// a colour, as a pick gone since the list leaves no row.
+			if err != nil && !errors.Is(err, errs.ProjectNotFound) {
+				fail(w, r, err)
+				return
+			}
+			colors[d.ProjectID] = proj.Color
+		}
+		data.Issues = append(data.Issues, newIssueRow(d, data.Day, colors[d.ProjectID]))
 	}
 	render(w, r, http.StatusOK, todayPage, data)
 }
 
-func newIssueRow(d store.IssueDetail, today string) issueRow {
-	row := issueRow{ID: d.ID, Title: d.Title, Notes: d.Notes, Details: details(d.Issue, today)}
+func newIssueRow(d store.IssueDetail, today string, color store.ProjectColor) issueRow {
+	row := issueRow{ID: d.ID, Title: d.Title, Notes: d.Notes, Details: details(d.Issue, today, color)}
 	if d.Priority != store.PriorityNone {
 		row.Priority = d.Priority
 	}
@@ -75,21 +100,34 @@ func newIssueRow(d store.IssueDetail, today string) issueRow {
 }
 
 // details are the command line's, in its order, with its status column as
-// waiting. A pick's day shows only once it has carried over.
-func details(is store.Issue, today string) []string {
-	var d []string
-	add := func(cond bool, format string, args ...any) {
+// waiting. A pick's day shows only once it has carried over. Waiting is marked
+// as waiting, and what needs attention, an overdue due date or a blocker, as
+// alert.
+func details(is store.Issue, today string, color store.ProjectColor) []detail {
+	var d []detail
+	add := func(cond bool, kind, format string, args ...any) {
 		if cond {
-			d = append(d, fmt.Sprintf(format, args...))
+			d = append(d, detail{Text: fmt.Sprintf(format, args...), Kind: kind})
 		}
 	}
-	add(is.Status == store.StatusWaiting && len(is.WaitingOn) == 0, "waiting")
-	add(is.DueOn != "", "due %s", is.DueOn)
-	add(len(is.WaitingOn) > 0, "waiting on %s", names(is.WaitingOn))
-	add(len(is.OwedTo) > 0, "owed to %s", names(is.OwedTo))
-	add(is.TodaySince != "" && is.TodaySince < today, "picked %s", is.TodaySince)
-	add(is.ProjectName != "", "project %s", is.ProjectName)
-	add(len(is.Labels) > 0, "labels %s", strings.Join(is.Labels, " "))
+	due := ""
+	if is.DueOn < today {
+		due = "alert"
+	}
+	blockers := make([]string, len(is.BlockedBy))
+	for i, id := range is.BlockedBy {
+		blockers[i] = strconv.FormatInt(id, 10)
+	}
+	add(is.Status == store.StatusWaiting && len(is.WaitingOn) == 0, "waiting", "waiting")
+	add(is.DueOn != "", due, "due %s", is.DueOn)
+	add(len(is.WaitingOn) > 0, "waiting", "waiting on %s", names(is.WaitingOn))
+	add(len(is.OwedTo) > 0, "", "owed to %s", names(is.OwedTo))
+	add(is.TodaySince != "" && is.TodaySince < today, "", "picked %s", is.TodaySince)
+	if is.ProjectName != "" {
+		d = append(d, detail{Text: "project " + is.ProjectName, Color: color})
+	}
+	add(len(is.Labels) > 0, "", "labels %s", strings.Join(is.Labels, " "))
+	add(len(blockers) > 0, "alert", "blocked by %s", strings.Join(blockers, " "))
 	return d
 }
 

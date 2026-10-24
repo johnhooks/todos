@@ -1,0 +1,109 @@
+{{define "title"}}Design system{{end}}
+{{define "content"}}
+<div class="design">
+  <header class="design__intro">
+    <h1 class="design__heading">Design system</h1>
+    <p class="design__about">The palette and every part the pages draw, by level, in each of its variations, each on the background it has in the pages, with experiments beside them. The colours are this mode's; switch the system's light or dark setting to see the other. The issues are made up, and nothing here comes from the database. The rules are in docs/design-system.md.</p>
+  </header>
+  <section class="design__section">
+    <h2 class="design__title">Colours</h2>
+    <div class="design__stage design__stage--view">
+      <ul class="design__parts">
+        {{- range .Roles}}
+        <li class="design__part">
+          <span class="design__swatch design__swatch--{{.Name}}"></span>
+          <span class="design__name">--color-{{.Name}}</span>
+          <span class="design__use">{{.Use}}</span>
+        </li>
+        {{- end}}
+      </ul>
+    </div>
+  </section>
+  <section class="design__section">
+    <h2 class="design__title">Atoms</h2>
+    <h3 class="design__label">Icons</h3>
+    <div class="design__stage design__stage--view">
+      <ul class="design__parts">
+        <li class="design__part">
+          {{- template "icon-chart-no-axes-column-increasing"}}
+          <span class="design__name">chart-no-axes-column-increasing</span>
+        </li>
+        <li class="design__part">
+          {{- template "icon-square-exclamation-point"}}
+          <span class="design__name">square-exclamation-point</span>
+        </li>
+      </ul>
+    </div>
+    <h3 class="design__label">Priority</h3>
+    <div class="design__stage design__stage--view">
+      <ul class="design__parts">
+        {{- range .Priorities}}
+        <li class="design__part">
+          {{- template "priority" .}}
+          <span class="design__name" aria-hidden="true">{{.}}</span>
+        </li>
+        {{- end}}
+      </ul>
+    </div>
+    <h3 class="design__label">Display</h3>
+    <div class="design__stage design__stage--surface">
+      <ul class="design__parts">
+        <li class="design__part">
+          {{- template "display-date" .Day}}
+          <span class="design__name">a date</span>
+        </li>
+        <li class="design__part">
+          {{- template "display" "5 picked"}}
+          <span class="design__name">a count</span>
+        </li>
+      </ul>
+    </div>
+    <h3 class="design__label">Project colour</h3>
+    <div class="design__stage design__stage--view">
+      <ul class="design__parts">
+        {{- range .Colors}}
+        <li class="design__part">
+          {{- template "project-color" .}}
+          <span class="design__name">{{.}}</span>
+        </li>
+        {{- end}}
+      </ul>
+    </div>
+  </section>
+  <section class="design__section">
+    <h2 class="design__title">Molecules</h2>
+    <h3 class="design__label">Bar</h3>
+    {{- range .Bars}}
+    <div class="design__stage design__stage--surface">
+      {{- template "bar" .}}
+    </div>
+    {{- end}}
+    <h3 class="design__label">Row</h3>
+    <div class="design__stage design__stage--view">
+      <ul class="design__rows">
+        {{- range .Rows}}
+        {{template "issue" .}}
+        {{- end}}
+      </ul>
+    </div>
+  </section>
+  <section class="design__section">
+    <h2 class="design__title">Organisms</h2>
+    <div class="design__stage design__stage--frame">
+      {{- template "today" .Picked}}
+      {{- template "today" .Empty}}
+      {{- template "problem" .Problem}}
+    </div>
+  </section>
+  <section class="design__section">
+    <h2 class="design__title">Experiments</h2>
+    <ul class="design__experiments">
+      {{- range .Experiments}}
+      <li><a class="design__link" href="/design/experiments/{{.Name}}">{{.Title}}</a></li>
+      {{- else}}
+      <li class="design__use">None yet. Add one to internal/web/templates/experiments.</li>
+      {{- end}}
+    </ul>
+  </section>
+</div>
+{{end}}

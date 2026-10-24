@@ -21,17 +21,19 @@ import (
 var embedded embed.FS
 
 // Each page's set is parsed at package start, so a broken template fails
-// every test rather than a request.
+// every test rather than a request. The parts, by atomic level, are parsed
+// with the layout, so any page can draw any of them.
 var (
-	layout    = template.Must(template.ParseFS(embedded, "templates/layout.html", "templates/icons.html"))
-	errorPage = page("error.html")
-	todayPage = page("today.html")
-	assets    = must(fs.Sub(embedded, "assets"))
+	layout     = template.Must(template.ParseFS(embedded, "templates/layout.html", "templates/atoms/*.html", "templates/molecules/*.html", "templates/organisms/*.html"))
+	errorPage  = page("error.html")
+	todayPage  = page("today.html")
+	designPage = page("design.html")
+	assets     = must(fs.Sub(embedded, "assets"))
 )
 
-// page is the layout with one page's blocks.
+// page is the layout and the parts with one page's blocks.
 func page(name string) *template.Template {
-	return template.Must(template.Must(layout.Clone()).ParseFS(embedded, "templates/"+name))
+	return template.Must(template.Must(layout.Clone()).ParseFS(embedded, "templates/pages/"+name))
 }
 
 func must[T any](v T, err error) T {
@@ -46,23 +48,31 @@ func must[T any](v T, err error) T {
 // is named.
 const policy = "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
+// experimentPolicy is policy with inline styles allowed, for experiments only.
+// An experiment keeps its styles in its one file and shows no stored text,
+// which is what inline styles would put at risk on any other page.
+const experimentPolicy = "default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
 var methods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
 type pages struct {
-	svc store.Service
-	now func() time.Time
-	mux *http.ServeMux
+	svc         store.Service
+	now         func() time.Time
+	mux         *http.ServeMux
+	experiments []experiment
 }
 
 // New returns the pages over svc. now is the app's clock, which says what
 // day today is.
 func New(svc store.Service, now func() time.Time) http.Handler {
-	p := &pages{svc: svc, now: now, mux: http.NewServeMux()}
+	p := &pages{svc: svc, now: now, mux: http.NewServeMux(), experiments: experiments}
 	p.mux.HandleFunc("/", p.miss)
 	p.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/today", http.StatusFound)
 	})
 	p.mux.HandleFunc("GET /today", p.today)
+	p.mux.HandleFunc("GET /design", p.design)
+	p.mux.HandleFunc("GET /design/experiments/{name}", p.experiment)
 	p.mux.HandleFunc("GET /assets/{name}", asset)
 	return p
 }
@@ -123,6 +133,13 @@ type problem struct {
 	Message string
 }
 
+// bar is what a panel's bar shows: its name, and a day and a count when set.
+type bar struct {
+	Name  string
+	Day   string
+	Count string
+}
+
 // render writes the page only once it has rendered whole, so a template that
 // fails answers a clean 500 instead of half a page.
 func render(w http.ResponseWriter, r *http.Request, status int, t *template.Template, data any) {
@@ -131,7 +148,7 @@ func render(w http.ResponseWriter, r *http.Request, status int, t *template.Temp
 		fail(w, r, fmt.Errorf("could not render the page, %w", err))
 		return
 	}
-	write(w, status, b.Bytes())
+	write(w, status, policy, b.Bytes())
 }
 
 // fail answers an unexpected error. Its cause is logged and never shown.
@@ -144,12 +161,12 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		Title:   "Something went wrong",
 		Message: "The detail is in the server's log.",
 	})
-	write(w, http.StatusInternalServerError, b.Bytes())
+	write(w, http.StatusInternalServerError, policy, b.Bytes())
 }
 
-func write(w http.ResponseWriter, status int, body []byte) {
+func write(w http.ResponseWriter, status int, csp string, body []byte) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", policy)
+	w.Header().Set("Content-Security-Policy", csp)
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }

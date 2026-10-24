@@ -19,6 +19,7 @@ type projectOut struct {
 	Description  string     `json:"description,omitempty"`
 	Status       string     `json:"status"`
 	TargetOn     string     `json:"target_on,omitempty"`
+	Color        string     `json:"color"`
 	OpenIssues   int        `json:"open_issues"`
 	ClosedIssues int        `json:"closed_issues"`
 	CreatedAt    time.Time  `json:"created_at"`
@@ -35,7 +36,7 @@ type projectDetailOut struct {
 func toProject(p store.Project) projectOut {
 	return projectOut{
 		ID: p.ID, Name: p.Name, Description: p.Description, Status: string(p.Status), TargetOn: p.TargetOn,
-		OpenIssues: p.OpenIssues, ClosedIssues: p.ClosedIssues,
+		Color: string(p.Color), OpenIssues: p.OpenIssues, ClosedIssues: p.ClosedIssues,
 		CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
 		ClosedAt: timePtr(p.ClosedAt), DeletedAt: timePtr(p.DeletedAt),
 	}
@@ -349,6 +350,7 @@ func printProjectDetail(w io.Writer, p store.Project, issues []store.Issue) {
 	}
 	field("Status", status)
 	field("Target", p.TargetOn)
+	field("Colour", string(p.Color))
 	field("Issues", fmt.Sprintf("%d open, %d closed", p.OpenIssues, p.ClosedIssues))
 	field("Created", localTime(p.CreatedAt))
 	field("Updated", localTime(p.UpdatedAt))

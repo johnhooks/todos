@@ -1,0 +1,14 @@
+{{define "today"}}
+<section class="today">
+  {{- template "bar" .Bar}}
+  {{- with .Issues}}
+  <ol class="today__list">
+    {{- range .}}
+    {{template "issue" .}}
+    {{- end}}
+  </ol>
+  {{- else}}
+  <p class="today__empty">Nothing is picked for today.</p>
+  {{- end}}
+</section>
+{{end}}

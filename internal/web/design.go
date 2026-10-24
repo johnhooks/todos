@@ -1,0 +1,199 @@
+package web
+
+import (
+	"bytes"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+
+	"todos/internal/links"
+	"todos/internal/store"
+)
+
+// designData is the palette and every part the pages draw, by atomic level,
+// each in its variations, and the experiments beside them.
+type designData struct {
+	Roles       []role
+	Priorities  []store.Priority
+	Colors      []store.ProjectColor
+	Day         string
+	Bars        []bar
+	Rows        []issueRow
+	Picked      todayData
+	Empty       todayData
+	Problem     problem
+	Experiments []experiment
+}
+
+// experiment is a page in templates/experiments: a concept tried out before it
+// becomes a part, with its styles inline and outside the design system's rules.
+type experiment struct {
+	Name  string
+	Title string
+	page  *template.Template
+}
+
+// experiments are the files in templates/experiments, in name order, each
+// parsed onto the parts so it can draw any of them.
+var experiments = findExperiments(embedded)
+
+// findExperiments takes the file system to read so a test can try one out
+// without leaving an experiment in the tree.
+func findExperiments(fsys fs.FS) []experiment {
+	var out []experiment
+	for _, file := range must(fs.Glob(fsys, "templates/experiments/*.html")) {
+		t := template.Must(template.Must(layout.Clone()).ParseFS(fsys, file))
+		var title bytes.Buffer
+		if err := t.ExecuteTemplate(&title, "title", nil); err != nil {
+			panic(err)
+		}
+		out = append(out, experiment{Name: strings.TrimSuffix(path.Base(file), ".html"), Title: title.String(), page: t})
+	}
+	return out
+}
+
+// role is a colour role as the palette shows it.
+type role struct {
+	Name string
+	Use  string
+}
+
+// palette is site.css's colour roles, in its order. design_test.go fails when
+// one there has no swatch here.
+var palette = []role{
+	{"frame", "behind the panels"},
+	{"surface", "the panel and the header bar"},
+	{"view", "the list, where things are read"},
+	{"control", "displays"},
+	{"line", "one-pixel borders and separators"},
+	{"text", "text"},
+	{"muted", "secondary text"},
+	{"accent", "an urgent priority, and nothing else"},
+	{"on-accent", "text on the accent"},
+	{"focus", "the keyboard focus ring"},
+	{"waiting", "a waiting issue's waiting detail"},
+	{"alert", "an overdue due date, and what blocks an issue"},
+	{"canvas", "the design page's own background, which no part uses"},
+	{"project-rose", "a project coloured rose"},
+	{"project-orange", "a project coloured orange"},
+	{"project-ochre", "a project coloured ochre"},
+	{"project-yellow", "a project coloured yellow"},
+	{"project-lime", "a project coloured lime"},
+	{"project-green", "a project coloured green"},
+	{"project-mint", "a project coloured mint"},
+	{"project-aqua", "a project coloured aqua"},
+	{"project-sky", "a project coloured sky"},
+	{"project-blue", "a project coloured blue"},
+	{"project-lavender", "a project coloured lavender"},
+	{"project-violet", "a project coloured violet"},
+	{"project-magenta", "a project coloured magenta"},
+	{"project-white", "a project coloured white"},
+}
+
+// design draws the palette and the parts from made-up issues, so a change to
+// a template or the stylesheet can be checked in one place. It reads nothing
+// from the store, so it looks the same over any database.
+func (p *pages) design(w http.ResponseWriter, r *http.Request) {
+	now := p.now()
+	today := now.Format(time.DateOnly)
+	data := designData{
+		Roles:       palette,
+		Priorities:  []store.Priority{store.PriorityUrgent, store.PriorityHigh, store.PriorityMedium, store.PriorityLow},
+		Colors:      store.ProjectColors(),
+		Day:         today,
+		Picked:      todayData{Day: today},
+		Empty:       todayData{Day: today},
+		Problem:     problem{Title: "Not found", Message: "Nothing is at /example."},
+		Experiments: p.experiments,
+	}
+	for _, d := range variations(now) {
+		data.Rows = append(data.Rows, newIssueRow(d, today, projectColors[d.ProjectName]))
+	}
+	for _, d := range picks(now) {
+		data.Picked.Issues = append(data.Picked.Issues, newIssueRow(d, today, projectColors[d.ProjectName]))
+	}
+	data.Bars = []bar{{Name: "Today"}, data.Picked.Bar()}
+	render(w, r, http.StatusOK, designPage, data)
+}
+
+// experiment serves one experiment with the policy that lets its styles be
+// inline.
+func (p *pages) experiment(w http.ResponseWriter, r *http.Request) {
+	for _, e := range p.experiments {
+		if e.Name != r.PathValue("name") {
+			continue
+		}
+		var b bytes.Buffer
+		if err := e.page.Execute(&b, nil); err != nil {
+			fail(w, r, fmt.Errorf("could not render the experiment, %w", err))
+			return
+		}
+		write(w, http.StatusOK, experimentPolicy, b.Bytes())
+		return
+	}
+	notFound(w, r)
+}
+
+// projectColors are the made-up projects' colours, as the store would have
+// assigned them.
+var projectColors = map[string]store.ProjectColor{"Launch": store.ColorRose, "Pricing": store.ColorOrange, "Admin": store.ColorOchre}
+
+// variations are one row for each way a row can differ, each titled with what
+// it shows. They go through newIssueRow as real picks do, so their details and
+// links read as they would on Today.
+func variations(now time.Time) []store.IssueDetail {
+	day := func(days int) string { return now.AddDate(0, 0, days).Format(time.DateOnly) }
+	return []store.IssueDetail{
+		{Issue: store.Issue{ID: 1, Title: "No priority and nothing else"}},
+		{Issue: store.Issue{ID: 2, Title: "Urgent", Priority: store.PriorityUrgent}},
+		{Issue: store.Issue{ID: 3, Title: "High", Priority: store.PriorityHigh}},
+		{Issue: store.Issue{ID: 4, Title: "Medium", Priority: store.PriorityMedium}},
+		{Issue: store.Issue{ID: 5, Title: "Low", Priority: store.PriorityLow}},
+		{Issue: store.Issue{ID: 6, Title: "Waiting, with no one named", Status: store.StatusWaiting}},
+		{Issue: store.Issue{ID: 7, Title: "Waiting on someone", Status: store.StatusWaiting,
+			WaitingOn: []store.PersonRef{{ID: 1, Name: "Sam Lee"}}}},
+		{Issue: store.Issue{ID: 8, Title: "Owed to someone", OwedTo: []store.PersonRef{{ID: 2, Name: "Alex Kim"}}}},
+		{Issue: store.Issue{ID: 9, Title: "Due on a date", DueOn: day(3)}},
+		{Issue: store.Issue{ID: 14, Title: "Overdue", DueOn: day(-2)}},
+		{Issue: store.Issue{ID: 15, Title: "Blocked by another issue", BlockedBy: []int64{9}}},
+		{Issue: store.Issue{ID: 10, Title: "Picked on an earlier day", TodaySince: day(-1)}},
+		{Issue: store.Issue{ID: 11, Title: "In a project, with labels", ProjectName: "Launch", Labels: []string{"copy", "review"}}},
+		{
+			Issue: store.Issue{ID: 12, Title: "A web link and a file link"},
+			Links: []store.Link{link("https://github.com/acme/repo/pull/12"), link("/srv/notes/release.md")},
+		},
+		{Issue: store.Issue{ID: 13, Title: "Notes, closed until opened", Notes: "Rebase onto main first.\nAfter the rebase it goes to QA."}},
+		{Issue: store.Issue{ID: 104, Priority: store.PriorityMedium,
+			Title: "A title long enough to wrap across two lines at the page's full width, so the priority icon and the id stay level with its first line"}},
+	}
+}
+
+// picks are a realistic day's list, so the page also shows how the parts sit
+// together.
+func picks(now time.Time) []store.IssueDetail {
+	day := func(days int) string { return now.AddDate(0, 0, days).Format(time.DateOnly) }
+	return []store.IssueDetail{
+		{
+			Issue: store.Issue{ID: 1, Title: "Fix the release checklist before Friday", Priority: store.PriorityUrgent,
+				ProjectName: "Launch", DueOn: day(3), Notes: "Rebase onto main first.\nAfter the rebase it goes to QA."},
+			Links: []store.Link{link("https://github.com/acme/repo/pull/12"), link("/srv/notes/release.md")},
+		},
+		{Issue: store.Issue{ID: 12, Title: "Review the onboarding copy", Priority: store.PriorityHigh,
+			ProjectName: "Launch", Labels: []string{"copy", "review"}}},
+		{Issue: store.Issue{ID: 7, Priority: store.PriorityMedium, ProjectName: "Launch", BlockedBy: []int64{38},
+			Title: "Draft the migration plan for moving every project's history into the new store, with the rollback steps and who signs off on each stage"}},
+		{Issue: store.Issue{ID: 104, Title: "Renew the domain", Priority: store.PriorityLow, ProjectName: "Admin", DueOn: day(-4), TodaySince: day(-1)}},
+		{Issue: store.Issue{ID: 38, Title: "Answer the pricing question", Status: store.StatusWaiting, ProjectName: "Pricing",
+			WaitingOn: []store.PersonRef{{ID: 1, Name: "Sam Lee"}}}},
+	}
+}
+
+// link is a made-up link as the store keeps it, parsed as a real one is.
+func link(raw string) store.Link {
+	l := must(links.Parse(raw))
+	return store.Link{Kind: l.Kind, Ref: l.Ref, URL: l.URL}
+}

@@ -88,6 +88,7 @@ type projectJSON struct {
 	Description  string     `json:"description"`
 	Status       string     `json:"status"`
 	TargetOn     string     `json:"target_on"`
+	Color        string     `json:"color"`
 	OpenIssues   int        `json:"open_issues"`
 	ClosedIssues int        `json:"closed_issues"`
 	CreatedAt    time.Time  `json:"created_at"`
@@ -293,7 +294,7 @@ func (j relationJSON) store() store.Relation {
 func toProject(p store.Project) projectJSON {
 	return projectJSON{
 		ID: p.ID, Name: p.Name, Description: p.Description, Status: string(p.Status), TargetOn: p.TargetOn,
-		OpenIssues: p.OpenIssues, ClosedIssues: p.ClosedIssues,
+		Color: string(p.Color), OpenIssues: p.OpenIssues, ClosedIssues: p.ClosedIssues,
 		CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
 		ClosedAt: when(p.ClosedAt), DeletedAt: when(p.DeletedAt),
 	}
@@ -302,7 +303,7 @@ func toProject(p store.Project) projectJSON {
 func (j projectJSON) store() store.Project {
 	return store.Project{
 		ID: j.ID, Name: j.Name, Description: j.Description, Status: store.ProjectStatus(j.Status), TargetOn: j.TargetOn,
-		OpenIssues: j.OpenIssues, ClosedIssues: j.ClosedIssues,
+		Color: store.ProjectColor(j.Color), OpenIssues: j.OpenIssues, ClosedIssues: j.ClosedIssues,
 		CreatedAt: j.CreatedAt.UTC(), UpdatedAt: j.UpdatedAt.UTC(),
 		ClosedAt: fromWhen(j.ClosedAt), DeletedAt: fromWhen(j.DeletedAt),
 	}

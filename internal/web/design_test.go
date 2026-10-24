@@ -1,0 +1,214 @@
+package web
+
+import (
+	"io/fs"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"todos/internal/store"
+)
+
+var (
+	titleText  = regexp.MustCompile(`<span class="issue__title">([^<]*)</span>`)
+	iconDefine = regexp.MustCompile(`\{\{define "icon-([\w-]+)"\}\}`)
+)
+
+// between is the part of s after start and before the next end.
+func between(s, start, end string) string {
+	_, rest, _ := strings.Cut(s, start)
+	part, _, _ := strings.Cut(rest, end)
+	return part
+}
+
+// level is one level's section of the design page.
+func level(body, name string) string {
+	return between(body, `<h2 class="design__title">`+name+`</h2>`, `<h2 class="design__title">`)
+}
+
+func TestDesignPage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Every colour", func(t *testing.T) {
+		body := newSite(t).get("/design").body
+		s := readSheet(t)
+		n := 0
+		for name := range properties(s.root) {
+			role, ok := strings.CutPrefix(name, "--color-")
+			if !ok {
+				continue
+			}
+			n++
+			rule := regexp.MustCompile(`\.design__swatch--` + role + ` \{\s*background: var\(--color-` + role + `\);\s*\}`)
+			if !strings.Contains(body, `<span class="design__swatch design__swatch--`+role+`"></span>`) || !rule.MatchString(s.rules) {
+				t.Errorf("%s has no swatch on the page or no swatch rule", name)
+			}
+		}
+		if n == 0 {
+			t.Error("found no colour roles in :root")
+		}
+		for _, c := range store.ProjectColors() {
+			rule := regexp.MustCompile(`\.project-color--` + string(c) + ` \{\s*background: var\(--color-project-` + string(c) + `\);\s*\}`)
+			if !rule.MatchString(s.rules) {
+				t.Errorf("project colour %s has no rule", c)
+			}
+		}
+	})
+
+	t.Run("Every state on one page", func(t *testing.T) {
+		a := newSite(t).get("/design")
+		if a.status != http.StatusOK || !isHTML(a) {
+			t.Fatalf("answered %d:\n%s", a.status, a.body)
+		}
+		atoms, molecules, organisms := level(a.body, "Atoms"), level(a.body, "Molecules"), level(a.body, "Organisms")
+		// A priority draws an icon too, so icons are looked for in their own group.
+		iconGroup := between(atoms, `<h3 class="design__label">Icons</h3>`, `<h3 `)
+		colorGroup := between(atoms, `<h3 class="design__label">Project colour</h3>`, `</ul>`)
+		variations := between(molecules, `<ul class="design__rows">`, `<h2 `)
+		bars := strings.Split(between(molecules, `<h3 class="design__label">Bar</h3>`, `<h3 `), `<header class="bar">`)[1:]
+		panels := strings.Split(organisms, `<section class="today">`)
+		if len(panels) != 3 || len(bars) != 2 {
+			t.Fatalf("%d Today panels and %d bars:\n%s", len(panels)-1, len(bars), a.body)
+		}
+		got := rows(variations)
+
+		digits := map[int]bool{}
+		for id := range got {
+			digits[len(strconv.FormatInt(id, 10))] = true
+		}
+		long := false
+		for _, m := range titleText.FindAllStringSubmatch(variations, -1) {
+			long = long || len(m[1]) > 120
+		}
+		noPriority := false
+		for _, row := range got {
+			noPriority = noPriority || !strings.Contains(row, `class="priority `)
+		}
+		bareBar, fullBar := false, false
+		for _, b := range bars {
+			b, _, _ = strings.Cut(b, "</header>")
+			bareBar = bareBar || !strings.Contains(b, `class="display"`)
+			fullBar = fullBar || strings.Contains(b, `<time class="display"`) && strings.Contains(b, `<p class="display">`)
+		}
+		detail := func(kind, text string) bool {
+			class := "issue__detail"
+			if kind != "" {
+				class += " issue__detail--" + kind
+			}
+			return strings.Contains(variations, `<li class="`+class+`">`+text)
+		}
+		type check struct {
+			state string
+			ok    bool
+		}
+		checks := []check{
+			{"display of a date", strings.Contains(atoms, `<time class="display" datetime="`+day.Format("2006-01-02")+`">`)},
+			{"display of a count", strings.Contains(atoms, `<p class="display">`)},
+			{"bar with a name alone", bareBar},
+			{"bar with a date and a count", fullBar},
+			{"row with no priority", noPriority},
+			{"ids of one, two and three digits", digits[1] && digits[2] && digits[3]},
+			{"title that wraps", long},
+			{"waiting with no one named", detail("waiting", "waiting</li>")},
+			{"waiting on someone", detail("waiting", "waiting on ")},
+			{"owed to someone", detail("", "owed to ")},
+			{"due date", detail("", "due ")},
+			{"overdue due date", detail("alert", "due ")},
+			{"blocked by another issue", detail("alert", "blocked by ")},
+			{"carried over", detail("", "picked "+day.AddDate(0, 0, -1).Format("2006-01-02")+"</li>")},
+			{"project with its colour", detail("", `<span class="project-color project-color--`)},
+			{"labels", detail("", "labels ")},
+			{"web link", strings.Contains(variations, `<a class="issue__link" href="`)},
+			{"file link", strings.Contains(variations, `<span class="issue__link issue__link--file">`)},
+			{"notes", strings.Contains(variations, `<details class="issue__notes">`)},
+			{"Today panel with picks", len(rows(panels[1])) > 0},
+			{"Today panel with nothing picked", strings.Contains(panels[2], `<p class="today__empty">Nothing is picked for today.</p>`)},
+			{"error panel", strings.Contains(panels[2], `<section class="problem">`)},
+		}
+		icons := iconDefine.FindAllStringSubmatch(string(must(fs.ReadFile(embedded, "templates/atoms/icons.html"))), -1)
+		if len(icons) == 0 {
+			t.Fatal("found no icons in atoms/icons.html")
+		}
+		// Each group sits on the background it has in the pages.
+		group := func(section, label string) string {
+			return between(section, `<h3 class="design__label">`+label+`</h3>`, `<h3 `)
+		}
+		stage := func(part, background string) bool {
+			return strings.Contains(part, `<div class="design__stage design__stage--`+background+`">`)
+		}
+		checks = append(checks,
+			check{"icons on the list's background", stage(group(atoms, "Icons"), "view")},
+			check{"priorities on the list's background", stage(group(atoms, "Priority"), "view")},
+			check{"displays on a panel's background", stage(group(atoms, "Display"), "surface")},
+			check{"project colours on the list's background", stage(group(atoms, "Project colour"), "view")},
+			check{"each bar on a panel's background", strings.Count(group(molecules, "Bar"), `<div class="design__stage design__stage--surface">`) == len(bars)},
+			check{"rows on the list's background", stage(group(molecules, "Row"), "view")},
+			check{"panels on the frame", stage(organisms, "frame")},
+		)
+		for _, c := range store.ProjectColors() {
+			checks = append(checks, check{"project colour " + string(c), strings.Contains(colorGroup, `<span class="project-color project-color--`+string(c)+`"`)})
+		}
+		for _, m := range icons {
+			checks = append(checks, check{"icon " + m[1], strings.Contains(iconGroup, `<svg class="icon icon--`+m[1]+`" `)})
+		}
+		for _, p := range []store.Priority{store.PriorityUrgent, store.PriorityHigh, store.PriorityMedium, store.PriorityLow} {
+			mark := `<span class="priority priority--` + string(p) + `"`
+			checks = append(checks, check{string(p) + " priority", strings.Contains(atoms, mark)}, check{string(p) + " row", strings.Contains(variations, mark)})
+		}
+		for _, c := range checks {
+			if !c.ok {
+				t.Errorf("no %s on the page:\n%s", c.state, a.body)
+			}
+		}
+	})
+
+	t.Run("Nothing from the database", func(t *testing.T) {
+		s := newSite(t)
+		want := s.get("/design").body
+		// Nothing is behind this service, so any call panics.
+		s.serve(struct{ store.Service }{})
+		if a := s.get("/design"); a.status != http.StatusOK || a.body != want {
+			t.Errorf("answered %d:\n%s", a.status, a.body)
+		}
+	})
+
+	t.Run("Experiments listed and served", func(t *testing.T) {
+		s := newSite(t)
+		// An experiment made here, so the test needs none in the tree.
+		h := New(s.st, func() time.Time { return day }).(*pages)
+		h.experiments = findExperiments(fstest.MapFS{"templates/experiments/try-out.html": {Data: []byte(
+			`{{define "title"}}Try out{{end}}{{define "head"}}<style>.try { margin: 0; }</style>{{end}}` +
+				`{{define "content"}}<p class="try">{{template "priority" "urgent"}}</p>{{end}}`)}})
+		s.h = h
+		listed := level(s.get("/design").body+`<h2 class="design__title">`, "Experiments")
+		if !strings.Contains(listed, `<a class="design__link" href="/design/experiments/try-out">Try out</a>`) {
+			t.Errorf("the experiment is not linked from the design page:\n%s", listed)
+		}
+		const want = "default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		a := s.get("/design/experiments/try-out")
+		if a.status != http.StatusOK || !isHTML(a) || a.header.Get("Content-Security-Policy") != want ||
+			!strings.Contains(a.body, "<style>.try { margin: 0; }</style>") || !strings.Contains(a.body, `class="priority priority--urgent"`) {
+			t.Errorf("answered %d, policy %q:\n%s", a.status, a.header.Get("Content-Security-Policy"), a.body)
+		}
+	})
+
+	t.Run("No experiments yet", func(t *testing.T) {
+		s := newSite(t)
+		h := New(s.st, func() time.Time { return day }).(*pages)
+		h.experiments = nil
+		s.h = h
+		if listed := level(s.get("/design").body+`<h2 class="design__title">`, "Experiments"); !strings.Contains(listed, "None yet.") {
+			t.Errorf("listed:\n%s", listed)
+		}
+	})
+
+	t.Run("No such experiment", func(t *testing.T) {
+		if a := newSite(t).get("/design/experiments/nothing"); !notFoundPage(a, "/design/experiments/nothing") {
+			t.Errorf("answered %d:\n%s", a.status, a.body)
+		}
+	})
+}

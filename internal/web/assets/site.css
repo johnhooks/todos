@@ -18,10 +18,29 @@
   --grey-198: #c6c6c6;
   --grey-207: #cfcfcf;
   --grey-216: #d8d8d8;
+  --grey-223: #dfdfdf;
+  --grey-255: #ffffff;
   --amber-300: #ffad56;
   --amber-400: #ffb901;
+  --aqua-300: #5cffe8;
+  --blue-300: #7fb2ee;
+  --blue-500: #5480e4;
+  --blue-800: #1f4f9a;
   --cyan-400: #03c3d5;
   --cyan-700: #006d7a;
+  --green-400: #1aff2f;
+  --lavender-300: #92a7ff;
+  --lime-400: #bffb00;
+  --magenta-500: #e553a0;
+  --mint-400: #25ffa8;
+  --ochre-500: #cc9927;
+  --orange-400: #ffa529;
+  --red-300: #ff8a7a;
+  --red-800: #9e1f12;
+  --rose-300: #ff94a6;
+  --sky-300: #8bc5ff;
+  --violet-400: #d86ce4;
+  --yellow-200: #f7f47c;
 
   --color-frame: var(--grey-110);
   --color-surface: var(--grey-165);
@@ -33,6 +52,23 @@
   --color-accent: var(--amber-400);
   --color-on-accent: var(--grey-18);
   --color-focus: var(--cyan-700);
+  --color-waiting: var(--blue-800);
+  --color-alert: var(--red-800);
+  --color-canvas: var(--grey-223);
+  --color-project-rose: var(--rose-300);
+  --color-project-orange: var(--orange-400);
+  --color-project-ochre: var(--ochre-500);
+  --color-project-yellow: var(--yellow-200);
+  --color-project-lime: var(--lime-400);
+  --color-project-green: var(--green-400);
+  --color-project-mint: var(--mint-400);
+  --color-project-aqua: var(--aqua-300);
+  --color-project-sky: var(--sky-300);
+  --color-project-blue: var(--blue-500);
+  --color-project-lavender: var(--lavender-300);
+  --color-project-violet: var(--violet-400);
+  --color-project-magenta: var(--magenta-500);
+  --color-project-white: var(--grey-255);
 
   --font: system-ui, -apple-system, "Segoe UI", sans-serif;
   --text-sm: 11px;
@@ -67,8 +103,27 @@
     --color-accent: var(--amber-300);
     --color-on-accent: var(--grey-7);
     --color-focus: var(--cyan-400);
+    --color-waiting: var(--blue-300);
+    --color-alert: var(--red-300);
+    --color-canvas: var(--grey-17);
+    --color-project-rose: var(--rose-300);
+    --color-project-orange: var(--orange-400);
+    --color-project-ochre: var(--ochre-500);
+    --color-project-yellow: var(--yellow-200);
+    --color-project-lime: var(--lime-400);
+    --color-project-green: var(--green-400);
+    --color-project-mint: var(--mint-400);
+    --color-project-aqua: var(--aqua-300);
+    --color-project-sky: var(--sky-300);
+    --color-project-blue: var(--blue-500);
+    --color-project-lavender: var(--lavender-300);
+    --color-project-violet: var(--violet-400);
+    --color-project-magenta: var(--magenta-500);
+    --color-project-white: var(--grey-255);
   }
 }
+
+/* Base */
 
 *,
 *::before,
@@ -91,34 +146,55 @@ body {
   outline-offset: var(--line);
 }
 
-.today,
-.problem {
-  max-width: var(--page-width);
-  margin: 0 auto;
-  border-radius: var(--radius-panel);
-  overflow: hidden;
+/* Atoms */
+
+/* A stroke of 3 on Lucide's 24 px grid is 2 px at this size; its own 2 is too
+   faint to scan. */
+.icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  stroke-width: 3;
 }
 
-.today {
-  background: var(--color-surface);
-}
-
-.today__header {
-  display: flex;
-  flex-wrap: wrap;
+.priority {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
 }
 
-.today__heading {
-  margin: 0 auto 0 0;
-  font-size: var(--text-lg);
-  line-height: var(--control-height);
+/* The bars above a priority's level stay faint, so the level reads against the
+   whole meter. */
+.priority--low .icon > :nth-child(n + 2),
+.priority--medium .icon > :nth-child(3) {
+  opacity: 0.3;
 }
 
-.today__date,
-.today__count {
+.priority--urgent {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+/* The lit square is the icon's square, so only its mark is drawn. */
+.priority--urgent rect {
+  display: none;
+}
+
+/* Hidden from sight but read out, since the icon is hidden from a screen
+   reader. */
+.priority__name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.display {
   margin: 0;
   padding: 0 var(--space-2);
   border: var(--line) solid var(--color-line);
@@ -129,21 +205,86 @@ body {
   line-height: calc(var(--control-height) - 2 * var(--line));
 }
 
-.today__list,
-.today__empty {
-  margin: 0;
-  background: var(--color-view);
-  border-top: var(--line) solid var(--color-line);
+/* A line frame, so the paler colours still show on the view. */
+.project-color {
+  display: inline-block;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-right: var(--space-1);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
 }
 
-.today__list {
-  padding: 0;
-  list-style: none;
+.project-color--rose {
+  background: var(--color-project-rose);
 }
 
-.today__empty {
-  padding: var(--space-4) var(--space-3);
-  color: var(--color-muted);
+.project-color--orange {
+  background: var(--color-project-orange);
+}
+
+.project-color--ochre {
+  background: var(--color-project-ochre);
+}
+
+.project-color--yellow {
+  background: var(--color-project-yellow);
+}
+
+.project-color--lime {
+  background: var(--color-project-lime);
+}
+
+.project-color--green {
+  background: var(--color-project-green);
+}
+
+.project-color--mint {
+  background: var(--color-project-mint);
+}
+
+.project-color--aqua {
+  background: var(--color-project-aqua);
+}
+
+.project-color--sky {
+  background: var(--color-project-sky);
+}
+
+.project-color--blue {
+  background: var(--color-project-blue);
+}
+
+.project-color--lavender {
+  background: var(--color-project-lavender);
+}
+
+.project-color--violet {
+  background: var(--color-project-violet);
+}
+
+.project-color--magenta {
+  background: var(--color-project-magenta);
+}
+
+.project-color--white {
+  background: var(--color-project-white);
+}
+
+/* Molecules */
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.bar__name {
+  margin: 0 auto 0 0;
+  font-size: var(--text-lg);
+  line-height: var(--control-height);
 }
 
 .issue {
@@ -180,52 +321,6 @@ body {
   margin-left: calc(var(--control-height) + var(--space-2));
 }
 
-/* A stroke of 3 on Lucide's 24 px grid is 2 px at this size; its own 2 is too
-   faint to scan. */
-.icon {
-  width: var(--icon-size);
-  height: var(--icon-size);
-  stroke-width: 3;
-}
-
-.issue__priority {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-height);
-  height: var(--control-height);
-  border-radius: var(--radius-control);
-  color: var(--color-muted);
-}
-
-/* The bars above a priority's level stay faint, so the level reads against the
-   whole meter. */
-.issue__priority--low .icon > :nth-child(n + 2),
-.issue__priority--medium .icon > :nth-child(3) {
-  opacity: 0.3;
-}
-
-.issue__priority--urgent {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-}
-
-/* The lit square is the icon's square, so only its mark is drawn. */
-.issue__priority--urgent rect {
-  display: none;
-}
-
-/* Hidden from sight but read out, since the icon is hidden from a screen
-   reader. */
-.issue__priority-name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .issue__title {
   flex: 1 1 0;
   min-width: 0;
@@ -243,6 +338,14 @@ body {
   color: var(--color-muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+}
+
+.issue__detail--waiting {
+  color: var(--color-waiting);
+}
+
+.issue__detail--alert {
+  color: var(--color-alert);
 }
 
 .issue__link {
@@ -269,6 +372,40 @@ body {
   white-space: pre-wrap;
 }
 
+/* Organisms */
+
+/* width lets a panel keep the page's width on the design page's stage, where
+   its auto margins would otherwise shrink it to its content. */
+.today,
+.problem {
+  width: 100%;
+  max-width: var(--page-width);
+  margin: 0 auto;
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+
+.today {
+  background: var(--color-surface);
+}
+
+.today__list,
+.today__empty {
+  margin: 0;
+  background: var(--color-view);
+  border-top: var(--line) solid var(--color-line);
+}
+
+.today__list {
+  padding: 0;
+  list-style: none;
+}
+
+.today__empty {
+  padding: var(--space-4) var(--space-3);
+  color: var(--color-muted);
+}
+
 .problem {
   display: flex;
   flex-direction: column;
@@ -289,5 +426,239 @@ body {
 }
 
 .problem__home {
+  color: var(--color-text);
+}
+
+/* Pages */
+
+/* The design page is a catalogue on a canvas no part uses, so its own layout
+   borrows no part's look, and each part sits on a stage of the background it
+   has in the pages. It takes the whole page, its sections flowing into as many
+   columns a page wide as fit, so a panel on it keeps its own width. */
+.design {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--page-width)), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-panel);
+  background: var(--color-canvas);
+}
+
+.design__intro {
+  grid-column: 1 / -1;
+}
+
+.design__heading {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--control-height);
+}
+
+.design__about {
+  margin: var(--space-1) 0 0;
+}
+
+.design__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.design__title {
+  margin: 0;
+  padding-bottom: var(--space-1);
+  border-bottom: var(--line) solid var(--color-line);
+  font-size: var(--text-md);
+  line-height: var(--control-height);
+}
+
+.design__label {
+  margin: var(--space-1) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-weight: normal;
+}
+
+.design__stage {
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+
+.design__stage--view {
+  background: var(--color-view);
+}
+
+.design__stage--surface {
+  background: var(--color-surface);
+}
+
+.design__stage--frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-frame);
+}
+
+.design__parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(10 * var(--space-4)), 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+  padding: var(--space-3);
+  list-style: none;
+}
+
+.design__part {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+/* A line frame, so a swatch the colour of its stage still shows. */
+.design__swatch {
+  width: calc(4 * var(--space-4));
+  height: var(--row-height);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+
+/* One per colour role; design_test.go fails when a role has none. */
+.design__swatch--frame {
+  background: var(--color-frame);
+}
+
+.design__swatch--surface {
+  background: var(--color-surface);
+}
+
+.design__swatch--view {
+  background: var(--color-view);
+}
+
+.design__swatch--control {
+  background: var(--color-control);
+}
+
+.design__swatch--line {
+  background: var(--color-line);
+}
+
+.design__swatch--text {
+  background: var(--color-text);
+}
+
+.design__swatch--muted {
+  background: var(--color-muted);
+}
+
+.design__swatch--accent {
+  background: var(--color-accent);
+}
+
+.design__swatch--on-accent {
+  background: var(--color-on-accent);
+}
+
+.design__swatch--focus {
+  background: var(--color-focus);
+}
+
+.design__swatch--waiting {
+  background: var(--color-waiting);
+}
+
+.design__swatch--alert {
+  background: var(--color-alert);
+}
+
+.design__swatch--canvas {
+  background: var(--color-canvas);
+}
+
+.design__swatch--project-rose {
+  background: var(--color-project-rose);
+}
+
+.design__swatch--project-orange {
+  background: var(--color-project-orange);
+}
+
+.design__swatch--project-ochre {
+  background: var(--color-project-ochre);
+}
+
+.design__swatch--project-yellow {
+  background: var(--color-project-yellow);
+}
+
+.design__swatch--project-lime {
+  background: var(--color-project-lime);
+}
+
+.design__swatch--project-green {
+  background: var(--color-project-green);
+}
+
+.design__swatch--project-mint {
+  background: var(--color-project-mint);
+}
+
+.design__swatch--project-aqua {
+  background: var(--color-project-aqua);
+}
+
+.design__swatch--project-sky {
+  background: var(--color-project-sky);
+}
+
+.design__swatch--project-blue {
+  background: var(--color-project-blue);
+}
+
+.design__swatch--project-lavender {
+  background: var(--color-project-lavender);
+}
+
+.design__swatch--project-violet {
+  background: var(--color-project-violet);
+}
+
+.design__swatch--project-magenta {
+  background: var(--color-project-magenta);
+}
+
+.design__swatch--project-white {
+  background: var(--color-project-white);
+}
+
+.design__name {
+  font-size: var(--text-sm);
+}
+
+.design__use {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.design__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.design__experiments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.design__link {
   color: var(--color-text);
 }

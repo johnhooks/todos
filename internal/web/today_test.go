@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -39,7 +40,7 @@ func TestToday(t *testing.T) {
 			t.Fatal(err)
 		}
 		a := s.get("/today")
-		if got := rows(a.body); len(got) != 1 || got[picked] == "" || !strings.Contains(a.body, `<p class="today__count">1 picked</p>`) {
+		if got := rows(a.body); len(got) != 1 || got[picked] == "" || !strings.Contains(a.body, `<p class="display">1 picked</p>`) {
 			t.Errorf("answered %d:\n%s", a.status, a.body)
 		}
 	})
@@ -75,7 +76,46 @@ func TestToday(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := s.pick(store.NewIssue{Title: "reply", WaitingOn: []int64{sam.ID}})
-		if row := rows(s.get("/today").body)[id]; !strings.Contains(row, `<li class="issue__detail">waiting on Sam Lee</li>`) {
+		if row := rows(s.get("/today").body)[id]; !strings.Contains(row, `<li class="issue__detail issue__detail--waiting">waiting on Sam Lee</li>`) {
+			t.Errorf("row:\n%s", row)
+		}
+	})
+
+	t.Run("Blocked", func(t *testing.T) {
+		s := newSite(t)
+		blocked, blocker := s.pick(store.NewIssue{Title: "ship"}), s.pick(store.NewIssue{Title: "review"})
+		if err := s.st.AddRelation(context.Background(), blocked, store.RelationBlockedBy, blocker); err != nil {
+			t.Fatal(err)
+		}
+		got := rows(s.get("/today").body)
+		if row := got[blocked]; !strings.Contains(row, `<li class="issue__detail issue__detail--alert">blocked by `+strconv.FormatInt(blocker, 10)+`</li>`) {
+			t.Errorf("blocked row:\n%s", row)
+		}
+		if row := got[blocker]; row == "" || strings.Contains(row, "blocked by") {
+			t.Errorf("blocking row:\n%s", row)
+		}
+	})
+
+	t.Run("Overdue", func(t *testing.T) {
+		s := newSite(t)
+		late, due := s.pick(store.NewIssue{Title: "late", DueOn: "2026-10-25"}), s.pick(store.NewIssue{Title: "due", DueOn: "2026-10-26"})
+		got := rows(s.get("/today").body)
+		if row := got[late]; !strings.Contains(row, `<li class="issue__detail issue__detail--alert">due 2026-10-25</li>`) {
+			t.Errorf("overdue row:\n%s", row)
+		}
+		if row := got[due]; !strings.Contains(row, `<li class="issue__detail">due 2026-10-26</li>`) {
+			t.Errorf("row due today:\n%s", row)
+		}
+	})
+
+	t.Run("Project colour", func(t *testing.T) {
+		s := newSite(t)
+		p, err := s.st.CreateProject(context.Background(), store.NewProject{Name: "Launch"})
+		if err != nil || p.Color != store.ColorRose {
+			t.Fatalf("project %q, %v; want rose", p.Color, err)
+		}
+		id := s.pick(store.NewIssue{Title: "ship", ProjectID: &p.ID})
+		if row := rows(s.get("/today").body)[id]; !strings.Contains(row, `<li class="issue__detail"><span class="project-color project-color--rose" aria-hidden="true"></span>project Launch</li>`) {
 			t.Errorf("row:\n%s", row)
 		}
 	})
@@ -128,12 +168,12 @@ func TestToday(t *testing.T) {
 		for p, icon := range icons {
 			row := got[ids[p]]
 			if strings.Count(row, "<svg") != 1 || !strings.Contains(row, `<svg class="icon icon--`+icon+`" `) || !strings.Contains(row, `aria-hidden="true"`) ||
-				!strings.Contains(row, `<span class="issue__priority-name">`+string(p)+`</span>`) ||
-				!strings.Contains(row, `<span class="issue__priority issue__priority--`+string(p)+`" title="`+string(p)+`">`) {
+				!strings.Contains(row, `<span class="priority__name">`+string(p)+`</span>`) ||
+				!strings.Contains(row, `<span class="priority priority--`+string(p)+`" title="`+string(p)+`">`) {
 				t.Errorf("%s row:\n%s", p, row)
 			}
 		}
-		if row := got[none]; row == "" || strings.Contains(row, "<svg") || strings.Contains(row, "issue__priority") {
+		if row := got[none]; row == "" || strings.Contains(row, "<svg") || strings.Contains(row, `class="priority`) {
 			t.Errorf("row with no priority:\n%s", row)
 		}
 	})

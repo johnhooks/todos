@@ -1,0 +1,33 @@
+{{define "issue"}}
+<li class="issue">
+  {{- with .Priority}}
+  {{- template "priority" .}}
+  {{- end}}
+  <span class="issue__id">{{.ID}}</span>
+  <span class="issue__title">{{.Title}}</span>
+  {{- with .Details}}
+  <ul class="issue__details">
+    {{- range .}}
+    <li class="issue__detail{{with .Kind}} issue__detail--{{.}}{{end}}">{{with .Color}}{{template "project-color" .}}{{end}}{{.Text}}</li>
+    {{- end}}
+  </ul>
+  {{- end}}
+  {{- with .Links}}
+  <ul class="issue__links">
+    {{- range .}}
+    {{- if .URL}}
+    <li><a class="issue__link" href="{{.URL}}" target="_blank" rel="noopener">{{.Ref}}</a></li>
+    {{- else}}
+    <li><span class="issue__link issue__link--file">{{.Ref}}</span></li>
+    {{- end}}
+    {{- end}}
+  </ul>
+  {{- end}}
+  {{- with .Notes}}
+  <details class="issue__notes">
+    <summary class="issue__notes-summary">Notes</summary>
+    <p class="issue__notes-body">{{.}}</p>
+  </details>
+  {{- end}}
+</li>
+{{- end}}

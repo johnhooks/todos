@@ -79,7 +79,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 	}
 	project := store.Project{
 		ID: 3, Name: "Billing migration", Description: "Move every invoice.", Status: store.ProjectDone,
-		TargetOn: "2026-12-01", CreatedAt: t0, UpdatedAt: t1, ClosedAt: t1, DeletedAt: t1, OpenIssues: 2, ClosedIssues: 1,
+		TargetOn: "2026-12-01", Color: store.ColorSky, CreatedAt: t0, UpdatedAt: t1, ClosedAt: t1, DeletedAt: t1, OpenIssues: 2, ClosedIssues: 1,
 	}
 	person := store.Person{
 		ID: 5, Name: "Sam Lee", Emails: []string{"sam@example.com", "sam@home.example"}, GitHubLogins: []string{"samlee"},
@@ -135,7 +135,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 		keys string
 	}{
 		"issue and its detail": {toDetail(detail), issueKeys + " parent sub_issues links comments relations"},
-		"project":              {toProject(project), "id name description status target_on open_issues closed_issues created_at updated_at closed_at deleted_at"},
+		"project":              {toProject(project), "id name description status target_on color open_issues closed_issues created_at updated_at closed_at deleted_at"},
 		"person":               {toPerson(person), "id name email github linear_id slack_id notes private_notes created_at updated_at deleted_at"},
 		"comment":              {toComment(detail.Comments[0]), "id issue_id body created_at"},
 		"link":                 {toLink(detail.Links[0]), "id issue_id kind ref url title state detail checked_at created_at"},

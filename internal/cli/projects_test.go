@@ -45,6 +45,18 @@ func TestProjects(t *testing.T) {
 		}
 	})
 
+	t.Run("Colour in output", func(t *testing.T) {
+		newDB(t)
+		mustRun(t, "project", "add", "Billing")
+		if p := projectJSON(t, "show", "billing"); p.Color != "rose" {
+			t.Errorf("JSON color = %q, want rose", p.Color)
+		}
+		out := mustRun(t, "project", "show", "billing").stdout
+		if !slices.ContainsFunc(strings.Split(out, "\n"), func(l string) bool { return slices.Equal(strings.Fields(l), []string{"Colour:", "rose"}) }) {
+			t.Errorf("text show has no Colour line:\n%s", out)
+		}
+	})
+
 	t.Run("issues listed agree with the counts", func(t *testing.T) {
 		newDB(t)
 		p := projectJSON(t, "add", "Billing")

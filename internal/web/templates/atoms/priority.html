@@ -1,0 +1,8 @@
+{{define "priority"}}
+<span class="priority priority--{{.}}" title="{{.}}">
+  {{- if eq . "urgent"}}{{template "icon-square-exclamation-point"}}
+  {{- else}}{{template "icon-chart-no-axes-column-increasing"}}
+  {{- end -}}
+  <span class="priority__name">{{.}}</span>
+</span>
+{{- end}}

@@ -43,7 +43,7 @@ todos add "Review acme/repo#12" --link https://github.com/acme/repo/pull/12
 todos relate 7 --blocked-by 4       # or --blocks, --related, --duplicate-of
 todos list --blocked                # waiting on an open or waiting blocker
 todos rm 4                          # restore brings it back; purge --yes ends it
-todos project add Billing --target 2026-11-30
+todos project add Billing --target 2026-11-30   # given the next of Live's clip colours
 todos add "Draft plan" --project billing
 todos person show "sam lee"         # with what waits on them and what is owed to them
 todos person edit "sam lee" --email sam@example.com --email sam@home.example   # their whole list of emails
@@ -98,7 +98,10 @@ requests in flight finish.
 
 It also serves the Today page at `/today`, where `/` sends a browser: every
 issue picked for today with its details, its links and its notes, read only.
-The pages follow the system's light or dark setting.
+The pages follow the system's light or dark setting. `/design` shows the palette
+and every part of the pages in each of its variations, from made-up issues, for
+checking a change to how they look, and links to experiments: concepts tried out
+before they become parts.
 
 With `TODOS_SERVER` set, for example to `http://127.0.0.1:8090`, every other
 command sends its work to that server instead of opening a database file, with

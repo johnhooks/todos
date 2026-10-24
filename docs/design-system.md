@@ -2,13 +2,16 @@
 
 How the pages `todos serve` serves look, and the rules a page and the stylesheet
 follow. Read this before changing a template or `internal/web/assets/site.css`.
-`internal/web/theme_test.go` holds the stylesheet to the rules it can check.
+`internal/web/theme_test.go` holds the stylesheet to the rules it can check, and
+`/design` shows the palette and every part, by level, in each of its variations,
+from made-up issues, with experiments beside it.
 
 ## The look
 
 The pages are modelled on Ableton Live: flat, dense, grey panels on a darker frame,
-one warm colour kept for what is urgent, and a light and a dark mode built from the
-same relationships. A page is a panel with a header bar holding the page's name and
+one warm colour kept for what is urgent, a few colours for what a row's details say
+(waiting, needing attention, and each project's clip colour), and a light and a dark
+mode built from the same relationships. A page is a panel with a header bar holding the page's name and
 small display boxes for numbers such as the date and the count. Below the bar, rows
 sit on a lighter view, one pixel apart. Type is one small system sans with
 tabular numerals. There are no shadows, gradients or transitions.
@@ -40,6 +43,17 @@ reassigns every role to another primitive.
 | `--color-accent` | an urgent priority, and nothing else | `--amber-400` | `--amber-300` | ChosenDefault |
 | `--color-on-accent` | text on the accent | `--grey-18` | `--grey-7` | ControlOnForeground |
 | `--color-focus` | the keyboard focus ring | `--cyan-700` | `--cyan-400` | RangeDefault |
+| `--color-waiting` | a waiting issue's waiting detail | `--blue-800` | `--blue-300` | none |
+| `--color-alert` | an overdue due date, and what blocks an issue | `--red-800` | `--red-300` | none |
+| `--color-canvas` | the design page's own background, which no part uses | `--grey-223` | `--grey-17` | none |
+| `--color-project-<name>` | a project's colour, one role per name | the same primitive in both modes | | the clip colours |
+
+Each project has one of Live's fourteen clip colours: `rose`, `orange`, `ochre`,
+`yellow`, `lime`, `green`, `mint`, `aqua`, `sky`, `blue`, `lavender`, `violet`,
+`magenta` and `white`. Live keeps a clip's colour in both themes, so each project
+role names the same primitive in light and dark; the dark block still assigns it, as
+it assigns every role. A project gets its colour when it is created, the one the
+fewest live projects have.
 
 The values are Live 12's Default Neutral Medium themes, with three departures for
 contrast:
@@ -50,6 +64,9 @@ contrast:
   step below it.
 - Live's cyan is too pale for a focus ring on the light view, so light mode uses a
   dark teal.
+
+Waiting and alert are not Live's: they were tried as an experiment and kept. Each
+clears 4.5:1 on the view in both modes, since they colour text.
 
 ## Sizes
 
@@ -67,37 +84,73 @@ Sizes are in pixels, as Live's interface is drawn; browser zoom still scales the
 - `--line` 1 px and `--focus-width` 2 px.
 - `--page-width` 720 px.
 
-## Elements
+## Parts, by level
 
-- **Panel:** a page's `main`, on the surface, with panel corners, inset from the
-  frame by `--space-2`.
-- **Bar:** the panel's header, on the surface. It holds the page's name and the
-  displays, and nothing in muted text.
-- **Page name:** the `<h1>`, in the text colour on the bar, lined up with the rows.
-  It is never lit: the accent would show every day and read as urgent.
-- **Display:** a number in a box, such as the date or the count: the control colour,
-  a line frame, control height, text colour and tabular numerals.
-- **Icon:** a value shown as a picture, such as a priority, in a square of control
-  height so the rows line up, in muted text's colour. An urgent priority sits in a lit
-  square, the one place the accent shows.
-- **Row:** on the view, at least a row high, separated by a line. Its priority icon,
-  its id in bold, as a prefix to the title, and the title share a first line a
-  control high, so they sit level even when the title wraps. A row with no priority
-  keeps the icon's room, so the ids line up. A row's state is said in its details,
-  never by changing the row's own background or edges, which reads as a pressed
-  button, or by boxing a detail, which clutters the line.
-- **Notes:** text a person wrote, plain on the row and keeping its line breaks. No
-  box or background, which would make a card inside the row.
-- **Focus:** a strong ring in the focus colour, offset by a line, on keyboard focus
-  only. A mouse click draws nothing.
+The parts follow atomic design. Each lives in its level's directory under
+`internal/web/templates/`, is a named template, and is its own BEM block, so it
+looks the same wherever it is drawn. The layout and every atom, molecule and
+organism are parsed into one set, so any page can draw any part.
+
+```
+templates/
+  layout.html      the document every page fills, holding the page's one <main>
+  atoms/           the smallest parts
+  molecules/       parts built from atoms
+  organisms/       sections of a page
+  pages/           one per route
+  experiments/     concepts tried out, outside the rules
+```
+
+**Tokens** are the colours and sizes above, the level below atoms.
+
+**Atoms:**
+
+- **Icon** (`icon-<name>`, `icons.html`): see Icons below.
+- **Priority** (`priority`): a priority's icon in a square of control height, so the
+  rows line up, in muted text's colour. An urgent priority's square is lit, the one
+  place the accent shows.
+- **Display** (`display`, `display-date`): a value in a box, such as the date or the
+  count: the control colour, a line frame, control height, text colour and tabular
+  numerals.
+- **Project colour** (`project-color`): a small square in a project's colour, framed
+  by a line so the paler colours still show on the view, drawn before the project's
+  name. It is hidden from a screen reader; the name says which project.
+
+**Molecules:**
+
+- **Bar** (`bar`): a panel's header, on the surface. It holds the page's name, an
+  `<h1>` in the text colour lined up with the rows, then a date and a count when
+  given, and nothing in muted text. The name is never lit: the accent would show
+  every day and read as urgent.
+- **Row** (`issue`): on the view, at least a row high, separated by a line. Its
+  priority, its id in bold, as a prefix to the title, and the title share a first
+  line a control high, so they sit level even when the title wraps. A row with no
+  priority keeps the priority's room, so the ids line up. A row's state is said in
+  its details, never by changing the row's own background or edges, which reads as
+  a pressed button, or by boxing a detail, which clutters the line. Waiting and the
+  people waited on are in the waiting colour; an overdue due date and what blocks
+  the issue are in the alert colour; the project carries its colour. Notes, text a
+  person wrote, are plain on the row and keep their line breaks; no box or
+  background, which would make a card inside the row.
+
+**Organisms:**
+
+- **Panel** (`today`, `problem`): a `<section>` on the surface with panel corners,
+  inset from the frame by `--space-2`. Today is its bar, then its rows on the view or
+  a muted message saying nothing is picked; the error panel sits on the view, since
+  its message is muted.
+
+**Pages** set a title and their content, drawing organisms.
+
+**Focus** belongs to no part: a strong ring in the focus colour, offset by a line, on
+keyboard focus only. A mouse click draws nothing.
 
 ## Icons
 
-Icons are Lucide's, copied into `internal/web/templates/icons.html` as templates
-named as Lucide names them, such as `icon-square-exclamation-point`, with Lucide's
-licence in a template comment that never reaches a page. The file is parsed with the
-layout, so every page can use them. A page draws them inline, so they load nothing,
-and the policy needs no change.
+Icons are Lucide's, copied into `internal/web/templates/atoms/icons.html` as
+templates named as Lucide names them, such as `icon-square-exclamation-point`, with
+Lucide's licence in a template comment that never reaches a page. A page draws them
+inline, so they load nothing, and the policy needs no change.
 
 - Copy an icon as Lucide draws it, adding only `class="icon icon--<name>"` and
   `aria-hidden="true"`. The stylesheet draws every icon at a stroke of 3, 2 px at
@@ -111,6 +164,35 @@ and the policy needs no change.
   Urgent is the lit square holding the mark of `square-exclamation-point`, whose own
   square is hidden, since the lit square stands in for it.
 
+## The design page
+
+`/design` shows the palette, then each level in turn, every part drawn by its own
+template from made-up data in `internal/web/design.go`, and links to the
+experiments. It is a catalogue, so its own layout borrows no part's look: it lies
+on the canvas, a background no part uses, across the whole page, its sections
+flowing into columns at least a page wide, with plain headings, and each group of
+parts sits on a stage, a framed box in the background the parts have in the pages.
+Rows, icons, priorities, project colours and swatches stand on the view; displays
+and bars on the surface; whole panels on the frame. Its swatches follow the mode, so switch the system's light or dark
+setting to see the other. Check a change to a template or the stylesheet there, in
+light and in dark.
+
+## Experiments
+
+An experiment tries a concept before it becomes a part: a colour, a new detail, a
+new row. It is one file in `templates/experiments/`, served at
+`/design/experiments/<name>` and listed on the design page by its title.
+
+- It defines `title`, `content` and, for its styles, `head`, holding an inline
+  `<style>`. Its page alone allows inline styles; it still runs no script.
+- It may break any rule here: hard-coded colours, light and dark side by side, values
+  no role has. The tests read only `site.css`, so they never check it.
+- It can draw any part, and an atom with a literal, as `{{template "priority"
+  "urgent"}}`. It takes no data.
+- Promote one by moving its part into its level and its rules into `site.css`,
+  naming roles and sizes, where the rules and tests apply. Delete it once its
+  question is answered.
+
 ## Rules
 
 - A rule names roles and sizes, never a primitive and never a colour value.
@@ -118,29 +200,41 @@ and the policy needs no change.
 - A mode assigns every role, and nothing else.
 - Text clears 4.5:1 against every background it sits on, and the focus ring 3:1
   against the view.
-- Muted text sits on the view, never on the surface. Live's surface is mid-grey in
-  light, and muted text dark enough to read on it would be barely lighter than body
-  text.
+- Muted text sits on the view or the design page's canvas, never on the surface.
+  Live's surface is mid-grey in light, and muted text dark enough to read on it would
+  be barely lighter than body text.
 - The accent means urgent, and is used for nothing else. A page's name, decoration or
-  emphasis in the accent would read as urgent too.
+  emphasis in the accent would read as urgent too. The alert colour marks a detail's
+  text, never a row or a square, so it does not read as the accent.
 - The look stays flat: no shadows, gradients or transitions.
 - An icon is drawn in `currentColor`, hidden from a screen reader, with its meaning in
   text beside it.
-- Class names are BEM: a block, `block__element` and `block--modifier`.
+- Class names are BEM: a block, `block__element` and `block--modifier`. Every part is
+  its own block, and no part uses another block's elements.
 - `site.css` keeps one order, which the test relies on: one `:root` with the
   primitives, the light roles, the sizes and `color-scheme`; then one
   `@media (prefers-color-scheme: dark)` block holding one `:root` that assigns roles
-  only; then the rules.
+  only; then the rules, in sections by level: base, atoms, molecules, organisms,
+  pages.
 
 ## Adding to it
 
 **A role:** add the property to `:root`, naming a primitive, and to the dark block,
 naming another. Add a primitive first if neither mode's colour exists yet. If text
 will sit on it or be drawn in it, add the pairs to the Readable text table in
-`theme_test.go`. Add a row to the table above.
+`theme_test.go`. Add a row to the table above. Give it a swatch on the design page:
+an entry in `palette` in `internal/web/design.go` and a `.design__swatch--<role>`
+rule. The design page's test fails until both exist.
 
-**A block:** a new page or a new kind of thing on one is a new BEM block. Use the
-elements above before inventing one, and name only roles and sizes. Check where its
-muted text sits.
+**A part:** use the parts above before inventing one, and try a new one as an
+experiment first. A new part goes in its level's directory as a named template and
+its own BEM block, with its rules in its level's section of `site.css`, naming only
+roles and sizes. Check where its muted text sits. Draw it on the design page in each
+of its variations, in `templates/pages/design.html`, on a stage of the background it
+has in the pages, and add a line for it to `design_test.go`. A new variation of a row, such as a new detail, gets a made-up row
+in `variations`, titled with what it shows.
+
+**An experiment:** add a file to `templates/experiments/`; the design page lists it
+and the test checks it is served.
 
 **A size:** add it to `:root` only when a rule reads it, and list it above.

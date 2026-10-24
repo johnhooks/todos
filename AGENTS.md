@@ -50,7 +50,8 @@ Before adding an error or an error code, read `docs/errors.md`.
 ## Pages
 
 Before changing a template or the stylesheet in `internal/web`, read
-`docs/design-system.md`.
+`docs/design-system.md`, and check the change on `/design` in light and dark. Try a
+new part as an experiment in `internal/web/templates/experiments/` before building it.
 
 ## Rules for agents
 

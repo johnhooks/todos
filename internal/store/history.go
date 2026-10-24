@@ -204,6 +204,7 @@ func (r projectRow) fields() map[string]any {
 		"description": nullString(r.Description),
 		"status":      nullString(string(r.Status)),
 		"target_on":   nullString(r.TargetOn),
+		"color":       nullString(string(r.Color)),
 		"closed_at":   nullString(r.ClosedAt),
 	}
 }

@@ -6,8 +6,11 @@
 <meta name="color-scheme" content="light dark">
 <title>{{block "title" .}}todos{{end}}</title>
 <link rel="stylesheet" href="/assets/site.css">
+{{- block "head" .}}{{end}}
 </head>
 <body>
+<main>
 {{block "content" .}}{{end}}
+</main>
 </body>
 </html>

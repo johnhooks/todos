@@ -4,9 +4,13 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"io/fs"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"todos/internal/errs"
@@ -345,6 +349,94 @@ func TestProjectView(t *testing.T) {
 		w, _ := jsonv2.Marshal(want, jsonv2.Deterministic(true))
 		if string(g) != string(w) {
 			t.Errorf("view = %s, want %s", g, w)
+		}
+	})
+}
+
+func TestProjectColour(t *testing.T) {
+	t.Parallel()
+	ctx := quiet()
+	create := func(t *testing.T, s *Store, name string) Project {
+		t.Helper()
+		p, err := s.CreateProject(ctx, NewProject{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	t.Run("Next colour", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		for i, want := range []ProjectColor{ColorRose, ColorOrange, ColorOchre} {
+			if p := create(t, s, "p"+strconv.Itoa(i)); p.Color != want {
+				t.Errorf("project %d is %q, want %q", i+1, p.Color, want)
+			}
+		}
+	})
+
+	t.Run("Colours come round again", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		for i := range ProjectColors() {
+			create(t, s, "p"+strconv.Itoa(i))
+		}
+		if p := create(t, s, "fifteenth"); p.Color != ColorRose {
+			t.Errorf("got %q, want rose", p.Color)
+		}
+	})
+
+	t.Run("A deleted project's colour is free", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		create(t, s, "rose")
+		orange := create(t, s, "orange")
+		create(t, s, "ochre")
+		if err := s.DeleteProject(ctx, orange.ID); err != nil {
+			t.Fatal(err)
+		}
+		if p := create(t, s, "new"); p.Color != ColorOrange {
+			t.Errorf("got %q, want orange", p.Color)
+		}
+	})
+
+	t.Run("Kept through an update", func(t *testing.T) {
+		s, _ := newTestStore(t)
+		create(t, s, "first")
+		p := create(t, s, "second")
+		name := "renamed"
+		if got, err := s.UpdateProject(ctx, p.ID, ProjectPatch{Name: &name}); err != nil || got.Color != p.Color {
+			t.Errorf("after update %q, %v; want %q", got.Color, err, p.Color)
+		}
+	})
+
+	t.Run("Projects before colours", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "todos.db")
+		before := fstest.MapFS{}
+		for _, name := range []string{"0001_initial.sql", "0002_today.sql"} {
+			data, err := fs.ReadFile(embedded, "migrations/"+name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before[name] = &fstest.MapFile{Data: data}
+		}
+		old, err := open(ctx, path, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"Older", "Newer"} {
+			if _, err := old.db.ExecContext(ctx, `INSERT INTO projects (name, name_key, created_at, updated_at) VALUES (?, ?, ?, ?)`,
+				name, fold(name), "2026-10-14T09:00:00Z", "2026-10-14T09:00:00Z"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		old.Close()
+		s, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		for name, want := range map[string]ProjectColor{"Older": ColorRose, "Newer": ColorOrange} {
+			if p, err := s.ProjectByName(ctx, name); err != nil || p.Color != want {
+				t.Errorf("%s is %q, %v; want %q", name, p.Color, err, want)
+			}
 		}
 	})
 }

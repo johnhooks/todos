@@ -31,12 +31,39 @@ func (s ProjectStatus) valid() bool { return slices.Contains(ProjectStatuses(), 
 
 func (s ProjectStatus) closed() bool { return s == ProjectDone || s == ProjectDropped }
 
+// ProjectColor is one of Live's clip colours, which a project is drawn in.
+type ProjectColor string
+
+const (
+	ColorRose     ProjectColor = "rose"
+	ColorOrange   ProjectColor = "orange"
+	ColorOchre    ProjectColor = "ochre"
+	ColorYellow   ProjectColor = "yellow"
+	ColorLime     ProjectColor = "lime"
+	ColorGreen    ProjectColor = "green"
+	ColorMint     ProjectColor = "mint"
+	ColorAqua     ProjectColor = "aqua"
+	ColorSky      ProjectColor = "sky"
+	ColorBlue     ProjectColor = "blue"
+	ColorLavender ProjectColor = "lavender"
+	ColorViolet   ProjectColor = "violet"
+	ColorMagenta  ProjectColor = "magenta"
+	ColorWhite    ProjectColor = "white"
+)
+
+// ProjectColors are the colours in the order new projects take them.
+func ProjectColors() []ProjectColor {
+	return []ProjectColor{ColorRose, ColorOrange, ColorOchre, ColorYellow, ColorLime, ColorGreen, ColorMint,
+		ColorAqua, ColorSky, ColorBlue, ColorLavender, ColorViolet, ColorMagenta, ColorWhite}
+}
+
 type Project struct {
 	ID           int64
 	Name         string
 	Description  string
 	Status       ProjectStatus
 	TargetOn     string
+	Color        ProjectColor // assigned when the project is created, and never changed
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	ClosedAt     time.Time
@@ -64,6 +91,7 @@ type projectRow struct {
 	Description string
 	Status      ProjectStatus
 	TargetOn    string
+	Color       ProjectColor // set on create; no patch reaches it
 	ClosedAt    string
 	DeletedAt   string
 }
@@ -78,9 +106,13 @@ func (s *Store) CreateProject(ctx context.Context, in NewProject) (Project, erro
 		if err := applyProjectRules(ctx, tx, 0, &projectRow{}, &row, true, now); err != nil {
 			return false, err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO projects (name, name_key, description, status, target_on, created_at, updated_at, closed_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			row.Name, fold(row.Name), row.Description, string(row.Status), nullString(row.TargetOn), now, now, nullString(row.ClosedAt))
+		var err error
+		if row.Color, err = nextColor(ctx, tx); err != nil {
+			return false, err
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO projects (name, name_key, description, status, target_on, color, created_at, updated_at, closed_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			row.Name, fold(row.Name), row.Description, string(row.Status), nullString(row.TargetOn), string(row.Color), now, now, nullString(row.ClosedAt))
 		if err != nil {
 			return false, fmt.Errorf("could not insert project, %w", err)
 		}
@@ -175,6 +207,36 @@ func applyProjectRules(ctx context.Context, tx *sql.Tx, id int64, old, row *proj
 	return errs.NewField(errs.ProjectExists, "name", fmt.Sprintf("A project named %q already exists.", row.Name))
 }
 
+// nextColor is the colour the fewest live projects have, the earliest in
+// ProjectColors on a tie, so projects differ until every colour is in use.
+func nextColor(ctx context.Context, tx *sql.Tx) (ProjectColor, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT color, COUNT(*) FROM projects WHERE deleted_at IS NULL GROUP BY color`)
+	if err != nil {
+		return "", fmt.Errorf("could not count project colours, %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	used := map[ProjectColor]int{}
+	for rows.Next() {
+		var color string
+		var n int
+		if err := rows.Scan(&color, &n); err != nil {
+			return "", fmt.Errorf("could not count project colours, %w", err)
+		}
+		used[ProjectColor(color)] = n
+	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("could not count project colours, %w", err)
+	}
+	colors := ProjectColors()
+	next := colors[0]
+	for _, c := range colors[1:] {
+		if used[c] < used[next] {
+			next = c
+		}
+	}
+	return next, nil
+}
+
 func allDigits(s string) bool {
 	return s != "" && strings.Trim(s, "0123456789") == ""
 }
@@ -197,16 +259,16 @@ func (s *Store) ProjectByName(ctx context.Context, name string) (_ Project, err 
 func loadProjectRow(ctx context.Context, q queryer, id int64) (projectRow, error) {
 	var r projectRow
 	var target, closed, deleted sql.NullString
-	var status string
-	err := q.QueryRowContext(ctx, `SELECT name, description, status, target_on, closed_at, deleted_at FROM projects WHERE id = ?`, id).
-		Scan(&r.Name, &r.Description, &status, &target, &closed, &deleted)
+	var status, color string
+	err := q.QueryRowContext(ctx, `SELECT name, description, status, target_on, color, closed_at, deleted_at FROM projects WHERE id = ?`, id).
+		Scan(&r.Name, &r.Description, &status, &target, &color, &closed, &deleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, errs.New(errs.ProjectNotFound, fmt.Sprintf("Project %d does not exist.", id))
 	}
 	if err != nil {
 		return r, fmt.Errorf("could not load project, %w", err)
 	}
-	r.Status = ProjectStatus(status)
+	r.Status, r.Color = ProjectStatus(status), ProjectColor(color)
 	r.TargetOn, r.ClosedAt, r.DeletedAt = target.String, closed.String, deleted.String
 	return r, nil
 }
@@ -237,18 +299,18 @@ func projectExists(ctx context.Context, q queryer, id int64) error {
 	return nil
 }
 
-const projectColumns = `p.id, p.name, p.description, p.status, p.target_on, p.created_at, p.updated_at, p.closed_at, p.deleted_at,
+const projectColumns = `p.id, p.name, p.description, p.status, p.target_on, p.created_at, p.updated_at, p.closed_at, p.deleted_at, p.color,
 	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('open','waiting')),
 	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('done','dropped'))`
 
 func scanProject(sc interface{ Scan(...any) error }, extra ...any) (Project, error) {
 	var p Project
-	var status, created, updated string
+	var status, created, updated, color string
 	var target, closed, deleted sql.NullString
-	if err := sc.Scan(append([]any{&p.ID, &p.Name, &p.Description, &status, &target, &created, &updated, &closed, &deleted, &p.OpenIssues, &p.ClosedIssues}, extra...)...); err != nil {
+	if err := sc.Scan(append([]any{&p.ID, &p.Name, &p.Description, &status, &target, &created, &updated, &closed, &deleted, &color, &p.OpenIssues, &p.ClosedIssues}, extra...)...); err != nil {
 		return p, err
 	}
-	p.Status = ProjectStatus(status)
+	p.Status, p.Color = ProjectStatus(status), ProjectColor(color)
 	p.TargetOn = target.String
 	p.CreatedAt, p.UpdatedAt = parseTime(created), parseTime(updated)
 	if closed.Valid {

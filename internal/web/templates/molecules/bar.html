@@ -1,0 +1,11 @@
+{{define "bar"}}
+<header class="bar">
+  <h1 class="bar__name">{{.Name}}</h1>
+  {{- with .Day}}
+  {{template "display-date" .}}
+  {{- end}}
+  {{- with .Count}}
+  {{template "display" .}}
+  {{- end}}
+</header>
+{{- end}}
