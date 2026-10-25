@@ -1,7 +1,8 @@
-{{define "title"}}Workspace: the whole app{{end}}
+package web
 
-{{define "head"}}
-<style>
+// workspaceHead is the experiment's own styles.
+templ workspaceHead() {
+	<style>
   .x-page { display: flex; flex-direction: column; gap: var(--space-4); }
   .x-note {
     max-width: 960px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-panel);
@@ -137,150 +138,155 @@
     .ws-main .today { border-radius: 0; }
   }
 </style>
-{{end}}
+}
 
-{{define "content"}}
-<div class="x-page">
-  <section class="x-note">
-    <h1>Workspace: the whole app</h1>
-    <p>Live's window, mapped onto a todo app: the control bar across the top, the browser down the left, the list in the middle, the detail view of what is selected beside it, and the info view along the foot. Everything is one pixel apart, as Live's views are, and nothing floats.</p>
-    <dl>
-      <dt>Control bar</dt><dd>Views switch like Live's view buttons: the list, the timeline, the day and people. Capture takes a title or a pasted link; the arm button, red as Live's, keeps capture open for a burst. Displays show the date and counts.</dd>
-      <dt>Browser</dt><dd>Things' places (Inbox, Today, Upcoming, Anytime, Someday, Logbook), the people you are waiting on, then projects as Live's coloured Collections, and labels.</dd>
-      <dt>Main</dt><dd>The real Today panel, drawn by its template, with the day's done work in a Logbook below.</dd>
-      <dt>Detail view</dt><dd>Everything about the selected issue: actions, fields, links, notes, sub-issues and history.</dd>
-      <dt>Info view</dt><dd>Says what the thing under the pointer is, and the keys that act on it; keyboard first, like Live.</dd>
-      <dt>Reflow</dt><dd>Container queries, not screen sizes: under 1100 px the browser folds to a rail and the detail drops under the list; under 600 px it is one pane with the places as tabs. The frames below show the same markup at each width.</dd>
-    </dl>
-  </section>
-  <div class="x-frame x-frame--wide">
-    <span class="x-frame__label">Desktop, the full width</span>
-    <div class="x-frame__screen">{{template "ws-app" .}}</div>
-  </div>
-  <div class="x-frames">
-    <div class="x-frame x-frame--tablet">
-      <span class="x-frame__label">Tablet, 760 px</span>
-      <div class="x-frame__screen">{{template "ws-app" .}}</div>
-    </div>
-    <div class="x-frame x-frame--phone">
-      <span class="x-frame__label">Phone, 380 px</span>
-      <div class="x-frame__screen">{{template "ws-app" .}}</div>
-    </div>
-  </div>
-</div>
-{{end}}
+templ workspace(d designData) {
+	<div class="x-page">
+		<section class="x-note">
+			<h1>Workspace: the whole app</h1>
+			<p>Live's window, mapped onto a todo app: the control bar across the top, the browser down the left, the list in the middle, the detail view of what is selected beside it, and the info view along the foot. Everything is one pixel apart, as Live's views are, and nothing floats.</p>
+			<dl>
+				<dt>Control bar</dt>
+				<dd>Views switch like Live's view buttons: the list, the timeline, the day and people. Capture takes a title or a pasted link; the arm button, red as Live's, keeps capture open for a burst. Displays show the date and counts.</dd>
+				<dt>Browser</dt>
+				<dd>Things' places (Inbox, Today, Upcoming, Anytime, Someday, Logbook), the people you are waiting on, then projects as Live's coloured Collections, and labels.</dd>
+				<dt>Main</dt>
+				<dd>The real Today panel, drawn by its template, with the day's done work in a Logbook below.</dd>
+				<dt>Detail view</dt>
+				<dd>Everything about the selected issue: actions, fields, links, notes, sub-issues and history.</dd>
+				<dt>Info view</dt>
+				<dd>Says what the thing under the pointer is, and the keys that act on it; keyboard first, like Live.</dd>
+				<dt>Reflow</dt>
+				<dd>Container queries, not screen sizes: under 1100 px the browser folds to a rail and the detail drops under the list; under 600 px it is one pane with the places as tabs. The frames below show the same markup at each width.</dd>
+			</dl>
+		</section>
+		<div class="x-frame x-frame--wide">
+			<span class="x-frame__label">Desktop, the full width</span>
+			<div class="x-frame__screen">@workspaceApp(d)</div>
+		</div>
+		<div class="x-frames">
+			<div class="x-frame x-frame--tablet">
+				<span class="x-frame__label">Tablet, 760 px</span>
+				<div class="x-frame__screen">@workspaceApp(d)</div>
+			</div>
+			<div class="x-frame x-frame--phone">
+				<span class="x-frame__label">Phone, 380 px</span>
+				<div class="x-frame__screen">@workspaceApp(d)</div>
+			</div>
+		</div>
+	</div>
+}
 
-{{define "ws-app"}}
-<div class="ws">
-  <header class="ws-control">
-    <span class="ws-mark">todos</span>
-    <nav class="ws-views" aria-label="Views">
-      <a href="/design/experiments/workspace" aria-current="page">List</a>
-      <a href="/design/experiments/timeline">Timeline</a>
-      <a href="/design/experiments/day-roll">Day</a>
-      <a href="/design/experiments/mixer">People</a>
-    </nav>
-    <div class="ws-capture">
-      <input type="text" placeholder="Capture a todo, or paste a link" aria-label="Capture">
-      <span class="ws-arm" title="Keep capturing"></span>
-    </div>
-    <div class="ws-displays">
-      {{template "display-date" .Day}}
-      {{template "display" "5 picked"}}
-      {{template "display" "2 waiting"}}
-      <p class="display ws-alert">1 overdue</p>
-    </div>
-  </header>
-
-  <nav class="ws-browser" aria-label="Browser">
-    <h2>Places</h2>
-    <ul>
-      <li><a href="#"><span class="ws-glyph">I</span><span class="ws-label">Inbox</span><span class="ws-count">3</span></a></li>
-      <li><a href="#" aria-current="page"><span class="ws-glyph">T</span><span class="ws-label">Today</span><span class="ws-count">5</span></a></li>
-      <li><a href="#"><span class="ws-glyph">U</span><span class="ws-label">Upcoming</span><span class="ws-count">8</span></a></li>
-      <li><a href="#"><span class="ws-glyph">A</span><span class="ws-label">Anytime</span><span class="ws-count">24</span></a></li>
-      <li><a href="#"><span class="ws-glyph">S</span><span class="ws-label">Someday</span><span class="ws-count">9</span></a></li>
-      <li><a href="#"><span class="ws-glyph">L</span><span class="ws-label">Logbook</span></a></li>
-    </ul>
-    <h2>Waiting on</h2>
-    <ul>
-      <li><a href="#"><span class="ws-glyph">SL</span><span class="ws-label">Sam Lee</span><span class="ws-count">2</span></a></li>
-      <li><a href="#"><span class="ws-glyph">AK</span><span class="ws-label">Alex Kim</span><span class="ws-count">1</span></a></li>
-    </ul>
-    <h2>Projects</h2>
-    <ul>
-      <li><a href="#">{{template "project-color" "rose"}}<span class="ws-label">Launch</span><span class="ws-count">7</span></a></li>
-      <li><a href="#">{{template "project-color" "orange"}}<span class="ws-label">Pricing</span><span class="ws-count">3</span></a></li>
-      <li><a href="#">{{template "project-color" "ochre"}}<span class="ws-label">Admin</span><span class="ws-count">4</span></a></li>
-      <li><a href="#">{{template "project-color" "sky"}}<span class="ws-label">Hiring</span><span class="ws-count">2</span></a></li>
-    </ul>
-    <h2>Labels</h2>
-    <ul>
-      <li><a href="#"><span class="ws-glyph">#</span><span class="ws-label">copy</span><span class="ws-count">2</span></a></li>
-      <li><a href="#"><span class="ws-glyph">#</span><span class="ws-label">review</span><span class="ws-count">5</span></a></li>
-    </ul>
-  </nav>
-
-  <div class="ws-main">
-    {{template "today" .Picked}}
-    <details class="ws-logbook">
-      <summary>Done today, 2</summary>
-      <ul>
-        <li>Send the invoice reminders</li>
-        <li>Reply to the design review</li>
-      </ul>
-    </details>
-  </div>
-
-  <aside class="ws-detail" aria-label="Detail">
-    <div class="ws-detail__head">
-      {{template "priority" "medium"}}
-      <h2>7 Draft the migration plan for moving every project's history</h2>
-    </div>
-    <div class="ws-actions">
-      <span class="ws-button">Done</span>
-      <span class="ws-button">Wait on</span>
-      <span class="ws-button">Snooze</span>
-      <span class="ws-button">Unpick</span>
-      <span class="ws-button">Drop</span>
-    </div>
-    <dl class="ws-fields">
-      <dt>Project</dt><dd>{{template "project-color" "rose"}}Launch</dd>
-      <dt>Status</dt><dd>open</dd>
-      <dt>Blocked by</dt><dd class="ws-alert">38 Answer the pricing question</dd>
-      <dt>Picked</dt><dd>today</dd>
-      <dt>Labels</dt><dd>review</dd>
-    </dl>
-    <div class="ws-box">
-      <h3>Links</h3>
-      <ul><li><a class="issue__link" href="#">acme/repo#12</a></li><li class="issue__link--file">/srv/notes/migration.md</li></ul>
-    </div>
-    <div class="ws-box">
-      <h3>Notes</h3>
-      <p class="ws-notes">Rollback steps per stage.
-Sign-off: Sam for billing, Alex for the rest.</p>
-    </div>
-    <div class="ws-box">
-      <h3>Sub-issues, 1 of 3</h3>
-      <ul>
-        <li><span class="ws-check ws-check--done"></span>List every table that holds history</li>
-        <li><span class="ws-check"></span>Write the rollback for each stage</li>
-        <li><span class="ws-check"></span>Book the sign-off</li>
-      </ul>
-    </div>
-    <div class="ws-box ws-history">
-      <h3>History</h3>
-      <ul><li>09:12 picked for today</li><li>Yesterday, blocked by 38</li><li>Mon, added from a review</li></ul>
-    </div>
-  </aside>
-
-  <footer class="ws-info">
-    <span class="ws-info__hint"><strong>Draft the migration plan</strong>: blocked by 38, Answer the pricing question.</span>
-    <span class="ws-keys"><span><kbd>N</kbd>new</span><span><kbd>T</kbd>today</span><span><kbd>W</kbd>wait</span><span><kbd>D</kbd>done</span><span><kbd>/</kbd>find</span></span>
-  </footer>
-
-  <nav class="ws-tabs" aria-label="Places">
-    <a href="#">Inbox</a><a href="#" aria-current="page">Today</a><a href="#">Upcoming</a><a href="#">Browse</a>
-  </nav>
-</div>
-{{end}}
+templ workspaceApp(d designData) {
+	<div class="ws">
+		<header class="ws-control">
+			<span class="ws-mark">todos</span>
+			<nav class="ws-views" aria-label="Views">
+				<a href="/design/experiments/workspace" aria-current="page">List</a>
+				<a href="/design/experiments/timeline">Timeline</a>
+				<a href="/design/experiments/day-roll">Day</a>
+				<a href="/design/experiments/mixer">People</a>
+			</nav>
+			<div class="ws-capture">
+				<input type="text" placeholder="Capture a todo, or paste a link" aria-label="Capture"/>
+				<span class="ws-arm" title="Keep capturing"></span>
+			</div>
+			<div class="ws-displays">
+				@displayDate(d.Day)
+				@display("5 picked")
+				@display("2 waiting")
+				<p class="display ws-alert">1 overdue</p>
+			</div>
+		</header>
+		<nav class="ws-browser" aria-label="Browser">
+			<h2>Places</h2>
+			<ul>
+				<li><a href="#"><span class="ws-glyph">I</span><span class="ws-label">Inbox</span><span class="ws-count">3</span></a></li>
+				<li><a href="#" aria-current="page"><span class="ws-glyph">T</span><span class="ws-label">Today</span><span class="ws-count">5</span></a></li>
+				<li><a href="#"><span class="ws-glyph">U</span><span class="ws-label">Upcoming</span><span class="ws-count">8</span></a></li>
+				<li><a href="#"><span class="ws-glyph">A</span><span class="ws-label">Anytime</span><span class="ws-count">24</span></a></li>
+				<li><a href="#"><span class="ws-glyph">S</span><span class="ws-label">Someday</span><span class="ws-count">9</span></a></li>
+				<li><a href="#"><span class="ws-glyph">L</span><span class="ws-label">Logbook</span></a></li>
+			</ul>
+			<h2>Waiting on</h2>
+			<ul>
+				<li><a href="#"><span class="ws-glyph">SL</span><span class="ws-label">Sam Lee</span><span class="ws-count">2</span></a></li>
+				<li><a href="#"><span class="ws-glyph">AK</span><span class="ws-label">Alex Kim</span><span class="ws-count">1</span></a></li>
+			</ul>
+			<h2>Projects</h2>
+			<ul>
+				<li><a href="#">@projectColor("rose")<span class="ws-label">Launch</span><span class="ws-count">7</span></a></li>
+				<li><a href="#">@projectColor("orange")<span class="ws-label">Pricing</span><span class="ws-count">3</span></a></li>
+				<li><a href="#">@projectColor("ochre")<span class="ws-label">Admin</span><span class="ws-count">4</span></a></li>
+				<li><a href="#">@projectColor("sky")<span class="ws-label">Hiring</span><span class="ws-count">2</span></a></li>
+			</ul>
+			<h2>Labels</h2>
+			<ul>
+				<li><a href="#"><span class="ws-glyph">#</span><span class="ws-label">copy</span><span class="ws-count">2</span></a></li>
+				<li><a href="#"><span class="ws-glyph">#</span><span class="ws-label">review</span><span class="ws-count">5</span></a></li>
+			</ul>
+		</nav>
+		<div class="ws-main">
+			@today(d.Picked)
+			<details class="ws-logbook">
+				<summary>Done today, 2</summary>
+				<ul>
+					<li>Send the invoice reminders</li>
+					<li>Reply to the design review</li>
+				</ul>
+			</details>
+		</div>
+		<aside class="ws-detail" aria-label="Detail">
+			<div class="ws-detail__head">
+				@priority("medium")
+				<h2>7 Draft the migration plan for moving every project's history</h2>
+			</div>
+			<div class="ws-actions">
+				<span class="ws-button">Done</span>
+				<span class="ws-button">Wait on</span>
+				<span class="ws-button">Snooze</span>
+				<span class="ws-button">Unpick</span>
+				<span class="ws-button">Drop</span>
+			</div>
+			<dl class="ws-fields">
+				<dt>Project</dt>
+				<dd>@projectColor("rose")@text("Launch")</dd>
+				<dt>Status</dt>
+				<dd>open</dd>
+				<dt>Blocked by</dt>
+				<dd class="ws-alert">38 Answer the pricing question</dd>
+				<dt>Picked</dt>
+				<dd>today</dd>
+				<dt>Labels</dt>
+				<dd>review</dd>
+			</dl>
+			<div class="ws-box">
+				<h3>Links</h3>
+				<ul><li><a class="issue__link" href="#">acme/repo#12</a></li><li class="issue__link--file">/srv/notes/migration.md</li></ul>
+			</div>
+			<div class="ws-box">
+				<h3>Notes</h3>
+				<p class="ws-notes">{ "Rollback steps per stage.\nSign-off: Sam for billing, Alex for the rest." }</p>
+			</div>
+			<div class="ws-box">
+				<h3>Sub-issues, 1 of 3</h3>
+				<ul>
+					<li><span class="ws-check ws-check--done"></span>List every table that holds history</li>
+					<li><span class="ws-check"></span>Write the rollback for each stage</li>
+					<li><span class="ws-check"></span>Book the sign-off</li>
+				</ul>
+			</div>
+			<div class="ws-box ws-history">
+				<h3>History</h3>
+				<ul><li>09:12 picked for today</li><li>Yesterday, blocked by 38</li><li>Mon, added from a review</li></ul>
+			</div>
+		</aside>
+		<footer class="ws-info">
+			<span class="ws-info__hint"><strong>Draft the migration plan</strong>: blocked by 38, Answer the pricing question.</span>
+			<span class="ws-keys"><span><kbd>N</kbd>new</span><span><kbd>T</kbd>today</span><span><kbd>W</kbd>wait</span><span><kbd>D</kbd>done</span><span><kbd>/</kbd>find</span></span>
+		</footer>
+		<nav class="ws-tabs" aria-label="Places">
+			<a href="#">Inbox</a><a href="#" aria-current="page">Today</a><a href="#">Upcoming</a><a href="#">Browse</a>
+		</nav>
+	</div>
+}

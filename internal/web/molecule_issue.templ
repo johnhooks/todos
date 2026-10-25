@@ -1,0 +1,49 @@
+package web
+
+import "strconv"
+
+templ issue(row issueRow) {
+	<li class="issue">
+		if row.Priority != "" {
+			@priority(row.Priority)
+		}
+		<span class="issue__id">{ strconv.FormatInt(row.ID, 10) }</span>
+		<span class="issue__title">{ row.Title }</span>
+		if len(row.Details) > 0 {
+			<ul class="issue__details">
+				for _, d := range row.Details {
+					<li class={ "issue__detail", templ.KV("issue__detail--"+d.Kind, d.Kind != "") }>
+						if d.Color != "" {
+							@projectColor(d.Color)
+						}
+						@text(d.Text)
+					</li>
+				}
+			</ul>
+		}
+		if len(row.Links) > 0 {
+			<ul class="issue__links">
+				for _, l := range row.Links {
+					if l.URL != "" {
+						<li><a class="issue__link" href={ l.URL } target="_blank" rel="noopener">{ l.Ref }</a></li>
+					} else {
+						<li><span class="issue__link issue__link--file">{ l.Ref }</span></li>
+					}
+				}
+			</ul>
+		}
+		if row.Notes != "" {
+			<details class="issue__notes">
+				<summary class="issue__notes-summary">Notes</summary>
+				<p class="issue__notes-body">{ row.Notes }</p>
+			</details>
+		}
+	</li>
+}
+
+// text is s as a part of its own. templ puts a space between a part and text
+// on the line after it, which would part a project's colour from its name, but
+// none between two parts.
+templ text(s string) {
+	{ s }
+}

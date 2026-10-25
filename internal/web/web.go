@@ -4,37 +4,25 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"fmt"
-	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/a-h/templ"
+
 	"todos/internal/logging"
 	"todos/internal/store"
 )
 
-//go:embed templates assets
+//go:embed assets
 var embedded embed.FS
 
-// Each page's set is parsed at package start, so a broken template fails
-// every test rather than a request. The parts, by atomic level, are parsed
-// with the layout, so any page can draw any of them.
-var (
-	layout     = template.Must(template.ParseFS(embedded, "templates/layout.html", "templates/atoms/*.html", "templates/molecules/*.html", "templates/organisms/*.html"))
-	errorPage  = page("error.html")
-	todayPage  = page("today.html")
-	designPage = page("design.html")
-	assets     = must(fs.Sub(embedded, "assets"))
-)
-
-// page is the layout and the parts with one page's blocks.
-func page(name string) *template.Template {
-	return template.Must(template.Must(layout.Clone()).ParseFS(embedded, "templates/pages/"+name))
-}
+var assets = must(fs.Sub(embedded, "assets"))
 
 func must[T any](v T, err error) T {
 	if err != nil {
@@ -103,17 +91,17 @@ func (p *pages) miss(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Allow", strings.Join(allowed, ", "))
-	render(w, r, http.StatusMethodNotAllowed, errorPage, problem{
+	render(w, r, http.StatusMethodNotAllowed, errorPage(problemData{
 		Title:   "Method not allowed",
 		Message: fmt.Sprintf("%s is not allowed on %s.", r.Method, r.URL.Path),
-	})
+	}))
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {
-	render(w, r, http.StatusNotFound, errorPage, problem{
+	render(w, r, http.StatusNotFound, errorPage(problemData{
 		Title:   "Not found",
 		Message: fmt.Sprintf("Nothing is at %s.", r.URL.Path),
-	})
+	}))
 }
 
 // asset serves a file from assets/. A directory is the pages' 404 too, as
@@ -127,40 +115,46 @@ func asset(w http.ResponseWriter, r *http.Request) {
 	http.ServeFileFS(w, r, assets, name)
 }
 
-// problem is what error.html shows.
-type problem struct {
+// problemData is what the error page shows.
+type problemData struct {
 	Title   string
 	Message string
 }
 
-// bar is what a panel's bar shows: its name, and a day and a count when set.
-type bar struct {
+// barData is what a panel's bar shows: its name, and a day and a count when
+// set.
+type barData struct {
 	Name  string
 	Day   string
 	Count string
 }
 
-// render writes the page only once it has rendered whole, so a template that
+// render writes the page only once it has rendered whole, so a part that
 // fails answers a clean 500 instead of half a page.
-func render(w http.ResponseWriter, r *http.Request, status int, t *template.Template, data any) {
+func render(w http.ResponseWriter, r *http.Request, status int, page templ.Component) {
 	var b bytes.Buffer
-	if err := t.Execute(&b, data); err != nil {
+	if err := page.Render(renderContext(r), &b); err != nil {
 		fail(w, r, fmt.Errorf("could not render the page, %w", err))
 		return
 	}
 	write(w, status, policy, b.Bytes())
 }
 
+// renderContext is r's context without its cancellation. Every part checks
+// its context before drawing, but a page renders into a buffer in moments, so
+// a client gone meanwhile is no failure to log.
+func renderContext(r *http.Request) context.Context { return context.WithoutCancel(r.Context()) }
+
 // fail answers an unexpected error. Its cause is logged and never shown.
 func fail(w http.ResponseWriter, r *http.Request, err error) {
 	logging.LoggerFromContext(r.Context()).LogAttrs(r.Context(), slog.LevelError, "page failed",
 		slog.String("route", r.Pattern), slog.Any("err", err))
 	var b bytes.Buffer
-	// It cannot fail: the error page shows only strings.
-	_ = errorPage.Execute(&b, problem{
+	// It cannot fail: the error page shows only strings, into a buffer.
+	_ = errorPage(problemData{
 		Title:   "Something went wrong",
 		Message: "The detail is in the server's log.",
-	})
+	}).Render(renderContext(r), &b)
 	write(w, http.StatusInternalServerError, policy, b.Bytes())
 }
 

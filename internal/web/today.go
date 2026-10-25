@@ -20,8 +20,8 @@ type todayData struct {
 }
 
 // Bar is Today's bar: its name, the day and how many are picked.
-func (d todayData) Bar() bar {
-	return bar{Name: "Today", Day: d.Day, Count: fmt.Sprintf("%d picked", len(d.Issues))}
+func (d todayData) Bar() barData {
+	return barData{Name: "Today", Day: d.Day, Count: fmt.Sprintf("%d picked", len(d.Issues))}
 }
 
 // issueRow is one issue as the issue block shows it.
@@ -81,7 +81,7 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Issues = append(data.Issues, newIssueRow(d, data.Day, colors[d.ProjectID]))
 	}
-	render(w, r, http.StatusOK, todayPage, data)
+	render(w, r, http.StatusOK, todayPage(data))
 }
 
 func newIssueRow(d store.IssueDetail, today string, color store.ProjectColor) issueRow {

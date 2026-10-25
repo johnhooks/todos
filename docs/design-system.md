@@ -87,33 +87,48 @@ Sizes are in pixels, as Live's interface is drawn; browser zoom still scales the
 
 ## Parts, by level
 
-The parts follow atomic design. Each lives in its level's directory under
-`internal/web/templates/`, is a named template, and is its own BEM block, so it
-looks the same wherever it is drawn. The layout and every atom, molecule and
-organism are parsed into one set, so any page can draw any part.
+The parts follow atomic design. Each is a templ component in `internal/web` and its
+own BEM block, so it looks the same wherever it is drawn. A Go package is one
+directory, so a part's level is its file's prefix. Every part is a function in the
+one package, so any page can draw any part, and two parts with one name fail to
+build.
 
 ```
-templates/
-  layout.html      the document every page fills, holding the page's one <main>
-  atoms/           the smallest parts
-  molecules/       parts built from atoms
-  organisms/       sections of a page
-  pages/           one per route
-  experiments/     concepts tried out, outside the rules
+internal/web/
+  layout.templ        the document every page fills, holding the page's one <main>
+  atom_*.templ        the smallest parts
+  molecule_*.templ    parts built from atoms
+  organism_*.templ    sections of a page
+  page_*.templ        one per route
+  experiment_*.templ  concepts tried out, outside the rules
 ```
+
+- A component is named for its BEM block in camel case, and takes what it draws as
+  typed parameters: a value for an atom, a view type for a molecule or an organism.
+  A view type that would share a component's name ends in `Data`, as `todayData`
+  and `barData` do.
+- A part that wraps other markup takes it as children, as the design page's
+  `stage` does.
+- `make generate` writes each file's `_templ.go` beside it. Both are committed, and
+  `make check` fails when they disagree or a `.templ` file is not formatted.
+- templ renders a line break between inline content as one space, but none after a
+  part that another part follows. Keep inline content that must touch on one line,
+  and put text that follows a part through `text`, as a row's project colour and
+  project name do. Static text loses its line breaks, so text whose breaks show is
+  a string expression.
 
 **Tokens** are the colours and sizes above, the level below atoms.
 
 **Atoms:**
 
-- **Icon** (`icon-<name>`, `icons.html`): see Icons below.
+- **Icon** (`icon<Name>`, `atom_icons.templ`): see Icons below.
 - **Priority** (`priority`): a priority's icon in a square of control height, so the
   rows line up, in muted text's colour. An urgent priority's square is lit, the one
   place the accent shows.
-- **Display** (`display`, `display-date`): a value in a box, such as the date or the
+- **Display** (`display`, `displayDate`): a value in a box, such as the date or the
   count: the control colour, a line frame, control height, text colour and tabular
   numerals.
-- **Project colour** (`project-color`): a small square in a project's colour, framed
+- **Project colour** (`projectColor`): a small square in a project's colour, framed
   by a line so the paler colours still show on the view, drawn before the project's
   name. It is hidden from a screen reader; the name says which project.
 
@@ -141,16 +156,18 @@ templates/
   a muted message saying nothing is picked; the error panel sits on the view, since
   its message is muted.
 
-**Pages** set a title and their content, drawing organisms.
+**Pages** fill the layout with a title and their content, drawing organisms.
 
 **Focus** belongs to no part: a strong ring in the focus colour, offset by a line, on
 keyboard focus only. A mouse click draws nothing.
 
 ## Icons
 
-Icons are Lucide's, copied into `internal/web/templates/atoms/icons.html` as
-templates named as Lucide names them, such as `icon-square-exclamation-point`, with
-Lucide's licence in a template comment that never reaches a page. A page draws them
+Icons are Lucide's, copied into `internal/web/atom_icons.templ` as components named
+for Lucide's names, such as `iconSquareExclamationPoint` for
+`square-exclamation-point`, with Lucide's licence in a Go comment that never reaches
+a page. `icons` maps each Lucide name to its component, and the design page draws
+every icon in it, so a new icon is a component and a line there. A page draws them
 inline, so they load nothing, and the policy needs no change.
 
 - Copy an icon as Lucide draws it, adding only `class="icon icon--<name>"` and
@@ -168,7 +185,7 @@ inline, so they load nothing, and the policy needs no change.
 ## The design page
 
 `/design` shows the tokens (colours, type, spacing, sizes and borders), each drawn
-with its own value, then each level in turn, every part drawn by its own template
+with its own value, then each level in turn, every part drawn by its own component
 from made-up data in `internal/web/design.go`, and links to the experiments. It is a
 catalogue, so its own layout borrows no part's look: it lies on the canvas, a
 background no part uses, which fills the whole page in place of the frame. The
@@ -184,19 +201,22 @@ to a template or the stylesheet there, in light and in dark.
 ## Experiments
 
 An experiment tries a concept before it becomes a part: a colour, a new detail, a
-new row. It is one file in `templates/experiments/`, served at
-`/design/experiments/<name>` and listed on the design page by its title.
+new row. It is an `experiment_<name>.templ` file and a line in `experiments` in
+`internal/web/design.go`, served at `/design/experiments/<name>` and listed on the
+design page by its title.
 
-- It defines `title`, `content` and, for its styles, `head`, holding an inline
-  `<style>`. Its page alone allows inline styles; it still runs no script.
+- Its file holds a head component, an inline `<style>`, and its content, which
+  takes the design page's made-up data; the line gives its name, its title and
+  both. Its page alone allows inline styles; it still runs no script.
 - It may break any rule here: hard-coded colours, light and dark side by side, values
   no role has. The tests read only `site.css`, so they never check it.
-- It can draw any part, and an atom with a literal, as `{{template "priority"
-  "urgent"}}`. It gets the design page's made-up data, so `{{template "today"
-  .Picked}}` draws the real Today panel and `.Rows` holds every row's variation.
-- Promote one by moving its part into its level and its rules into `site.css`,
-  naming roles and sizes, where the rules and tests apply. Delete it once its
-  question is answered.
+- It can draw any part, and an atom with a literal, as `@priority("urgent")`. The
+  made-up data lets `@today(d.Picked)` draw the real Today panel, and `d.Rows` holds
+  every row's variation. A layout it draws twice, wide and in a phone frame, is a
+  component of its own in its file.
+- Promote one by moving its part into a file of its level and its rules into
+  `site.css`, naming roles and sizes, where the rules and tests apply. Delete it
+  once its question is answered.
 
 ## Rules
 
@@ -232,15 +252,15 @@ an entry in `palette` in `internal/web/design.go` and a `.design__swatch--<role>
 rule. The design page's test fails until both exist.
 
 **A part:** use the parts above before inventing one, and try a new one as an
-experiment first. A new part goes in its level's directory as a named template and
+experiment first. A new part goes in a file of its level as a templ component and
 its own BEM block, with its rules in its level's section of `site.css`, naming only
 roles and sizes. Check where its muted text sits. Draw it on the design page in each
-of its variations, in `templates/pages/design.html`, on a stage of the background it
+of its variations, in `page_design.templ`, on a `stage` of the background it
 has in the pages, and add a line for it to `design_test.go`. A new variation of a row, such as a new detail, gets a made-up row
 in `variations`, titled with what it shows.
 
-**An experiment:** add a file to `templates/experiments/`; the design page lists it
-and the test checks it is served.
+**An experiment:** add an `experiment_<name>.templ` file and its line in
+`experiments`; the design page lists it and the test checks it is served.
 
 **A size:** add it to `:root` only when a rule reads it, and list it above. Give it a
 sample on the design page: an entry in `tokens` in `internal/web/design.go` and a

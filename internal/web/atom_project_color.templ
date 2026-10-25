@@ -1,0 +1,7 @@
+package web
+
+import "todos/internal/store"
+
+templ projectColor(c store.ProjectColor) {
+	<span class={ "project-color project-color--" + string(c) } aria-hidden="true"></span>
+}

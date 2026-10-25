@@ -1,0 +1,13 @@
+package web
+
+templ bar(b barData) {
+	<header class="bar">
+		<h1 class="bar__name">{ b.Name }</h1>
+		if b.Day != "" {
+			@displayDate(b.Day)
+		}
+		if b.Count != "" {
+			@display(b.Count)
+		}
+	</header>
+}

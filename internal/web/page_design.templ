@@ -1,0 +1,147 @@
+package web
+
+import (
+	"maps"
+	"slices"
+)
+
+templ designPage(d designData) {
+	@layout("Design system", nil) {
+		<div class="design">
+			<header>
+				<h1 class="design__heading">Design system</h1>
+				<p class="design__about">The tokens and every part the pages draw, by level, in each of its variations, each on the background it has in the pages, with experiments beside them. The colours are this mode's; switch the system's light or dark setting to see the other. The issues are made up, and nothing here comes from the database. The rules are in docs/design-system.md.</p>
+			</header>
+			<section class="design__section">
+				<h2 class="design__title">Tokens</h2>
+				<div class="design__pair">
+					<div class="design__column">
+						<h3 class="design__label">Colours</h3>
+						@stage("view") {
+							<ul class="design__parts">
+								for _, r := range d.Roles {
+									<li class="design__part">
+										<span class={ "design__swatch design__swatch--" + r.Name }></span>
+										<span class="design__name">--color-{ r.Name }</span>
+										<span class="design__use">{ r.Use }</span>
+									</li>
+								}
+							</ul>
+						}
+					</div>
+					<div class="design__column">
+						for _, g := range d.Tokens {
+							<h3 class="design__label">{ g.Name }</h3>
+							@stage("view") {
+								<ul class="design__parts">
+									for _, t := range g.Tokens {
+										<li class={ "design__part", templ.KV("design__part--wide", t.Shape == "span") }>
+											<span class={ "design__sample design__sample--" + t.Shape + " design__sample--" + t.Name }>{ t.Sample }</span>
+											<span class="design__name">--{ t.Name }: { t.Value }</span>
+											<span class="design__use">{ t.Use }</span>
+										</li>
+									}
+								</ul>
+							}
+						}
+					</div>
+				</div>
+			</section>
+			<div class="design__pair">
+				<section class="design__section">
+					<h2 class="design__title">Atoms</h2>
+					<h3 class="design__label">Icons</h3>
+					@stage("view") {
+						<ul class="design__parts">
+							for _, name := range slices.Sorted(maps.Keys(icons)) {
+								<li class="design__part">
+									@icons[name]
+									<span class="design__name">{ name }</span>
+								</li>
+							}
+						</ul>
+					}
+					<h3 class="design__label">Priority</h3>
+					@stage("view") {
+						<ul class="design__parts">
+							for _, p := range d.Priorities {
+								<li class="design__part">
+									@priority(p)
+									<span class="design__name" aria-hidden="true">{ string(p) }</span>
+								</li>
+							}
+						</ul>
+					}
+					<h3 class="design__label">Display</h3>
+					@stage("surface") {
+						<ul class="design__parts">
+							<li class="design__part">
+								@displayDate(d.Day)
+								<span class="design__name">a date</span>
+							</li>
+							<li class="design__part">
+								@display("5 picked")
+								<span class="design__name">a count</span>
+							</li>
+						</ul>
+					}
+					<h3 class="design__label">Project colour</h3>
+					@stage("view") {
+						<ul class="design__parts">
+							for _, c := range d.Colors {
+								<li class="design__part">
+									@projectColor(c)
+									<span class="design__name">{ string(c) }</span>
+								</li>
+							}
+						</ul>
+					}
+				</section>
+				<section class="design__section">
+					<h2 class="design__title">Molecules</h2>
+					<h3 class="design__label">Bar</h3>
+					for _, b := range d.Bars {
+						@stage("surface") {
+							@bar(b)
+						}
+					}
+					<h3 class="design__label">Row</h3>
+					@stage("view") {
+						<ul class="design__rows">
+							for _, row := range d.Rows {
+								@issue(row)
+							}
+						</ul>
+					}
+				</section>
+			</div>
+			<section class="design__section">
+				<h2 class="design__title">Organisms</h2>
+				@stage("frame") {
+					@today(d.Picked)
+					@today(d.Empty)
+					@problem(d.Problem)
+				}
+			</section>
+			<section class="design__section">
+				<h2 class="design__title">Experiments</h2>
+				<ul class="design__experiments">
+					for _, e := range d.Experiments {
+						<li><a class="design__link" href={ "/design/experiments/" + e.Name }>{ e.Title }</a></li>
+					}
+					if len(d.Experiments) == 0 {
+						<li class="design__use">None yet. Add one as an experiment_&lt;name&gt;.templ file in internal/web, listed in experiments in design.go.</li>
+					}
+				</ul>
+			</section>
+		</div>
+	}
+}
+
+// stage shows a part on the background it sits on in the pages: view, surface
+// or frame.
+templ stage(background string) {
+	<div class={ "design__stage design__stage--" + background }>
+		{ children... }
+	</div>
+}

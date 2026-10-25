@@ -1,0 +1,16 @@
+package web
+
+templ today(d todayData) {
+	<section class="today">
+		@bar(d.Bar())
+		if len(d.Issues) > 0 {
+			<ol class="today__list">
+				for _, row := range d.Issues {
+					@issue(row)
+				}
+			</ol>
+		} else {
+			<p class="today__empty">Nothing is picked for today.</p>
+		}
+	</section>
+}

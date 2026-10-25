@@ -3,12 +3,10 @@ package web
 import (
 	"bytes"
 	"fmt"
-	"html/template"
-	"io/fs"
 	"net/http"
-	"path"
-	"strings"
 	"time"
+
+	"github.com/a-h/templ"
 
 	"todos/internal/links"
 	"todos/internal/store"
@@ -22,39 +20,30 @@ type designData struct {
 	Priorities  []store.Priority
 	Colors      []store.ProjectColor
 	Day         string
-	Bars        []bar
+	Bars        []barData
 	Rows        []issueRow
 	Picked      todayData
 	Empty       todayData
-	Problem     problem
+	Problem     problemData
 	Experiments []experiment
 }
 
-// experiment is a page in templates/experiments: a concept tried out before it
-// becomes a part, with its styles inline and outside the design system's rules.
+// experiment is a concept tried out before it becomes a part, with its styles
+// inline and outside the design system's rules. It draws the design page's
+// made-up data.
 type experiment struct {
 	Name  string
 	Title string
-	page  *template.Template
+	head  templ.Component
+	page  func(designData) templ.Component
 }
 
-// experiments are the files in templates/experiments, in name order, each
-// parsed onto the parts so it can draw any of them.
-var experiments = findExperiments(embedded)
-
-// findExperiments takes the file system to read so a test can try one out
-// without leaving an experiment in the tree.
-func findExperiments(fsys fs.FS) []experiment {
-	var out []experiment
-	for _, file := range must(fs.Glob(fsys, "templates/experiments/*.html")) {
-		t := template.Must(template.Must(layout.Clone()).ParseFS(fsys, file))
-		var title bytes.Buffer
-		if err := t.ExecuteTemplate(&title, "title", nil); err != nil {
-			panic(err)
-		}
-		out = append(out, experiment{Name: strings.TrimSuffix(path.Base(file), ".html"), Title: title.String(), page: t})
-	}
-	return out
+// experiments are the experiment_<name>.templ files, in name order.
+var experiments = []experiment{
+	{Name: "day-roll", Title: "Day roll: plan today like a piano roll", head: dayRollHead(), page: dayRoll},
+	{Name: "mixer", Title: "Mixer: the people you wait on and owe", head: mixerHead(), page: mixer},
+	{Name: "timeline", Title: "Timeline: an arrangement of projects", head: timelineHead(), page: timeline},
+	{Name: "workspace", Title: "Workspace: the whole app", head: workspaceHead(), page: workspace},
 }
 
 // role is a colour role as the palette shows it.
@@ -145,7 +134,7 @@ var tokens = []tokenGroup{
 // a template or the stylesheet can be checked in one place. It reads nothing
 // from the store, so it looks the same over any database.
 func (p *pages) design(w http.ResponseWriter, r *http.Request) {
-	render(w, r, http.StatusOK, designPage, p.designData())
+	render(w, r, http.StatusOK, designPage(p.designData()))
 }
 
 // designData is the made-up data the design page draws, which experiments get
@@ -161,7 +150,7 @@ func (p *pages) designData() designData {
 		Day:         today,
 		Picked:      todayData{Day: today},
 		Empty:       todayData{Day: today},
-		Problem:     problem{Title: "Not found", Message: "Nothing is at /example."},
+		Problem:     problemData{Title: "Not found", Message: "Nothing is at /example."},
 		Experiments: p.experiments,
 	}
 	for _, d := range variations(now) {
@@ -170,7 +159,7 @@ func (p *pages) designData() designData {
 	for _, d := range picks(now) {
 		data.Picked.Issues = append(data.Picked.Issues, newIssueRow(d, today, projectColors[d.ProjectName]))
 	}
-	data.Bars = []bar{{Name: "Today"}, data.Picked.Bar()}
+	data.Bars = []barData{{Name: "Today"}, data.Picked.Bar()}
 	return data
 }
 
@@ -182,7 +171,7 @@ func (p *pages) experiment(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var b bytes.Buffer
-		if err := e.page.Execute(&b, p.designData()); err != nil {
+		if err := experimentPage(e, p.designData()).Render(renderContext(r), &b); err != nil {
 			fail(w, r, fmt.Errorf("could not render the experiment, %w", err))
 			return
 		}

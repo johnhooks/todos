@@ -1,22 +1,24 @@
 package web
 
 import (
+	"fmt"
 	"html"
-	"io/fs"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
+
+	"github.com/a-h/templ"
 
 	"todos/internal/store"
 )
 
 var (
-	titleText  = regexp.MustCompile(`<span class="issue__title">([^<]*)</span>`)
-	iconDefine = regexp.MustCompile(`\{\{define "icon-([\w-]+)"\}\}`)
+	titleText = regexp.MustCompile(`<span class="issue__title">([^<]*)</span>`)
+	iconDecl  = regexp.MustCompile(`(?m)^templ icon\w+\(\)`)
 )
 
 // between is the part of s after start and before the next end.
@@ -153,31 +155,32 @@ func TestDesignPage(t *testing.T) {
 			{"Today panel with nothing picked", strings.Contains(panels[2], `<p class="today__empty">Nothing is picked for today.</p>`)},
 			{"error panel", strings.Contains(panels[2], `<section class="problem">`)},
 		}
-		icons := iconDefine.FindAllStringSubmatch(string(must(fs.ReadFile(embedded, "templates/atoms/icons.html"))), -1)
-		if len(icons) == 0 {
-			t.Fatal("found no icons in atoms/icons.html")
+		// The design page draws only the icons in icons, so an icon declared and
+		// left out of it would go unchecked.
+		if declared := iconDecl.FindAllString(string(must(os.ReadFile("atom_icons.templ"))), -1); len(icons) == 0 || len(declared) != len(icons) {
+			t.Fatalf("%d icons in icons, %d declared in atom_icons.templ", len(icons), len(declared))
 		}
 		// Each group sits on the background it has in the pages.
 		group := func(section, label string) string {
 			return between(section, `<h3 class="design__label">`+label+`</h3>`, `<h3 `)
 		}
-		stage := func(part, background string) bool {
+		onStage := func(part, background string) bool {
 			return strings.Contains(part, `<div class="design__stage design__stage--`+background+`">`)
 		}
 		checks = append(checks,
-			check{"icons on the list's background", stage(group(atoms, "Icons"), "view")},
-			check{"priorities on the list's background", stage(group(atoms, "Priority"), "view")},
-			check{"displays on a panel's background", stage(group(atoms, "Display"), "surface")},
-			check{"project colours on the list's background", stage(group(atoms, "Project colour"), "view")},
+			check{"icons on the list's background", onStage(group(atoms, "Icons"), "view")},
+			check{"priorities on the list's background", onStage(group(atoms, "Priority"), "view")},
+			check{"displays on a panel's background", onStage(group(atoms, "Display"), "surface")},
+			check{"project colours on the list's background", onStage(group(atoms, "Project colour"), "view")},
 			check{"each bar on a panel's background", strings.Count(group(molecules, "Bar"), `<div class="design__stage design__stage--surface">`) == len(bars)},
-			check{"rows on the list's background", stage(group(molecules, "Row"), "view")},
-			check{"panels on the frame", stage(organisms, "frame")},
+			check{"rows on the list's background", onStage(group(molecules, "Row"), "view")},
+			check{"panels on the frame", onStage(organisms, "frame")},
 		)
 		for _, c := range store.ProjectColors() {
 			checks = append(checks, check{"project colour " + string(c), strings.Contains(colorGroup, `<span class="project-color project-color--`+string(c)+`"`)})
 		}
-		for _, m := range icons {
-			checks = append(checks, check{"icon " + m[1], strings.Contains(iconGroup, `<svg class="icon icon--`+m[1]+`" `)})
+		for name := range icons {
+			checks = append(checks, check{"icon " + name, strings.Contains(iconGroup, `<svg class="icon icon--`+name+`" `)})
 		}
 		for _, p := range []store.Priority{store.PriorityUrgent, store.PriorityHigh, store.PriorityMedium, store.PriorityLow} {
 			mark := `<span class="priority priority--` + string(p) + `"`
@@ -204,9 +207,14 @@ func TestDesignPage(t *testing.T) {
 		s := newSite(t)
 		// An experiment made here, so the test needs none in the tree.
 		h := New(s.st, func() time.Time { return day }).(*pages)
-		h.experiments = findExperiments(fstest.MapFS{"templates/experiments/try-out.html": {Data: []byte(
-			`{{define "title"}}Try out{{end}}{{define "head"}}<style>.try { margin: 0; }</style>{{end}}` +
-				`{{define "content"}}<p class="try">{{template "priority" "urgent"}} {{len .Picked.Issues}} made-up picks</p>{{end}}`)}})
+		h.experiments = []experiment{{
+			Name:  "try-out",
+			Title: "Try out",
+			head:  templ.Raw("<style>.try { margin: 0; }</style>"),
+			page: func(d designData) templ.Component {
+				return templ.Join(templ.Raw(`<p class="try">`), priority(store.PriorityUrgent), templ.Raw(fmt.Sprintf(" %d made-up picks</p>", len(d.Picked.Issues))))
+			},
+		}}
 		s.h = h
 		listed := level(s.get("/design").body+`<h2 class="design__title">`, "Experiments")
 		if !strings.Contains(listed, `<a class="design__link" href="/design/experiments/try-out">Try out</a>`) {
