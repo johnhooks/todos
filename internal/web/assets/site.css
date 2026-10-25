@@ -290,6 +290,7 @@ body {
 
 .issue {
   display: flex;
+  overflow-wrap: anywhere;
   flex-wrap: wrap;
   align-items: flex-start;
   align-content: center;
@@ -330,6 +331,7 @@ body {
 .issue__details,
 .issue__links {
   display: flex;
+  min-width: 0;
   flex-wrap: wrap;
   flex-basis: 100%;
   gap: 0 var(--space-3);
@@ -359,6 +361,7 @@ body {
 
 .issue__notes {
   flex-basis: 100%;
+  min-width: 0;
   font-size: var(--text-sm);
 }
 

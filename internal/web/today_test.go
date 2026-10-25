@@ -206,6 +206,40 @@ func TestToday(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("pick changed before it is read", func(t *testing.T) {
+		done, dropped, snooze, unpick := store.StatusDone, store.StatusDropped, "2099-01-01", false
+		for name, patch := range map[string]store.IssuePatch{
+			"completed": {Status: &done}, "dropped": {Status: &dropped},
+			"snoozed": {SnoozedUntil: &snooze}, "unpicked": {Today: &unpick},
+		} {
+			t.Run(name, func(t *testing.T) {
+				s := newSite(t)
+				changed, kept := s.pick(store.NewIssue{Title: "changed"}), s.pick(store.NewIssue{Title: "kept"})
+				s.serve(changedAfterList{Service: s.st, id: changed, patch: patch})
+				a := s.get("/today")
+				if got := rows(a.body); a.status != http.StatusOK || len(got) != 1 || got[kept] == "" || !strings.Contains(a.body, ">1 picked</p>") {
+					t.Errorf("answered %d:\n%s", a.status, a.body)
+				}
+			})
+		}
+	})
+}
+
+// changedAfterList performs a real write between the list and its detail reads.
+type changedAfterList struct {
+	store.Service
+	id    int64
+	patch store.IssuePatch
+}
+
+func (g changedAfterList) ListIssues(ctx context.Context, v query.View) (query.Page[store.Issue], error) {
+	page, err := g.Service.ListIssues(ctx, v)
+	if err != nil {
+		return page, err
+	}
+	_, err = g.UpdateIssue(ctx, g.id, g.patch)
+	return page, err
 }
 
 // goneAfterList deletes one pick once the list holds it, and purges it when

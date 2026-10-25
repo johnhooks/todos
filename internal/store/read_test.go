@@ -11,6 +11,24 @@ import (
 	"todos/internal/query"
 )
 
+func TestGetIssueWithEverySubIssue(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	parent := mustAdd(t, s, NewIssue{Title: "Parent"})
+	var want []int64
+	for range query.DefaultPerPage + 1 {
+		child := mustAdd(t, s, NewIssue{Title: "Child", ParentID: parent.ID})
+		want = append(want, child.ID)
+	}
+	got, err := s.GetIssue(context.Background(), parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ids(got.SubIssues), want) {
+		t.Errorf("sub-issues = %v, want %v", ids(got.SubIssues), want)
+	}
+}
+
 func TestGetIssueWithEverything(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

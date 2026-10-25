@@ -26,6 +26,25 @@ func (e *env) add(in store.NewIssue) int64 {
 	return is.ID
 }
 
+func TestCaptureLookupIncludesClosedIssues(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	init, _ := e.initialize()
+	for _, text := range []string{init["instructions"].(string), addTodoTool.Description} {
+		if !strings.Contains(text, "status is_any [open, waiting, done, dropped]") || !strings.Contains(text, "snoozed is_any [true, false]") {
+			t.Errorf("capture lookup must override status and snooze defaults: %s", text)
+		}
+	}
+	for _, status := range []store.Status{store.StatusDone, store.StatusDropped} {
+		e.add(store.NewIssue{Title: "Existing follow-up", Status: status, Links: []string{"https://github.com/acme/repo/pull/12"}})
+	}
+	r := e.call("list_todos", `{"view":{"filters":[{"field":"link","operator":"is","value":"https://github.com/acme/repo/pull/12"},{"field":"status","operator":"is_any","value":["open","waiting","done","dropped"]},{"field":"snoozed","operator":"is_any","value":[true,false]}]}}`)
+	items, _ := r.get("items").([]any)
+	if r.isError || len(items) != 2 {
+		t.Fatalf("lookup answered %s, want both closed issues", r.text)
+	}
+}
+
 func TestGetTodoScenarios(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

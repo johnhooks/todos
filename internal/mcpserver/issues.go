@@ -82,7 +82,7 @@ var reasonProp = map[string]any{"type": "string", "description": "Why, in one li
 var addTodoTool = &mcp.Tool{
 	Name: "add_todo",
 	Description: "Add an issue to the owner's todo list, with its links, in one write. Look for an existing item by " +
-		"its link first, with list_todos filtering on link and on snoozed is_any [true, false]. Without project, a " +
+		"its link first, with list_todos filtering on link, status is_any [open, waiting, done, dropped] and snoozed is_any [true, false]. Without project, a " +
 		"sub-issue takes its parent's. " +
 		"Answers with the issue as get_todo reads it.",
 	InputSchema: addSchema(),

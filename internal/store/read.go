@@ -109,7 +109,7 @@ func (s *Store) GetIssue(ctx context.Context, id int64) (_ IssueDetail, err erro
 		query.IsAny("status", Statuses()),
 		query.IsAny("snoozed", []bool{true, false}),
 		query.Is("deleted", !is.DeletedAt.IsZero()),
-	}}
+	}, PerPage: query.EveryMatch}
 	page, err := s.listIssues(ctx, sub)
 	if err != nil {
 		return fail(err)

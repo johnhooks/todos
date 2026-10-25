@@ -60,9 +60,9 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 	colors := map[int64]store.ProjectColor{}
 	for _, is := range picks.Items {
 		d, err := p.svc.GetIssue(r.Context(), is.ID)
-		// The list and the reads are not one snapshot, so a pick deleted or
-		// purged in between is left out.
-		if errors.Is(err, errs.IssueNotFound) || err == nil && !d.DeletedAt.IsZero() {
+		// The list and detail reads are not one snapshot. Closing, snoozing
+		// or unpicking clears TodaySince; leave those out too.
+		if errors.Is(err, errs.IssueNotFound) || err == nil && (!d.DeletedAt.IsZero() || d.TodaySince == "") {
 			continue
 		}
 		if err != nil {
