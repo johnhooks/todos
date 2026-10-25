@@ -145,11 +145,14 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 		if r.IntN(4) == 0 {
 			in.Today = true
 		}
+		if r.IntN(6) == 0 {
+			in.Status = StatusDoing
+		}
 		_, err := s.AddIssue(ctx, in)
 		return fmt.Sprintf("AddIssue(parent %d)", in.ParentID), err
 	case 3:
 		p, what := IssuePatch{}, ""
-		switch r.IntN(6) {
+		switch r.IntN(7) {
 		case 0:
 			p.ParentID = ptr(pick(t, s, r, "issues"))
 			what = fmt.Sprintf("parent %d", *p.ParentID)
@@ -161,6 +164,8 @@ func randomWrite(t *testing.T, s *Store, r *rand.Rand) (string, error) {
 			p.Today, what = ptr(r.IntN(3) != 0), "today"
 		case 4:
 			p.SnoozedUntil, what = ptr("2026-10-30"), "snoozed"
+		case 5:
+			p.Status, what = ptr(StatusDoing), "doing"
 		default:
 			p.Status, p.WaitingOn, what = ptr(StatusWaiting), &[]int64{person}, fmt.Sprintf("waiting on %d", person)
 			if r.IntN(2) == 0 {
@@ -274,6 +279,8 @@ func checkInvariants(t *testing.T, s *Store, full bool) string {
 			WHERE today_since IS NOT NULL AND snoozed_until IS NOT NULL`,
 		"closed issue picked or snoozed": `SELECT COUNT(*) FROM issues WHERE status IN ('done','dropped')
 			AND (today_since IS NOT NULL OR snoozed_until IS NOT NULL)`,
+		"doing issue not picked, or snoozed": `SELECT COUNT(*) FROM issues WHERE status = 'doing'
+			AND (today_since IS NULL OR snoozed_until IS NOT NULL)`,
 		"live issue under a deleted parent": `SELECT COUNT(*) FROM issues c JOIN issues p ON p.id = c.parent_id
 			WHERE c.deleted_at IS NULL AND p.deleted_at IS NOT NULL`,
 		"deleted_at and deleted_with disagree": `SELECT COUNT(*) FROM issues

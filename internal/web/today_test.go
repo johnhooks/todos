@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"todos/internal/query"
 	"todos/internal/store"
@@ -188,6 +189,41 @@ func TestToday(t *testing.T) {
 		}
 	})
 
+	t.Run("Doing first", func(t *testing.T) {
+		s := newSite(t)
+		next, doing := s.pick(store.NewIssue{Title: "next"}), s.pick(store.NewIssue{Title: "doing"})
+		s.start(doing, time.Date(2026, 10, 26, 9, 12, 0, 0, time.Local))
+		_, groups, _ := strings.Cut(s.get("/today").body, `<h2 class="today__heading">Doing</h2>`)
+		doingGroup, nextGroup, found := strings.Cut(groups, `<h2 class="today__heading">Next</h2>`)
+		if !found {
+			t.Fatalf("no Doing group followed by a Next group:\n%s", groups)
+		}
+		if got := rows(doingGroup); len(got) != 1 || !strings.Contains(got[doing], `<li class="issue__detail">doing since 09:12</li>`) {
+			t.Errorf("Doing group:\n%s", doingGroup)
+		}
+		if got := rows(nextGroup); len(got) != 1 || got[next] == "" || strings.Contains(got[next], "doing since") {
+			t.Errorf("Next group:\n%s", nextGroup)
+		}
+	})
+
+	t.Run("Doing since an earlier day", func(t *testing.T) {
+		s := newSite(t)
+		id := s.pick(store.NewIssue{Title: "doing"})
+		s.start(id, time.Date(2026, 10, 25, 16, 10, 0, 0, time.Local))
+		if row := rows(s.get("/today").body)[id]; !strings.Contains(row, `<li class="issue__detail">doing since 2026-10-25 16:10</li>`) {
+			t.Errorf("row:\n%s", row)
+		}
+	})
+
+	t.Run("Nothing doing", func(t *testing.T) {
+		s := newSite(t)
+		s.pick(store.NewIssue{Title: "a"})
+		s.pick(store.NewIssue{Title: "b"})
+		if body := s.get("/today").body; len(rows(body)) != 2 || strings.Contains(body, "today__heading") {
+			t.Errorf("page:\n%s", body)
+		}
+	})
+
 	t.Run("Nothing picked", func(t *testing.T) {
 		a := newSite(t).get("/today")
 		if a.status != http.StatusOK || !strings.Contains(a.body, `<p class="today__empty">Nothing is picked for today.</p>`) || strings.Contains(a.body, "today__list") {
@@ -262,4 +298,15 @@ func (g goneAfterList) ListIssues(ctx context.Context, v query.View) (query.Page
 		err = g.PurgeIssue(ctx, g.id)
 	}
 	return page, err
+}
+
+// start sets issue id doing, then moves the change back to at, which the
+// store's clock cannot write.
+func (s *site) start(id int64, at time.Time) {
+	s.t.Helper()
+	doing := store.StatusDoing
+	if _, err := s.st.UpdateIssue(context.Background(), id, store.IssuePatch{Status: &doing}); err != nil {
+		s.t.Fatal(err)
+	}
+	s.raw(`UPDATE changesets SET at = ? WHERE id = (SELECT MAX(changeset_id) FROM changes WHERE issue_id = ?)`, at.UTC().Format(time.RFC3339), id)
 }

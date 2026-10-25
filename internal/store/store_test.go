@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -295,6 +297,9 @@ func TestOlderDatabase(t *testing.T) {
 		`INSERT INTO issues (title, created_at, updated_at) VALUES ('Parent', '2026-10-14T09:00:00Z', '2026-10-14T09:00:00Z')`,
 		`INSERT INTO issues (parent_id, project_id, title, notes, status, priority, due_on, snoozed_until, source, created_at, updated_at, closed_at, deleted_at, deleted_with)
 		 VALUES (1, 1, 'Reply on ABC-123', 'Some notes', 'done', 2, '2026-10-20', '2026-10-18', 'acme/repo', '2026-10-14T09:00:00Z', '2026-10-15T09:00:00Z', '2026-10-15T09:00:00Z', '2026-10-16T09:00:00Z', 1)`,
+		// The newest issue purged, so the highest id given is above every stored id.
+		`INSERT INTO issues (title, created_at, updated_at) VALUES ('Purged', '2026-10-14T09:00:00Z', '2026-10-14T09:00:00Z')`,
+		`DELETE FROM issues WHERE id = 3`,
 	} {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
@@ -310,21 +315,25 @@ func TestOlderDatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Every column the issues held at version 1, as SQL literals.
-	rows, err := s.db.QueryContext(ctx, `SELECT 'quote(' || name || ')' FROM pragma_table_info('issues')`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var columns []string
-	for rows.Next() {
-		var c string
-		if err := rows.Scan(&c); err != nil {
+	// Every column the issues hold now, as SQL literals.
+	issueColumns := func(s *Store) []string {
+		t.Helper()
+		rows, err := s.db.QueryContext(ctx, `SELECT 'quote(' || name || ')' FROM pragma_table_info('issues')`)
+		if err != nil {
 			t.Fatal(err)
 		}
-		columns = append(columns, c)
+		defer rows.Close()
+		var columns []string
+		for rows.Next() {
+			var c string
+			if err := rows.Scan(&c); err != nil {
+				t.Fatal(err)
+			}
+			columns = append(columns, c)
+		}
+		return columns
 	}
-	rows.Close()
-	issues := func(s *Store) string {
+	issues := func(s *Store, columns []string) string {
 		t.Helper()
 		var out []string
 		rows, err := s.db.QueryContext(ctx, `SELECT `+strings.Join(columns, ` || ',' || `)+` FROM issues ORDER BY id`)
@@ -359,7 +368,27 @@ func TestOlderDatabase(t *testing.T) {
 	}
 	historyBefore := historyRows(s)
 	peopleBefore := personRows(s)
-	before := issues(s)
+	v1Columns := issueColumns(s)
+	before := issues(s, v1Columns)
+	s.Close()
+
+	// Up to version 4 first, so a revision past 1 is there for the rebuild in
+	// 0005 to keep.
+	s, err = open(ctx, path, migrationsThrough(t, "0004_revisions.sql"))
+	if err != nil {
+		t.Fatalf("upgrade to version 4 error = %v", err)
+	}
+	// Existing issue gets a revision; Existing person gets a revision.
+	for _, table := range []string{"issues", "people"} {
+		if n := count(t, s, `SELECT COUNT(*) FROM `+table+` WHERE revision = 1`); n != 2 {
+			t.Errorf("%s: %d migrated revisions, want 2", table, n)
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE issues SET revision = 5, today_since = '2026-10-16' WHERE id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	v4Columns := issueColumns(s)
+	beforeRebuild := issues(s, v4Columns)
 	s.Close()
 
 	s, err = Open(ctx, path)
@@ -370,14 +399,15 @@ func TestOlderDatabase(t *testing.T) {
 	if v, want := userVersion(t, s), latestVersion(t); v != want {
 		t.Errorf("user_version = %d, want %d", v, want)
 	}
-	if after := issues(s); after != before {
+	if after := issues(s, v1Columns); after != before {
 		t.Errorf("issues after upgrade =\n%s\nwant\n%s", after, before)
 	}
-	// Existing issue gets a revision; Existing person gets a revision.
-	for _, table := range []string{"issues", "people"} {
-		if n := count(t, s, `SELECT COUNT(*) FROM `+table+` WHERE revision = 1`); n != 2 {
-			t.Errorf("%s: %d migrated revisions, want 2", table, n)
-		}
+	if after := issues(s, v4Columns); after != beforeRebuild {
+		t.Errorf("issues after the rebuild =\n%s\nwant\n%s", after, beforeRebuild)
+	}
+	// Ids kept: the purged newest issue's id is not given again.
+	if is := mustAdd(t, s, NewIssue{Title: "After the upgrade"}); is.ID != 4 {
+		t.Errorf("new issue id = %d, want 4", is.ID)
 	}
 	if after := historyRows(s); after != historyBefore {
 		t.Error("migration changed history")
@@ -388,9 +418,30 @@ func TestOlderDatabase(t *testing.T) {
 	if n := count(t, s, `SELECT COUNT(*) FROM person_identities WHERE value = 'sam@example.com'`); n != 1 {
 		t.Error("identity lost during migration")
 	}
-	if n := count(t, s, `SELECT COUNT(*) FROM issues WHERE today_since IS NOT NULL`); n != 0 {
-		t.Errorf("%d issues picked by the upgrade, want none", n)
+	if n := count(t, s, `SELECT COUNT(*) FROM issues WHERE today_since IS NOT NULL`); n != 1 {
+		t.Errorf("%d issues picked after the upgrade, want the one picked at version 4", n)
 	}
+}
+
+// migrationsThrough is the migrations up to and including last, for opening a
+// database at an older version.
+func migrationsThrough(t *testing.T, last string) fstest.MapFS {
+	t.Helper()
+	names, err := fs.Glob(embedded, "migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := fstest.MapFS{}
+	for _, name := range names {
+		if base := path.Base(name); base <= last {
+			data, err := fs.ReadFile(embedded, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[base] = &fstest.MapFile{Data: data}
+		}
+	}
+	return out
 }
 
 func TestErrorCodes(t *testing.T) {

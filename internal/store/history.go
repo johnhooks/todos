@@ -358,6 +358,53 @@ func (s *Store) History(ctx context.Context, v query.View) (_ query.Page[Changes
 	return query.NewPage(out, total, c.View), nil
 }
 
+// doingTime reads id's stretches of doing from history: each runs while the
+// issue is doing and not deleted, so a change of status or a delete ends one,
+// and a restore of an issue still doing begins another. A stretch still going
+// runs to now.
+func (s *Store) doingTime(ctx context.Context, id int64) (since time.Time, total time.Duration, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT cs.at, c.kind, c.fields ->> '$.status[1]'
+		FROM changes c JOIN changesets cs ON cs.id = c.changeset_id
+		WHERE c.issue_id = ? AND (c.fields -> '$.status' IS NOT NULL OR c.kind IN (?, ?))
+		ORDER BY c.id`, id, IssueDeleted, IssueRestored)
+	if err != nil {
+		return time.Time{}, 0, fmt.Errorf("could not load status changes, %w", err)
+	}
+	defer rows.Close()
+	var status Status
+	deleted := false
+	for rows.Next() {
+		var at, kind string
+		var newStatus sql.NullString
+		if err := rows.Scan(&at, &kind, &newStatus); err != nil {
+			return time.Time{}, 0, fmt.Errorf("could not load status changes, %w", err)
+		}
+		changed := parseTime(at)
+		if !since.IsZero() {
+			total += changed.Sub(since)
+			since = time.Time{}
+		}
+		switch ChangeKind(kind) {
+		case IssueDeleted:
+			deleted = true
+		case IssueRestored:
+			deleted = false
+		default:
+			status = Status(newStatus.String)
+		}
+		if status == StatusDoing && !deleted {
+			since = changed
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return time.Time{}, 0, fmt.Errorf("could not load status changes, %w", err)
+	}
+	if !since.IsZero() {
+		total += s.now().Sub(since)
+	}
+	return since, total, nil
+}
+
 // changesBatch reads one batch of a page's changes onto out, grouped by changeset.
 func (s *Store) changesBatch(ctx context.Context, q string, args []any, out []Changeset) ([]Changeset, error) {
 	rows, err := s.db.QueryContext(ctx, q, args...)

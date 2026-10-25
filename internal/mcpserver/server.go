@@ -21,16 +21,16 @@ import (
 
 const instructions = `This is the owner's todo list: follow-ups, commitments and loose ends from reviews and conversations. Issues can link to their sources, wait on people, and have sub-issues.
 
-Call list_todos to read the list. With no view it returns the open and waiting issues that are not snoozed, most urgent first; a view filters, searches, sorts and pages it. Call get_todo with an issue's id for the issue with everything connected to it: its parent, sub-issues, links, comments and relations.
+Call list_todos to read the list. With no view it returns the open, doing and waiting issues that are not snoozed, most urgent first; a view filters, searches, sorts and pages it. Call get_todo with an issue's id for the issue with everything connected to it: its parent, sub-issues, links, comments and relations.
 
 Call add_todo when the owner commits to a follow-up, or when the session leaves something the owner must do later:
-- First look for an existing item by its link, with list_todos filtering on link, status is_any [open, waiting, done, dropped] and snoozed is_any [true, false], and change that one instead.
+- First look for an existing item by its link, with list_todos filtering on link, status is_any [open, doing, waiting, done, dropped] and snoozed is_any [true, false], and change that one instead.
 - Link where it came from: the pull request, ticket, thread or file.
 - Give a one-line title that says what to do.
 - When the next move belongs to someone else, set status waiting and waiting_on to the people it belongs to.
 - Give the session's repository or directory as source.
 
-When changing an item with update_todo, pass the revision last read as if_revision; on issue_stale, reread and re-evaluate the edit, never blindly retry. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more. Pick an item for today with today only when the owner asks.
+When changing an item with update_todo, pass the revision last read as if_revision; on issue_stale, reread and re-evaluate the edit, never blindly retry. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more. Pick an item for today with today, or set it doing, only when the owner asks.
 
 People are who items wait on or are owed to. waiting_on and owed_to take person ids, so find each person with list_people first, by email or another id, and add them with add_person only when no one matches. When a session learns someone's GitHub login, Linear id or Slack id, add it with update_person, giving that service's whole list with the new id in it. To change a person's notes or ids, pass their revision as if_revision; on person_stale, reread and re-evaluate the edit, never blindly retry.`
 

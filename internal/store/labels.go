@@ -13,7 +13,7 @@ import (
 
 type LabelCount struct {
 	Name string
-	Open int // open or waiting issues carrying it
+	Open int // issues carrying it that are not done or dropped
 }
 
 // AddLabel puts a label on an issue, creating the label on first use. The
@@ -86,7 +86,7 @@ func (s *Store) ListLabels(ctx context.Context) (_ []LabelCount, err error) {
 	defer s.logRead(ctx, "list_labels", time.Now(), &err)
 	rows, err := s.db.QueryContext(ctx, `SELECT l.name, COUNT(i.id) FROM labels l
 		LEFT JOIN issue_labels il ON il.label_id = l.id
-		LEFT JOIN issues i ON i.id = il.issue_id AND i.status IN ('open','waiting') AND i.deleted_at IS NULL
+		LEFT JOIN issues i ON i.id = il.issue_id AND i.status NOT IN ('done','dropped') AND i.deleted_at IS NULL
 		GROUP BY l.id ORDER BY l.name_key`)
 	if err != nil {
 		return nil, errs.Unexpected(fmt.Errorf("could not list labels, %w", err))

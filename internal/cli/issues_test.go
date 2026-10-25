@@ -261,6 +261,29 @@ func TestShow(t *testing.T) {
 	}
 }
 
+func TestShowTimeDoing(t *testing.T) {
+	newDB(t)
+	is := addJSON(t, "x")
+	for _, cmd := range []string{"start", "reopen", "start"} {
+		mustRun(t, cmd, itoa(is.ID))
+	}
+	// The store's clock is the real one, so the stretches are moved back:
+	// 30 minutes yesterday, and the current one begun an hour ago.
+	now := time.Now().UTC().Truncate(time.Second)
+	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+	storeRaw(t,
+		`UPDATE changesets SET at = '`+at(25*time.Hour)+`' WHERE id = 2`,
+		`UPDATE changesets SET at = '`+at(24*time.Hour+30*time.Minute)+`' WHERE id = 3`,
+		`UPDATE changesets SET at = '`+at(time.Hour)+`' WHERE id = 4`,
+	)
+	out := mustRun(t, "show", itoa(is.ID)).stdout
+	for _, w := range []string{`Doing:\s+since ` + now.Add(-time.Hour).Local().Format("2006-01-02 15:04") + `\n`, `Time doing:\s+1h 30m\n`} {
+		if !regexp.MustCompile(w).MatchString(out) {
+			t.Errorf("show lacks %q:\n%s", w, out)
+		}
+	}
+}
+
 func TestEdit(t *testing.T) {
 	newDB(t)
 	var billing store.Project
@@ -450,6 +473,15 @@ func TestStatusCommands(t *testing.T) {
 		got := decode[[]issueOut](t, mustRun(t, "done", itoa(is.ID), "--json").stdout)
 		if len(got) != 1 || got[0].Status != "done" || got[0].ClosedAt == nil {
 			t.Errorf("got %+v, want one done issue with a closed time", got)
+		}
+	})
+
+	t.Run("Start", func(t *testing.T) {
+		newDB(t)
+		is := addJSON(t, "x")
+		got := decode[[]issueOut](t, mustRun(t, "start", itoa(is.ID), "--json").stdout)
+		if len(got) != 1 || got[0].Status != "doing" || got[0].TodaySince == "" {
+			t.Errorf("got %+v, want one doing issue picked for today", got)
 		}
 	})
 

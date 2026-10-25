@@ -73,9 +73,10 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 	parent := fullIssue(2)
 	detail := store.IssueDetail{
 		Issue: fullIssue(1), Parent: &parent, SubIssues: []store.Issue{fullIssue(4)},
-		Links:     []store.Link{fullLink()},
-		Comments:  []store.Comment{{ID: 6, IssueID: 1, Body: "PM wants the existing flow", CreatedAt: t0}},
-		Relations: []store.Relation{{Kind: store.RelationBlockedBy, IssueID: 7, Title: "Deploy", Status: store.StatusWaiting}},
+		Links:      []store.Link{fullLink()},
+		Comments:   []store.Comment{{ID: 6, IssueID: 1, Body: "PM wants the existing flow", CreatedAt: t0}},
+		Relations:  []store.Relation{{Kind: store.RelationBlockedBy, IssueID: 7, Title: "Deploy", Status: store.StatusWaiting}},
+		DoingSince: t1, DoingTime: 90 * time.Minute,
 	}
 	project := store.Project{
 		ID: 3, Name: "Billing migration", Description: "Move every invoice.", Status: store.ProjectDone,
@@ -134,7 +135,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 		v    any
 		keys string
 	}{
-		"issue and its detail": {toDetail(detail), issueKeys + " parent sub_issues links comments relations"},
+		"issue and its detail": {toDetail(detail), issueKeys + " parent sub_issues links comments relations doing_since doing_seconds"},
 		"project":              {toProject(project), "id name description status target_on color open_issues closed_issues created_at updated_at closed_at deleted_at"},
 		"person":               {toPerson(person), "revision id name email github linear_id slack_id notes private_notes created_at updated_at deleted_at"},
 		"comment":              {toComment(detail.Comments[0]), "id issue_id body created_at"},
@@ -156,6 +157,35 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s keys = %v\nwant %v", name, got, want)
 		}
+	}
+}
+
+// Time doing: when the current stretch began, and the time in all in whole
+// seconds.
+func TestTimeDoingInJSON(t *testing.T) {
+	t.Parallel()
+	d := store.IssueDetail{Issue: fullIssue(4), DoingSince: t1, DoingTime: 90 * time.Minute}
+	data, err := jsonv2.Marshal(toDetail(d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := jsonv2.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["doing_since"] != "2026-10-15T17:30:05Z" || got["doing_seconds"] != float64(5400) {
+		t.Errorf("doing_since %v, doing_seconds %v; want 2026-10-15T17:30:05Z and 5400", got["doing_since"], got["doing_seconds"])
+	}
+	d = store.IssueDetail{Issue: fullIssue(4)}
+	if data, err = jsonv2.Marshal(toDetail(d)); err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	if err := jsonv2.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := got["doing_since"]; !ok || v != nil || got["doing_seconds"] != float64(0) {
+		t.Errorf("not doing: doing_since %v (present %v), doing_seconds %v; want null and 0", v, ok, got["doing_seconds"])
 	}
 }
 

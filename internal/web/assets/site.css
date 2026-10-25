@@ -410,6 +410,17 @@ body {
   color: var(--color-muted);
 }
 
+/* A group's heading sits on the panel's surface, where muted text does not
+   read, so it is in the text colour. */
+.today__heading {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-top: var(--line) solid var(--color-line);
+  font-size: var(--text-sm);
+  font-weight: bold;
+  line-height: var(--control-height);
+}
+
 .problem {
   display: flex;
   flex-direction: column;

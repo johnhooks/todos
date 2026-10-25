@@ -83,7 +83,7 @@ func (a *app) listCmd() *cobra.Command {
 	var vf viewFlags
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List issues; open and waiting by default",
+		Short: "List issues; open, doing and waiting by default",
 		Args:  args(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
@@ -196,7 +196,7 @@ func (a *app) listCmd() *cobra.Command {
 	fl.StringVar(&closedSince, "closed-since", "", "closed on or after this date")
 	fl.BoolVar(&snoozed, "snoozed", false, "include snoozed issues")
 	fl.BoolVar(&deleted, "deleted", false, "only deleted issues")
-	fl.BoolVar(&blocked, "blocked", false, "only issues blocked by an open or waiting issue")
+	fl.BoolVar(&blocked, "blocked", false, "only issues blocked by an issue not done or dropped")
 	vf.register(cmd, "priority, due_on, created_at, updated_at, closed_at, title or id", "issues")
 	return cmd
 }
@@ -315,7 +315,7 @@ func (a *app) editCmd() *cobra.Command {
 	f.StringVar(&title, "title", "", "title")
 	f.StringVar(&notes, "notes", "", "notes; - reads them from standard input")
 	f.StringVarP(&priority, "priority", "p", "", "urgent, high, medium, low or none")
-	f.StringVar(&status, "status", "", "open, waiting, done or dropped")
+	f.StringVar(&status, "status", "", "open, doing, waiting, done or dropped")
 	f.StringArrayVar(&waitOn, "wait-on", nil, "a person it waits on, by id or name (repeatable); empty clears")
 	f.StringArrayVar(&owedTo, "owed-to", nil, "a person it is owed to, by id or name (repeatable); empty clears")
 	f.StringVar(&due, "due", "", "due date: YYYY-MM-DD, today or tomorrow")

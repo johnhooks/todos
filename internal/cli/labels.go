@@ -61,7 +61,7 @@ func (a *app) labelCmd(name, short string, change func(s store.Labels, ctx conte
 func (a *app) labelsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "labels",
-		Short: "List labels with their number of open and waiting issues",
+		Short: "List labels with their number of open, doing and waiting issues",
 		Args:  args(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := a.open(cmd.Context())

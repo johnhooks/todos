@@ -23,6 +23,7 @@ type designData struct {
 	Bars        []barData
 	Rows        []issueRow
 	Picked      todayData
+	Doing       todayData
 	Empty       todayData
 	Problem     problemData
 	Experiments []experiment
@@ -149,15 +150,21 @@ func (p *pages) designData() designData {
 		Colors:      store.ProjectColors(),
 		Day:         today,
 		Picked:      todayData{Day: today},
+		Doing:       todayData{Day: today},
 		Empty:       todayData{Day: today},
 		Problem:     problemData{Title: "Not found", Message: "Nothing is at /example."},
 		Experiments: p.experiments,
 	}
 	for _, d := range variations(now) {
-		data.Rows = append(data.Rows, newIssueRow(d, today, projectColors[d.ProjectName]))
+		data.Rows = append(data.Rows, newIssueRow(d, now, projectColors[d.ProjectName]))
 	}
-	for _, d := range picks(now) {
-		data.Picked.Issues = append(data.Picked.Issues, newIssueRow(d, today, projectColors[d.ProjectName]))
+	for i, d := range picks(now) {
+		data.Picked.Issues = append(data.Picked.Issues, newIssueRow(d, now, projectColors[d.ProjectName]))
+		// The same day with its first pick in hand.
+		if i == 0 {
+			d.Status, d.DoingSince = store.StatusDoing, at(now, 0, 9, 12)
+		}
+		data.Doing.Issues = append(data.Doing.Issues, newIssueRow(d, now, projectColors[d.ProjectName]))
 	}
 	data.Bars = []barData{{Name: "Today"}, data.Picked.Bar()}
 	return data
@@ -190,6 +197,9 @@ var projectColors = map[string]store.ProjectColor{"Launch": store.ColorRose, "Pr
 // links read as they would on Today.
 func variations(now time.Time) []store.IssueDetail {
 	day := func(days int) string { return now.AddDate(0, 0, days).Format(time.DateOnly) }
+	doing := func(id int64, title string, days, hour, minute int) store.IssueDetail {
+		return store.IssueDetail{Issue: store.Issue{ID: id, Title: title, Status: store.StatusDoing, TodaySince: day(days)}, DoingSince: at(now, days, hour, minute)}
+	}
 	return []store.IssueDetail{
 		{Issue: store.Issue{ID: 1, Title: "No priority and nothing else"}},
 		{Issue: store.Issue{ID: 2, Title: "Urgent", Priority: store.PriorityUrgent}},
@@ -204,6 +214,8 @@ func variations(now time.Time) []store.IssueDetail {
 		{Issue: store.Issue{ID: 14, Title: "Overdue", DueOn: day(-2)}},
 		{Issue: store.Issue{ID: 15, Title: "Blocked by another issue", BlockedBy: []int64{9}}},
 		{Issue: store.Issue{ID: 10, Title: "Picked on an earlier day", TodaySince: day(-1)}},
+		doing(16, "Doing since this morning", 0, 9, 12),
+		doing(17, "Doing since an earlier day", -1, 16, 10),
 		{Issue: store.Issue{ID: 11, Title: "In a project, with labels", ProjectName: "Launch", Labels: []string{"copy", "review"}}},
 		{
 			Issue: store.Issue{ID: 12, Title: "A web link and a file link"},
@@ -233,6 +245,12 @@ func picks(now time.Time) []store.IssueDetail {
 		{Issue: store.Issue{ID: 38, Title: "Answer the pricing question", Status: store.StatusWaiting, ProjectName: "Pricing",
 			WaitingOn: []store.PersonRef{{ID: 1, Name: "Sam Lee"}}}},
 	}
+}
+
+// at is a time of day, days from now's, on now's clock.
+func at(now time.Time, days, hour, minute int) time.Time {
+	y, m, d := now.AddDate(0, 0, days).Date()
+	return time.Date(y, m, d, hour, minute, 0, 0, now.Location())
 }
 
 // link is a made-up link as the store keeps it, parsed as a real one is.

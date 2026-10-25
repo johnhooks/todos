@@ -53,11 +53,13 @@ type personRefOut struct {
 
 type issueDetailOut struct {
 	issueOut
-	Parent    *issueOut     `json:"parent,omitempty"`
-	SubIssues []issueOut    `json:"sub_issues,omitempty"`
-	Relations []relationOut `json:"relations,omitempty"`
-	Links     []linkOut     `json:"links,omitempty"`
-	Comments  []commentOut  `json:"comments,omitempty"`
+	Parent       *issueOut     `json:"parent,omitempty"`
+	SubIssues    []issueOut    `json:"sub_issues,omitempty"`
+	Relations    []relationOut `json:"relations,omitempty"`
+	Links        []linkOut     `json:"links,omitempty"`
+	Comments     []commentOut  `json:"comments,omitempty"`
+	DoingSince   *time.Time    `json:"doing_since,omitempty"`
+	DoingSeconds int64         `json:"doing_seconds,omitempty"`
 }
 
 type relationOut struct {
@@ -133,7 +135,8 @@ func toIssues(issues []store.Issue) []issueOut {
 }
 
 func toDetail(d store.IssueDetail) issueDetailOut {
-	o := issueDetailOut{issueOut: toIssue(d.Issue), SubIssues: toIssues(d.SubIssues)}
+	o := issueDetailOut{issueOut: toIssue(d.Issue), SubIssues: toIssues(d.SubIssues),
+		DoingSince: timePtr(d.DoingSince), DoingSeconds: int64(d.DoingTime / time.Second)}
 	if d.Parent != nil {
 		p := toIssue(*d.Parent)
 		o.Parent = &p
@@ -180,6 +183,15 @@ func (a *app) printJSON(v any) error {
 // localTime is how text output shows a stored time.
 func localTime(t time.Time) string {
 	return t.Local().Format("2006-01-02 15:04")
+}
+
+// hoursMinutes is d in whole minutes, as 1h 30m, 20m or 0m.
+func hoursMinutes(d time.Duration) string {
+	m := int(d / time.Minute)
+	if m < 60 {
+		return fmt.Sprintf("%dm", m)
+	}
+	return fmt.Sprintf("%dh %dm", m/60, m%60)
 }
 
 // issueRows writes one row per issue: id, priority, status, title, then the
@@ -310,6 +322,12 @@ func (a *app) printDetail(d store.IssueDetail) error {
 	field("Snoozed until", is.SnoozedUntil)
 	if is.TodaySince != "" {
 		field("Today", "since "+is.TodaySince)
+	}
+	if !d.DoingSince.IsZero() {
+		field("Doing", "since "+localTime(d.DoingSince))
+	}
+	if d.DoingTime > 0 || !d.DoingSince.IsZero() {
+		field("Time doing", hoursMinutes(d.DoingTime))
 	}
 	if is.ProjectID != 0 {
 		field("Project", fmt.Sprintf("%s (%d)", clean(is.ProjectName), is.ProjectID))

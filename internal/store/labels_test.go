@@ -144,6 +144,7 @@ func TestListLabelsCounts(t *testing.T) {
 		{Title: "a"},
 		{Title: "b", Status: StatusWaiting, WaitingOn: []int64{qa}},
 		{Title: "c", Status: StatusDone},
+		{Title: "e", Status: StatusDoing},
 	} {
 		is := mustAdd(t, s, in)
 		if err := s.AddLabel(ctx, is.ID, "review"); err != nil {
@@ -159,7 +160,7 @@ func TestListLabelsCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []LabelCount{{Name: "Alpha", Open: 1}, {Name: "review", Open: 2}}
+	want := []LabelCount{{Name: "Alpha", Open: 1}, {Name: "review", Open: 3}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("ListLabels() = %v, want %v", got, want)
 	}

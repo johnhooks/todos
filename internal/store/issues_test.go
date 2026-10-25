@@ -427,6 +427,182 @@ func TestPickingForToday(t *testing.T) {
 	}
 }
 
+func TestDoing(t *testing.T) {
+	t.Parallel()
+	doing, off := ptr(StatusDoing), ptr(false)
+	tests := []struct {
+		name      string
+		start     NewIssue
+		days      int // the clock moves this far before the patches
+		patches   []IssuePatch
+		wantErr   error
+		wantField string
+		check     func(t *testing.T, is Issue)
+	}{
+		{name: "Starting picks it", start: NewIssue{Title: "x"}, days: 9, patches: []IssuePatch{{Status: doing}}, check: func(t *testing.T, is Issue) {
+			if is.Status != StatusDoing || is.TodaySince != "2026-10-23" {
+				t.Errorf("status %s, picked on %q; want doing, picked on 2026-10-23", is.Status, is.TodaySince)
+			}
+		}},
+		{name: "Starting keeps the first pick", start: NewIssue{Title: "x", Today: true}, days: 2, patches: []IssuePatch{{Status: doing}}, check: func(t *testing.T, is Issue) {
+			if is.TodaySince != "2026-10-14" {
+				t.Errorf("picked on %q, want the first day kept", is.TodaySince)
+			}
+		}},
+		{name: "Starting a snoozed issue", start: NewIssue{Title: "x", SnoozedUntil: "2026-10-21"}, patches: []IssuePatch{{Status: doing}}, check: func(t *testing.T, is Issue) {
+			if is.TodaySince == "" || is.SnoozedUntil != "" {
+				t.Errorf("picked on %q, snoozed until %q; want picked and not snoozed", is.TodaySince, is.SnoozedUntil)
+			}
+		}},
+		{name: "Added as doing", start: NewIssue{Title: "x", Status: StatusDoing}, check: func(t *testing.T, is Issue) {
+			if is.TodaySince != "2026-10-14" {
+				t.Errorf("picked on %q, want 2026-10-14", is.TodaySince)
+			}
+		}},
+		{name: "Unpicking a doing issue", start: NewIssue{Title: "x", Status: StatusDoing}, patches: []IssuePatch{{Today: off}},
+			wantErr: errs.Invalid, wantField: "today"},
+		{name: "Snoozing a doing issue", start: NewIssue{Title: "x", Status: StatusDoing}, patches: []IssuePatch{{SnoozedUntil: ptr("2026-10-21")}},
+			wantErr: errs.Invalid, wantField: "snoozed_until"},
+		{name: "adding doing and snoozed", start: NewIssue{Title: "x", Status: StatusDoing, SnoozedUntil: "2026-10-21"},
+			wantErr: errs.Invalid, wantField: "snoozed_until"},
+		{name: "unpicking as it is set to open", start: NewIssue{Title: "x", Status: StatusDoing}, patches: []IssuePatch{{Status: ptr(StatusOpen), Today: off}}, check: func(t *testing.T, is Issue) {
+			if is.Status != StatusOpen || is.TodaySince != "" {
+				t.Errorf("status %s, picked on %q; want open and not picked", is.Status, is.TodaySince)
+			}
+		}},
+		{name: "Pausing", start: NewIssue{Title: "x", Status: StatusDoing}, days: 1, patches: []IssuePatch{{Status: ptr(StatusOpen)}}, check: func(t *testing.T, is Issue) {
+			if is.Status != StatusOpen || is.TodaySince != "2026-10-14" {
+				t.Errorf("status %s, picked on %q; want open, still picked on 2026-10-14", is.Status, is.TodaySince)
+			}
+		}},
+		{name: "finishing clears the pick", start: NewIssue{Title: "x", Status: StatusDoing}, patches: []IssuePatch{{Status: ptr(StatusDone)}}, check: func(t *testing.T, is Issue) {
+			if is.TodaySince != "" {
+				t.Errorf("done issue picked on %q", is.TodaySince)
+			}
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			s, c := newTestStore(t)
+			got, err := s.AddIssue(ctx, tt.start)
+			before := got
+			c.advance(time.Duration(tt.days) * 24 * time.Hour)
+			for _, p := range tt.patches {
+				if err != nil {
+					break
+				}
+				got, err = s.UpdateIssue(ctx, got.ID, p)
+			}
+			if !errors.Is(err, tt.wantErr) || errs.FieldOf(err) != tt.wantField {
+				t.Fatalf("error = %v (field %q), want %v naming %q", err, errs.FieldOf(err), tt.wantErr, tt.wantField)
+			}
+			if tt.wantErr == nil {
+				tt.check(t, got)
+				return
+			}
+			stored, err := list(ctx, s, everyLive...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case before.ID == 0 && len(stored) != 0:
+				t.Errorf("refused add stored %d issues", len(stored))
+			case before.ID != 0 && (len(stored) != 1 || !stored[0].UpdatedAt.Equal(before.UpdatedAt) || stored[0].Status != StatusDoing ||
+				stored[0].TodaySince != before.TodaySince || stored[0].SnoozedUntil != before.SnoozedUntil):
+				t.Errorf("refused update changed the issue: %+v", stored)
+			}
+		})
+	}
+}
+
+func TestTimeDoing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	at := func(c *clock, hour, minute int) { c.t = time.Date(2026, 10, 14, hour, minute, 0, 0, time.UTC) }
+	read := func(t *testing.T, s *Store, id int64) IssueDetail {
+		t.Helper()
+		d, err := s.GetIssue(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+
+	t.Run("Time over several stretches", func(t *testing.T) {
+		s, c := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "x"})
+		for _, step := range []struct {
+			hour, minute int
+			status       Status
+		}{{9, 0, StatusDoing}, {10, 30, StatusOpen}, {14, 0, StatusDoing}, {14, 45, StatusDone}} {
+			at(c, step.hour, step.minute)
+			mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(step.status)})
+		}
+		at(c, 18, 0)
+		if d := read(t, s, is.ID); !d.DoingSince.IsZero() || d.DoingTime != 2*time.Hour+15*time.Minute {
+			t.Errorf("doing since %v, %v in all; want no current stretch and 2h15m", d.DoingSince, d.DoingTime)
+		}
+	})
+
+	t.Run("Doing now", func(t *testing.T) {
+		s, c := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "x"})
+		at(c, 8, 0)
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDoing)})
+		at(c, 8, 30)
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusOpen)})
+		at(c, 9, 0)
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDoing)})
+		at(c, 10, 0)
+		if d := read(t, s, is.ID); !d.DoingSince.Equal(time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)) || d.DoingTime != 90*time.Minute {
+			t.Errorf("doing since %v, %v in all; want since 09:00 and 1h30m", d.DoingSince, d.DoingTime)
+		}
+	})
+
+	t.Run("Added as doing", func(t *testing.T) {
+		s, c := newTestStore(t)
+		at(c, 9, 0)
+		is := mustAdd(t, s, NewIssue{Title: "x", Status: StatusDoing})
+		at(c, 9, 20)
+		if d := read(t, s, is.ID); !d.DoingSince.Equal(time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)) || d.DoingTime != 20*time.Minute {
+			t.Errorf("doing since %v, %v in all; want since 09:00 and 20m", d.DoingSince, d.DoingTime)
+		}
+	})
+
+	t.Run("Deleted while doing", func(t *testing.T) {
+		s, c := newTestStore(t)
+		at(c, 9, 0)
+		is := mustAdd(t, s, NewIssue{Title: "x", Status: StatusDoing})
+		at(c, 10, 0)
+		if err := s.DeleteIssue(ctx, is.ID); err != nil {
+			t.Fatal(err)
+		}
+		at(c, 12, 0)
+		if d := read(t, s, is.ID); !d.DoingSince.IsZero() || d.DoingTime != time.Hour {
+			t.Errorf("doing since %v, %v in all; want no current stretch and 1h", d.DoingSince, d.DoingTime)
+		}
+		if err := s.RestoreIssue(ctx, is.ID); err != nil {
+			t.Fatal(err)
+		}
+		at(c, 12, 30)
+		if d := read(t, s, is.ID); !d.DoingSince.Equal(time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)) || d.DoingTime != 90*time.Minute {
+			t.Errorf("restored: doing since %v, %v in all; want since 12:00 and 1h30m", d.DoingSince, d.DoingTime)
+		}
+	})
+
+	t.Run("Never doing", func(t *testing.T) {
+		s, c := newTestStore(t)
+		is := mustAdd(t, s, NewIssue{Title: "x"})
+		c.advance(time.Hour)
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDone)})
+		if d := read(t, s, is.ID); !d.DoingSince.IsZero() || d.DoingTime != 0 {
+			t.Errorf("doing since %v, %v in all; want neither", d.DoingSince, d.DoingTime)
+		}
+	})
+}
+
 func TestSubIssues(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -3,7 +3,12 @@ package web
 templ today(d todayData) {
 	<section class="today">
 		@bar(d.Bar())
-		if len(d.Issues) > 0 {
+		if doing := d.doing(); len(doing) > 0 {
+			@todayGroup("Doing", doing)
+			if next := d.next(); len(next) > 0 {
+				@todayGroup("Next", next)
+			}
+		} else if len(d.Issues) > 0 {
 			<ol class="today__list">
 				for _, row := range d.Issues {
 					@issue(row)
@@ -13,4 +18,15 @@ templ today(d todayData) {
 			<p class="today__empty">Nothing is picked for today.</p>
 		}
 	</section>
+}
+
+templ todayGroup(heading string, rows []issueRow) {
+	<div class="today__group">
+		<h2 class="today__heading">{ heading }</h2>
+		<ol class="today__list">
+			for _, row := range rows {
+				@issue(row)
+			}
+		</ol>
+	</div>
 }

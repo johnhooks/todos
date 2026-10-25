@@ -39,7 +39,7 @@ Setting `doing` picks the issue for today, keeping the first pick day, and clear
 
 ### Time read from history when an issue is read alone
 
-`GetIssue` reads the issue's status changes in order: `json_extract(c.fields, '$.status[1]')` from its changes joined to their changesets' `at`, where the change has a status. A change into `doing` opens a stretch; the next change to anything else closes it. A stretch still open runs to the store's clock. `IssueDetail` gains `DoingSince` (the open stretch's start, or zero) and `DoingTime` (every stretch's length summed).
+`GetIssue` reads the issue's status changes in order: `json_extract(c.fields, '$.status[1]')` from its changes joined to their changesets' `at`, where the change has a status. A change into `doing` opens a stretch; the next change to anything else closes it, and so does the issue's delete, read from its `issue_deleted` change. A restore of an issue still doing opens another. A stretch still open runs to the store's clock. `IssueDetail` gains `DoingSince` (the open stretch's start, or zero) and `DoingTime` (every stretch's length summed).
 
 Lists do not carry it: no list needs it yet, and it would cost a read of history per listed issue or a batch query. The Today page already reads each pick alone.
 
@@ -60,7 +60,7 @@ The three SQL constants become `status NOT IN ('done','dropped')`, so a status a
 ### Command line
 
 - `todos start <id>...` is built by `statusCmd` like `done`, `drop` and `reopen`. `reopen` sets a doing issue back to `open`; no `stop` verb, since the page is where the owner will start and stop.
-- `show` adds `Doing: since <time>` while doing, the time alone when today and with its date otherwise, and `Time doing: <h>h <m>m` when there is any, in whole minutes, as `1h 30m`, `20m` or `0m`.
+- `show` adds `Doing: since <date> <time>` while doing, in local time as its other times are, and `Time doing: <h>h <m>m` when there is any, in whole minutes, as `1h 30m`, `20m` or `0m`.
 - `todos today` keeps the store's order: `fix-today-pick-day` is changing its requirement, and the status column already says `doing`.
 
 ### HTTP API and MCP
@@ -69,7 +69,7 @@ The detail JSON gains `doing_since` (RFC 3339 or null) and `doing_seconds` (whol
 
 ### Today page
 
-`todayData` splits the picks into `Doing` and `Next`, each in the store's order, and the `today` organism draws a heading for each group only when something is doing: `today__group` holding an `h2.today__heading` and the group's `ol.today__list`. A doing row's details start with `doing since 09:12`, or `doing since 2026-10-25 16:10` when it began before today, in the server's local time, as plain detail text. The design system says a row's state is said in its details, and gives no colour to doing; whether it should have one is for the visual design under Later.
+Each row knows whether its issue is doing, and `todayData` gives the picks of `Doing` and `Next` from its list, each in the store's order, and the `today` organism draws a heading for each group only when something is doing: `today__group` holding an `h2.today__heading` and the group's `ol.today__list`. A doing row's details start with `doing since 09:12`, or `doing since 2026-10-25 16:10` when it began before today, in the server's local time, as plain detail text. The design system says a row's state is said in its details, and gives no colour to doing; whether it should have one is for the visual design under Later.
 
 The design page gains two rows (doing since today, doing since an earlier day) and a Today panel with picks doing and next.
 
@@ -90,7 +90,7 @@ The design page gains two rows (doing since today, doing since an earlier day) a
 Following `docs/testing.md`, each behaviour is tested once, in the layer that owns it.
 
 **Store** (`internal/store`, over a temporary database and the test clock):
-- **New:** `TestDoing` with Doing's scenarios: starting picks, keeps the first pick, unsnoozes; unpicking and snoozing a doing issue refused, naming the field; pausing keeps the pick; time over several stretches, doing now, added as doing, never doing.
+- **New:** `TestDoing` with Doing's rule scenarios: starting picks, keeps the first pick, unsnoozes; unpicking and snoozing a doing issue refused, naming the field; pausing keeps the pick; and `TestTimeDoing` with its time scenarios: over several stretches, doing now, added as doing, never doing.
 - **Extended:** `TestOlderDatabase` upgrades through `0005`: every column of every row unchanged, revisions included, ids kept, and an issue added after the upgrade does not get a purged newest id. The invariants under random writes gain "a doing issue is picked, not snoozed and not closed", with `doing` among the statuses the writes choose.
 - **Live statuses:** the default list returns a doing issue; Doing blocker; Marking a doing issue a duplicate; label Counts with a doing issue; Doing counts as open for a project. One test each, since each is its own query.
 

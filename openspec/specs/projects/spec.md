@@ -59,7 +59,7 @@ An issue SHALL belong to at most one project, which SHALL exist. An issue's proj
 - **THEN** its issues are still open
 
 ### Requirement: Reading projects
-The store SHALL return a project by id with its open and closed issue counts, and SHALL find a live or deleted project by its name ignoring case. Projects SHALL be listed through a view (see `list-query`), each with its open and closed issue counts, with the fields `status` (`is`, `is_not`, `is_any`, `is_none`, a project status), `target_on` (`before`, `after`, `before_inc`, `after_inc` and `on` a date, and `is` and `is_not` null for undated), `created_at`, `updated_at` and `closed_at` (the same operators, with a date or time) and `deleted` (`is`, true or false). The default filters SHALL be `status` `is_any` `active` and `paused`, and `deleted` `is` false. Projects SHALL be sortable by `target_on`, `name` (ignoring case), `created_at`, `updated_at`, `closed_at` and `id`; the default sort SHALL be `target_on` `asc`, which places undated projects last and orders projects with the same target date by name. `search` SHALL match text anywhere in a project's name or description, ignoring case. Ignoring case SHALL apply to letters of any script.
+The store SHALL return a project by id with its open and closed issue counts, open counting its `open`, `doing` and `waiting` issues and closed its `done` and `dropped` ones, and SHALL find a live or deleted project by its name ignoring case. Projects SHALL be listed through a view (see `list-query`), each with its open and closed issue counts, with the fields `status` (`is`, `is_not`, `is_any`, `is_none`, a project status), `target_on` (`before`, `after`, `before_inc`, `after_inc` and `on` a date, and `is` and `is_not` null for undated), `created_at`, `updated_at` and `closed_at` (the same operators, with a date or time) and `deleted` (`is`, true or false). The default filters SHALL be `status` `is_any` `active` and `paused`, and `deleted` `is` false. Projects SHALL be sortable by `target_on`, `name` (ignoring case), `created_at`, `updated_at`, `closed_at` and `id`; the default sort SHALL be `target_on` `asc`, which places undated projects last and orders projects with the same target date by name. `search` SHALL match text anywhere in a project's name or description, ignoring case. Ignoring case SHALL apply to letters of any script.
 
 #### Scenario: Default list
 - **WHEN** projects are listed with an empty view
@@ -92,6 +92,10 @@ The store SHALL return a project by id with its open and closed issue counts, an
 #### Scenario: Paged
 - **WHEN** 5 projects match and page 2 is asked for with `per_page` 2
 - **THEN** the third and fourth projects in sort order are returned, with total 5 and 3 pages
+
+#### Scenario: Doing counts as open
+- **WHEN** project `Launch` holds an open issue, a doing issue and a done issue
+- **THEN** it is returned with 2 open issues and 1 closed
 
 ### Requirement: Deleting a project
 Deleting a project SHALL mark it deleted with the time of the change and SHALL NOT change its issues, which keep the project. Restoring it SHALL clear the mark. Purging SHALL permanently remove a deleted project and remove it from every issue that had it; the issues themselves SHALL remain. Deleting a deleted project SHALL fail with `project_deleted`, and restoring or purging one that is not deleted SHALL fail with `project_not_deleted`.

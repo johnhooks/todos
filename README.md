@@ -24,9 +24,10 @@ make fuzz    # fuzz link parsing and views, 30s each; FUZZTIME=5m for longer
 ```shell
 todos person add "Sam Lee" --github @samlee --slack-id U0123ABCD
 todos add "Reply on ABC-123" --due tomorrow --owed-to "sam lee" -p high
-todos list                          # open and waiting, not snoozed
+todos list                          # open, doing and waiting, not snoozed
 todos today                         # every issue picked for today
 todos edit 4 --today                # pick it; --today=false unpicks it
+todos start 4                       # doing now, which picks it; reopen sets it back to open
 todos add "Send the notes" --today
 todos list --person "sam lee" --json   # waiting on or owed to Sam Lee, as JSON
 todos list --all --sort closed_at --desc --per-page 20 --page 2
@@ -41,7 +42,7 @@ todos link 4 https://github.com/acme/repo/pull/12 https://linear.app/acme/issue/
 todos unlink 4 acme/repo#12         # by URL, path or ref
 todos add "Review acme/repo#12" --link https://github.com/acme/repo/pull/12
 todos relate 7 --blocked-by 4       # or --blocks, --related, --duplicate-of
-todos list --blocked                # waiting on an open or waiting blocker
+todos list --blocked                # waiting on a blocker that is not done or dropped
 todos rm 4                          # restore brings it back; purge --yes ends it
 todos project add Billing --target 2026-11-30   # given the next of Live's clip colours
 todos add "Draft plan" --project billing

@@ -49,11 +49,13 @@ type personRefJSON struct {
 
 type issueDetailJSON struct {
 	issueJSON
-	Parent    *issueJSON     `json:"parent"`
-	SubIssues []issueJSON    `json:"sub_issues"`
-	Links     []linkJSON     `json:"links"`
-	Comments  []commentJSON  `json:"comments"`
-	Relations []relationJSON `json:"relations"`
+	Parent       *issueJSON     `json:"parent"`
+	SubIssues    []issueJSON    `json:"sub_issues"`
+	Links        []linkJSON     `json:"links"`
+	Comments     []commentJSON  `json:"comments"`
+	Relations    []relationJSON `json:"relations"`
+	DoingSince   *time.Time     `json:"doing_since"`
+	DoingSeconds int64          `json:"doing_seconds"`
 }
 
 type linkJSON struct {
@@ -232,11 +234,13 @@ func (j personRefJSON) store() store.PersonRef { return store.PersonRef{ID: j.ID
 
 func toDetail(d store.IssueDetail) issueDetailJSON {
 	o := issueDetailJSON{
-		issueJSON: toIssue(d.Issue),
-		SubIssues: each(d.SubIssues, toIssue),
-		Links:     each(d.Links, toLink),
-		Comments:  each(d.Comments, toComment),
-		Relations: each(d.Relations, toRelation),
+		issueJSON:    toIssue(d.Issue),
+		SubIssues:    each(d.SubIssues, toIssue),
+		Links:        each(d.Links, toLink),
+		Comments:     each(d.Comments, toComment),
+		Relations:    each(d.Relations, toRelation),
+		DoingSince:   when(d.DoingSince),
+		DoingSeconds: int64(d.DoingTime / time.Second),
 	}
 	if d.Parent != nil {
 		p := toIssue(*d.Parent)
@@ -249,10 +253,12 @@ func (j issueDetailJSON) store() store.IssueDetail {
 	d := store.IssueDetail{
 		Issue: j.issueJSON.store(),
 		// Sub-issues are read as a list page, which is never nil.
-		SubIssues: each(j.SubIssues, issueJSON.store),
-		Links:     nonEmpty(each(j.Links, linkJSON.store)),
-		Comments:  nonEmpty(each(j.Comments, commentJSON.store)),
-		Relations: nonEmpty(each(j.Relations, relationJSON.store)),
+		SubIssues:  each(j.SubIssues, issueJSON.store),
+		Links:      nonEmpty(each(j.Links, linkJSON.store)),
+		Comments:   nonEmpty(each(j.Comments, commentJSON.store)),
+		Relations:  nonEmpty(each(j.Relations, relationJSON.store)),
+		DoingSince: fromWhen(j.DoingSince),
+		DoingTime:  time.Duration(j.DoingSeconds) * time.Second,
 	}
 	if j.Parent != nil {
 		p := j.Parent.store()

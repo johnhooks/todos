@@ -18,7 +18,7 @@ The store SHALL keep its data in one SQLite file. The file SHALL be `~/.local/sh
 - **THEN** it uses `/tmp/x/test.db` and does not touch the default location
 
 ### Requirement: Schema upgrades
-Opening the store SHALL bring an older database up to the current schema without losing data. Opening a database written by a newer version SHALL fail with `upgrade_needed` and a message that says so, and SHALL leave the file unchanged. An upgrade that cannot be applied to the data, such as two project or label names that become duplicates under the current rules, SHALL fail and leave the file unchanged.
+Opening the store SHALL bring an older database up to the current schema without losing data. Opening a database written by a newer version SHALL fail with `upgrade_needed` and a message that says so, and SHALL leave the file unchanged. An upgrade that cannot be applied to the data, such as two project or label names that become duplicates under the current rules, SHALL fail and leave the file unchanged. An upgrade SHALL keep every record's id, and SHALL NOT let an id already given, to a record since purged too, be given again.
 
 #### Scenario: Older database
 - **WHEN** a database created by an earlier version is opened
@@ -31,6 +31,10 @@ Opening the store SHALL bring an older database up to the current schema without
 #### Scenario: Names that clash under the new rules
 - **WHEN** a database holding projects `Équipe` and `équipe` is upgraded to a version that folds case in any script
 - **THEN** opening fails and the file is not modified
+
+#### Scenario: Ids kept
+- **WHEN** a database whose newest issue was purged is upgraded, and an issue is then added
+- **THEN** every issue keeps its id, and the new issue does not get the purged issue's id
 
 ### Requirement: Adding an issue
 An issue SHALL have a title that is a single non-empty line. Leading and trailing whitespace SHALL be trimmed. Every other field SHALL be optional. A new issue's status SHALL be `open`, or `waiting` when it is added with people to wait on, and its priority none, unless given. Adding SHALL return the issue with its id and its created and updated timestamps.
@@ -52,7 +56,7 @@ An issue SHALL have a title that is a single non-empty line. Leading and trailin
 - **THEN** the stored issue's source is `acme/repo`
 
 ### Requirement: Statuses
-An issue's status SHALL be one of `open`, `waiting`, `done` or `dropped`. Any other value SHALL be rejected. An issue that no longer matters SHALL be `dropped`; deleting is for issues that should not have existed, and is covered by Deleting an issue.
+An issue's status SHALL be one of `open`, `doing`, `waiting`, `done` or `dropped`. Any other value SHALL be rejected. An issue being worked on SHALL be `doing`, as Doing describes. An issue that no longer matters SHALL be `dropped`; deleting is for issues that should not have existed, and is covered by Deleting an issue.
 
 #### Scenario: Unknown status
 - **WHEN** an issue is added or updated with status `blocked`
@@ -116,7 +120,7 @@ An issue MAY be owed to a set of people, given by their ids and replaced as a wh
 - **THEN** it is owed to no one
 
 ### Requirement: Closing and reopening
-Setting an issue to `done` or `dropped` SHALL record when it was closed and SHALL clear any snooze and any pick for today. Setting a closed issue back to `open` or `waiting` SHALL clear the closed time, and SHALL NOT bring back a pick. Moving between `done` and `dropped` SHALL keep the original closed time.
+Setting an issue to `done` or `dropped` SHALL record when it was closed and SHALL clear any snooze and any pick for today. Setting a closed issue back to `open`, `doing` or `waiting` SHALL clear the closed time, and SHALL NOT bring back its earlier pick; setting it to `doing` picks it anew, as Doing describes. Moving between `done` and `dropped` SHALL keep the original closed time.
 
 #### Scenario: Done
 - **WHEN** an open issue is set to `done`
@@ -146,7 +150,7 @@ Due dates and snooze dates SHALL be calendar dates in `YYYY-MM-DD` form, with no
 - **THEN** it has no due date
 
 ### Requirement: Snoozing
-An open or waiting issue MAY be snoozed until a date. A snoozed issue SHALL be left out of lists until that date, judged by the local calendar date of the machine, unless the list asks for snoozed issues. On or after that date it SHALL be listed again without any change to the issue. Snoozing a closed issue SHALL be rejected.
+An open or waiting issue MAY be snoozed until a date. A snoozed issue SHALL be left out of lists until that date, judged by the local calendar date of the machine, unless the list asks for snoozed issues. On or after that date it SHALL be listed again without any change to the issue. Snoozing a closed issue SHALL be rejected, and snoozing a doing issue SHALL be rejected as Doing describes.
 
 #### Scenario: Hidden while snoozed
 - **WHEN** an issue is snoozed until tomorrow and issues are listed today
@@ -218,13 +222,13 @@ A comment SHALL be non-empty markdown text added to an existing issue, stored wi
 - **THEN** it is rejected
 
 ### Requirement: Reading issues
-The store SHALL return a single issue by id with its parent, its project, its direct sub-issues, its labels, its links and its comments, or a not-found error.
+The store SHALL return a single issue by id with its parent, its project, its direct sub-issues, its labels, its links, its comments and its time doing, as Doing describes, or a not-found error.
 
 Listing SHALL take a view (see `list-query`) and return a page of issues. `search` SHALL match its text against title and notes, ignoring case. Ignoring case SHALL apply to letters of any script, here, in the `labels` filter and in the `title` sort. The fields SHALL be:
 
 | Field | Operators | Value |
 |---|---|---|
-| `status` | `is`, `is_not`, `is_any`, `is_none` | `open`, `waiting`, `done`, `dropped` |
+| `status` | `is`, `is_not`, `is_any`, `is_none` | `open`, `doing`, `waiting`, `done`, `dropped` |
 | `priority` | `is`, `is_not`, `is_any`, `is_none` | `urgent`, `high`, `medium`, `low`, `none` |
 | `project_id` | `is`, `is_not`, `is_any`, `is_none` | a project id; null with `is` or `is_not` |
 | `parent_id` | `is`, `is_not`, `is_any`, `is_none` | an issue id, matching its direct sub-issues; null with `is` or `is_not` |
@@ -237,13 +241,13 @@ Listing SHALL take a view (see `list-query`) and return a page of issues. `searc
 | `today` | `is` | `true` for issues picked for today, `false` for the rest |
 | `deleted` | `is` | `true` for deleted issues only, `false` for live issues only |
 
-The defaults SHALL be `status` `is_any` `open` and `waiting`, `snoozed` `is` false and `deleted` `is` false, except that a view with `deleted` `is` true SHALL get no status or snoozed default. Issues SHALL be sortable by `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` (ignoring case) and `id`. The default sort SHALL be `priority` `asc`: `urgent` first and no priority last, then by due date with undated issues after dated ones, then oldest first.
+The defaults SHALL be `status` `is_any` `open`, `doing` and `waiting`, `snoozed` `is` false and `deleted` `is` false, except that a view with `deleted` `is` true SHALL get no status or snoozed default. Issues SHALL be sortable by `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` (ignoring case) and `id`. The default sort SHALL be `priority` `asc`: `urgent` first and no priority last, then by due date with undated issues after dated ones, then oldest first.
 
 Every returned issue SHALL carry its parent id, its project, its labels, who it waits on, who it is owed to, the day it was picked for today when it is, and the number of its direct sub-issues, in total and closed.
 
 #### Scenario: Default list
 - **WHEN** issues are listed with an empty view
-- **THEN** only `open` and `waiting` issues that are not snoozed or deleted are returned
+- **THEN** only `open`, `doing` and `waiting` issues that are not snoozed or deleted are returned
 
 #### Scenario: Text filter
 - **WHEN** issues are listed with the search `rebase`
@@ -291,7 +295,7 @@ Every returned issue SHALL carry its parent id, its project, its labels, who it 
 
 #### Scenario: Snoozed included
 - **WHEN** issues are listed with `snoozed` `is_any` true and false
-- **THEN** open and waiting issues are returned whether or not they are snoozed
+- **THEN** open, doing and waiting issues are returned whether or not they are snoozed
 
 #### Scenario: Today's list
 - **WHEN** issues are listed with `today` `is` true, and open issue 4 is picked, open issue 5 is due today, and open issue 6 is neither
@@ -504,7 +508,7 @@ Who an issue waits on and who it is owed to SHALL each be a set of person ids. A
 - **THEN** it is owed to person 3 once
 
 ### Requirement: Today
-An open or waiting issue MAY be picked for today. Picking SHALL record the local calendar date of the machine as the day it was picked, and picking an issue already picked SHALL keep the day it was first picked. A pick SHALL stay, from one day to the next, until the issue is unpicked, snoozed or closed. Picking and snoozing SHALL each clear the other, and a write that does both SHALL be rejected as `invalid` naming `today` before anything changes. Picking a closed issue SHALL be rejected as `invalid` naming `today`. An issue SHALL be in Today when it is picked, and in no other way: a due date or a snooze SHALL NOT put it there.
+An open, doing or waiting issue MAY be picked for today, and a doing issue SHALL be, as Doing describes. Picking SHALL record the local calendar date of the machine as the day it was picked, and picking an issue already picked SHALL keep the day it was first picked. A pick SHALL stay, from one day to the next, until the issue is unpicked, snoozed or closed; a doing issue SHALL NOT be unpicked or snoozed. Picking and snoozing SHALL each clear the other, and a write that does both SHALL be rejected as `invalid` naming `today` before anything changes. Picking a closed issue SHALL be rejected as `invalid` naming `today`. An issue SHALL be in Today when it is picked, and in no other way: a due date or a snooze SHALL NOT put it there.
 
 #### Scenario: Picking an issue
 - **WHEN** open issue 4 is picked for today on 2026-10-23
@@ -571,3 +575,52 @@ An issue revision SHALL advance for effective issue-field edits, person-role mem
 #### Scenario: Compound duplicate write
 - **WHEN** an open issue is marked a duplicate and automatically dropped in the same write
 - **THEN** both relation endpoints have greater revisions and the source is dropped atomically
+
+### Requirement: Doing
+An issue SHALL be `doing` while it is being worked on. Setting an issue `doing`, when it is added or updated, SHALL pick it for today as Today describes, keeping the day it was first picked, and SHALL clear any snooze. A doing issue SHALL NOT be unpicked or snoozed: either SHALL be rejected as `invalid`, naming `today` or `snoozed_until`, and leave the issue unchanged, so stopping it means setting another status first. Setting a doing issue to `open` or `waiting` SHALL keep its pick; setting it to `done` or `dropped` SHALL clear the pick, as closing does.
+
+The store SHALL read an issue's time doing from history. A stretch SHALL run while the issue is `doing` and not deleted: it SHALL begin with a change that sets the issue's status to `doing`, and end with the next change that sets it to any other status, or with the issue's delete. Restoring an issue that is still `doing` SHALL begin another stretch. An issue read alone SHALL carry when its current stretch began, if it is doing, and its time doing in all: the length of every finished stretch, and of the current one up to the time of the read.
+
+#### Scenario: Starting picks it
+- **WHEN** open issue 4, not picked, is set to `doing` on 2026-10-23
+- **THEN** it is `doing` and in Today, picked on `2026-10-23`
+
+#### Scenario: Starting keeps the first pick
+- **WHEN** issue 4, picked on 2026-10-21, is set to `doing` on 2026-10-23
+- **THEN** it is still picked on `2026-10-21`
+
+#### Scenario: Starting a snoozed issue
+- **WHEN** issue 4, snoozed until next week, is set to `doing`
+- **THEN** it is `doing`, picked for today and no longer snoozed
+
+#### Scenario: Unpicking a doing issue
+- **WHEN** doing issue 4 is unpicked
+- **THEN** the change is rejected as `invalid` naming `today`, and issue 4 is still `doing` and picked
+
+#### Scenario: Snoozing a doing issue
+- **WHEN** doing issue 4 is snoozed until next week
+- **THEN** the change is rejected as `invalid` naming `snoozed_until`, and issue 4 is unchanged
+
+#### Scenario: Pausing
+- **WHEN** doing issue 4 is set to `open`
+- **THEN** it is `open` and still picked
+
+#### Scenario: Time over several stretches
+- **WHEN** issue 4 is set to `doing` at 09:00, `open` at 10:30, `doing` at 14:00 and `done` at 14:45, and is then read
+- **THEN** it carries no current stretch and 2 hours 15 minutes doing in all
+
+#### Scenario: Doing now
+- **WHEN** issue 4 was `doing` for 30 minutes yesterday, is set to `doing` again at 09:00, and is read at 10:00
+- **THEN** it carries a current stretch begun at 09:00 and 1 hour 30 minutes doing in all
+
+#### Scenario: Added as doing
+- **WHEN** an issue is added as `doing` at 09:00 and read at 09:20
+- **THEN** it carries a current stretch begun at 09:00 and 20 minutes doing in all
+
+#### Scenario: Deleted while doing
+- **WHEN** issue 4 is added as `doing` at 09:00, deleted at 10:00 and read at 12:00, then restored at 12:00 and read at 12:30
+- **THEN** it first carries no current stretch and 1 hour doing in all, then a current stretch begun at 12:00 and 1 hour 30 minutes in all
+
+#### Scenario: Never doing
+- **WHEN** an issue that has never been `doing` is read
+- **THEN** it carries no current stretch and no time doing

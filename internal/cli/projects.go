@@ -155,7 +155,7 @@ func (a *app) projectListCmd() *cobra.Command {
 func (a *app) projectShowCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <project>",
-		Short: "Show a project and its open and waiting issues",
+		Short: "Show a project and its open, doing and waiting issues",
 		Args:  args(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, argv []string) error {
 			ctx := cmd.Context()
@@ -362,7 +362,7 @@ func printProjectDetail(w io.Writer, p store.Project, issues []store.Issue) {
 		fmt.Fprintf(w, "\nDescription:\n%s\n", indent(cleanText(p.Description)))
 	}
 	if len(issues) > 0 {
-		fmt.Fprintln(w, "\nOpen and waiting issues:")
+		fmt.Fprintln(w, "\nOpen, doing and waiting issues:")
 		issueRows(&indentWriter{w: w}, issues, false)
 	}
 }

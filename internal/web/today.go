@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,11 +25,22 @@ func (d todayData) Bar() barData {
 	return barData{Name: "Today", Day: d.Day, Count: fmt.Sprintf("%d picked", len(d.Issues))}
 }
 
+// doing and next are the picks of Today's Doing and Next groups, each in the
+// store's order.
+func (d todayData) doing() []issueRow {
+	return slices.DeleteFunc(slices.Clone(d.Issues), func(r issueRow) bool { return !r.Doing })
+}
+
+func (d todayData) next() []issueRow {
+	return slices.DeleteFunc(slices.Clone(d.Issues), func(r issueRow) bool { return r.Doing })
+}
+
 // issueRow is one issue as the issue block shows it.
 type issueRow struct {
 	ID       int64
 	Priority store.Priority // empty when it has none
 	Title    string
+	Doing    bool
 	Details  []detail
 	Links    []linkRow
 	Notes    string
@@ -56,7 +68,8 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	data := todayData{Day: p.now().Format(time.DateOnly)}
+	now := p.now()
+	data := todayData{Day: now.Format(time.DateOnly)}
 	colors := map[int64]store.ProjectColor{}
 	for _, is := range picks.Items {
 		d, err := p.svc.GetIssue(r.Context(), is.ID)
@@ -79,13 +92,19 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 			}
 			colors[d.ProjectID] = proj.Color
 		}
-		data.Issues = append(data.Issues, newIssueRow(d, data.Day, colors[d.ProjectID]))
+		data.Issues = append(data.Issues, newIssueRow(d, now, colors[d.ProjectID]))
 	}
 	render(w, r, http.StatusOK, todayPage(data))
 }
 
-func newIssueRow(d store.IssueDetail, today string, color store.ProjectColor) issueRow {
-	row := issueRow{ID: d.ID, Title: d.Title, Notes: d.Notes, Details: details(d.Issue, today, color)}
+// newIssueRow is d as a row on now's day. A doing issue's details start with
+// since when it has been doing.
+func newIssueRow(d store.IssueDetail, now time.Time, color store.ProjectColor) issueRow {
+	row := issueRow{ID: d.ID, Title: d.Title, Notes: d.Notes, Doing: d.Status == store.StatusDoing,
+		Details: details(d.Issue, now.Format(time.DateOnly), color)}
+	if !d.DoingSince.IsZero() {
+		row.Details = append([]detail{{Text: "doing since " + since(d.DoingSince, now)}}, row.Details...)
+	}
 	if d.Priority != store.PriorityNone {
 		row.Priority = d.Priority
 	}
@@ -129,6 +148,15 @@ func details(is store.Issue, today string, color store.ProjectColor) []detail {
 	add(len(is.Labels) > 0, "", "labels %s", strings.Join(is.Labels, " "))
 	add(len(blockers) > 0, "alert", "blocked by %s", strings.Join(blockers, " "))
 	return d
+}
+
+// since is t on the page's clock, with its date only when it is not now's.
+func since(t, now time.Time) string {
+	t = t.In(now.Location())
+	if t.Format(time.DateOnly) == now.Format(time.DateOnly) {
+		return t.Format("15:04")
+	}
+	return t.Format("2006-01-02 15:04")
 }
 
 func names(refs []store.PersonRef) string {

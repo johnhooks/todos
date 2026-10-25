@@ -100,7 +100,7 @@ A list's default filters SHALL be part of its definition. Each default SHALL app
 
 #### Scenario: Replacing a default
 - **WHEN** issues are listed with `status` `is_any` `done` and `dropped`
-- **THEN** closed issues are returned and the default of open and waiting does not apply
+- **THEN** closed issues are returned and the default of open, doing and waiting does not apply
 
 ### Requirement: Sorting
 A list SHALL have a default sort used when the view has none. A sort SHALL place records with an empty sort field last in either direction, and SHALL break ties by id in the sort's direction, so the order is the same on every read of unchanged data.
@@ -145,7 +145,7 @@ A list SHALL return its items together with the total number of records the view
 
 #### Scenario: Defaults shown
 - **WHEN** issues are listed with an empty view
-- **THEN** the returned view holds the filters `status` `is_any` `open` and `waiting`, `snoozed` `is` false and `deleted` `is` false, and the sort `priority` `asc`
+- **THEN** the returned view holds the filters `status` `is_any` `open`, `doing` and `waiting`, `snoozed` `is` false and `deleted` `is` false, and the sort `priority` `asc`
 
 #### Scenario: Huge per_page
 - **WHEN** 3 issues match and `per_page` is 9223372036854775807

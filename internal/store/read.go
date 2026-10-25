@@ -22,6 +22,10 @@ type IssueDetail struct {
 	Links     []Link
 	Comments  []Comment
 	Relations []Relation
+	// DoingSince is when the current stretch of doing began, zero when the
+	// issue is not doing; DoingTime sums every stretch, the current one to now.
+	DoingSince time.Time
+	DoingTime  time.Duration
 }
 
 const (
@@ -122,6 +126,9 @@ func (s *Store) GetIssue(ctx context.Context, id int64) (_ IssueDetail, err erro
 		return fail(err)
 	}
 	if d.Relations, err = s.relationsFor(ctx, id); err != nil {
+		return fail(err)
+	}
+	if d.DoingSince, d.DoingTime, err = s.doingTime(ctx, id); err != nil {
 		return fail(err)
 	}
 	return d, nil

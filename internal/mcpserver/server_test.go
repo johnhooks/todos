@@ -245,9 +245,16 @@ func TestServingScenarios(t *testing.T) {
 	t.Run("Pick rule sent", func(t *testing.T) {
 		res, _ := e.initialize()
 		text, _ := res["instructions"].(string)
-		for _, word := range []string{"today", "only when the owner asks"} {
-			if !strings.Contains(text, word) {
-				t.Errorf("the instructions do not say %q", word)
+		// The rule is one sentence, naming both ways of putting an item in Today.
+		var rule string
+		for sentence := range strings.SplitSeq(text, ". ") {
+			if strings.Contains(sentence, "only when the owner asks") {
+				rule = sentence
+			}
+		}
+		for _, word := range []string{"today", "doing"} {
+			if !strings.Contains(rule, word) {
+				t.Errorf("the pick rule %q does not name %s", rule, word)
 			}
 		}
 	})

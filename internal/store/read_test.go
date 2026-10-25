@@ -124,6 +124,27 @@ func listFixture(t *testing.T) (*Store, *clock, map[string]Issue) {
 	return s, c, m
 }
 
+// Default list and Defaults shown: doing is live, so the defaults hold it
+// beside open and waiting.
+func TestDefaultListHoldsDoing(t *testing.T) {
+	t.Parallel()
+	s, c := newTestStore(t)
+	open := mustAdd(t, s, NewIssue{Title: "Open"})
+	c.advance(time.Minute)
+	doing := mustAdd(t, s, NewIssue{Title: "Doing", Status: StatusDoing})
+	mustAdd(t, s, NewIssue{Title: "Done", Status: StatusDone})
+	page, err := s.ListIssues(context.Background(), query.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(page.Items), []int64{open.ID, doing.ID}; !reflect.DeepEqual(got, want) {
+		t.Errorf("default list = %v, want %v", got, want)
+	}
+	if got, want := page.View.Filters[0], query.IsAny("status", []string{"open", "doing", "waiting"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("status default = %+v, want %+v", got, want)
+	}
+}
+
 func TestListIssueFilters(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

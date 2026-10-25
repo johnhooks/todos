@@ -51,7 +51,7 @@ A tool's arguments SHALL be a JSON object holding only the keys its input schema
 
 #### Scenario: Default list
 - **WHEN** `list_todos` is called with no arguments
-- **THEN** it returns the open and waiting issues that are neither snoozed nor deleted, and the view as applied holds those defaults as filters
+- **THEN** it returns the open, doing and waiting issues that are neither snoozed nor deleted, and the view as applied holds those defaults as filters
 
 #### Scenario: Two filters
 - **WHEN** `list_todos` is called with a view holding filters `status` `is` `waiting` and `person` `is` 3
@@ -107,7 +107,7 @@ A refused or failed call SHALL answer a tool result marked as an error, not a pr
 - **THEN** it answers a tool error with code `internal`, its message does not contain the error's text, and the log holds the cause and `list_todos`
 
 ### Requirement: Instructions
-The server SHALL send instructions when a client initializes, saying that the list holds the owner's follow-ups, that `list_todos` takes a view and starts from open and waiting issues, and that `get_todo` returns an issue with everything connected to it. The instructions SHALL also give the capture rule: add an item when the owner commits to a follow-up, or when a session leaves something the owner must do later; look first for an existing item by its link, including open, waiting, done and dropped issues, snoozed or not, by overriding both status and snoozed defaults; link where the item came from; give a one-line title that says what to do; set `waiting_on` to the people the next move belongs to when it belongs to someone else; give the session's repository or directory as `source`; pass the `revision` last read as `if_revision`, and on `issue_stale` read the issue again and re-evaluate the intended edit before retrying; never merely replace the precondition on an unchanged stale payload; never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more; and pick an item for today with `today` only when the owner asks. They SHALL also give the people rule: `waiting_on` and `owed_to` take person ids, so find each person with `list_people` first; before adding someone, look them up with `list_people` by email or another id, and add them with `add_person` only when no one matches; add an id with `update_person` when a session learns it, giving that service's whole list with the new id in it; and when changing a person's notes or ids, pass the `revision` last read as `if_revision`, and on `person_stale` read the person again and re-evaluate the intended edit before retrying; never merely replace the precondition on an unchanged stale payload.
+The server SHALL send instructions when a client initializes, saying that the list holds the owner's follow-ups, that `list_todos` takes a view and starts from open, doing and waiting issues, and that `get_todo` returns an issue with everything connected to it. The instructions SHALL also give the capture rule: add an item when the owner commits to a follow-up, or when a session leaves something the owner must do later; look first for an existing item by its link, including open, doing, waiting, done and dropped issues, snoozed or not, by overriding both status and snoozed defaults; link where the item came from; give a one-line title that says what to do; set `waiting_on` to the people the next move belongs to when it belongs to someone else; give the session's repository or directory as `source`; pass the `revision` last read as `if_revision`, and on `issue_stale` read the issue again and re-evaluate the intended edit before retrying; never merely replace the precondition on an unchanged stale payload; never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more; and pick an item for today with `today`, or set it `doing`, only when the owner asks. They SHALL also give the people rule: `waiting_on` and `owed_to` take person ids, so find each person with `list_people` first; before adding someone, look them up with `list_people` by email or another id, and add them with `add_person` only when no one matches; add an id with `update_person` when a session learns it, giving that service's whole list with the new id in it; and when changing a person's notes or ids, pass the `revision` last read as `if_revision`, and on `person_stale` read the person again and re-evaluate the intended edit before retrying; never merely replace the precondition on an unchanged stale payload.
 
 #### Scenario: Instructions sent
 - **WHEN** a client initializes at `/mcp`
@@ -123,7 +123,7 @@ The server SHALL send instructions when a client initializes, saying that the li
 
 #### Scenario: Pick rule sent
 - **WHEN** a client initializes at `/mcp`
-- **THEN** the instructions name `today` and say to pick only when the owner asks
+- **THEN** the instructions name `today` and `doing`, and say to pick an item or set it doing only when the owner asks
 
 ### Requirement: Tool log
 Each tool call SHALL be logged once when it finishes, in the log beside the database, with the tool's name, its outcome, `ok` or the error code, and its duration. The log SHALL NOT hold a call's arguments or its result.

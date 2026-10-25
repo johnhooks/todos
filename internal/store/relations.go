@@ -90,8 +90,8 @@ func (r relationRow) phrase(issue int64) string {
 }
 
 // AddRelation relates issueID to otherID as kind, read from issueID's side:
-// blocks, blocked_by, related or duplicate_of. Marking an open or waiting
-// issue a duplicate drops it in the same write.
+// blocks, blocked_by, related or duplicate_of. Marking an issue that is not
+// closed a duplicate drops it in the same write.
 func (s *Store) AddRelation(ctx context.Context, issueID int64, kind RelationKind, otherID int64) error {
 	return s.write(ctx, "add_relation", func(tx *sql.Tx, now string) (bool, error) {
 		rel, err := toRow(issueID, kind, otherID)
@@ -250,7 +250,7 @@ func checkDuplicate(ctx context.Context, tx *sql.Tx, rel relationRow) error {
 	return nil
 }
 
-// dropDuplicate drops an open or waiting duplicate the way an update would,
+// dropDuplicate drops a duplicate that is not closed the way an update would,
 // so closed time, snooze and a pick for today follow the same rules.
 func dropDuplicate(ctx context.Context, tx *sql.Tx, id int64, now, today string) error {
 	old, err := liveIssue(ctx, tx, id)
@@ -301,9 +301,9 @@ func (s *Store) relationsFor(ctx context.Context, id int64) ([]Relation, error) 
 	return out, nil
 }
 
-// blocking is the SQL condition for a live blocker that is still open or
-// waiting; b is the blocker and r its relation.
-const blocking = `r.kind = 'blocks' AND b.deleted_at IS NULL AND b.status IN ('open','waiting')`
+// blocking is the SQL condition for a live blocker that is not done or
+// dropped; b is the blocker and r its relation.
+const blocking = `r.kind = 'blocks' AND b.deleted_at IS NULL AND b.status NOT IN ('done','dropped')`
 
 // blockersFor returns the ids of the issues currently blocking each of ids.
 func (s *Store) blockersFor(ctx context.Context, ids []int64) (map[int64][]int64, error) {

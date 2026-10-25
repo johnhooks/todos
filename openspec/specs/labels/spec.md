@@ -37,10 +37,10 @@ Adding a label to an issue SHALL create the label if it does not exist. An issue
 - **THEN** issue 4 no longer carries it and the label still exists
 
 ### Requirement: Listing labels
-The store SHALL list every label with the number of open and waiting issues carrying it, not counting deleted issues, ordered by name.
+The store SHALL list every label with the number of open, doing and waiting issues carrying it, not counting deleted issues, ordered by name.
 
 #### Scenario: Counts
-- **WHEN** `review` is on two open issues and one done issue
+- **WHEN** `review` is on an open issue, a doing issue and a done issue
 - **THEN** it is listed with a count of 2
 
 #### Scenario: Deleted issue not counted

@@ -10,8 +10,8 @@ import (
 	"todos/internal/store"
 )
 
-// statusCmd builds done, drop and reopen: each id is its own write, so one
-// failure does not stop the rest.
+// statusCmd builds start, done, drop and reopen: each id is its own write, so
+// one failure does not stop the rest.
 func (a *app) statusCmd(name, short string, status store.Status) *cobra.Command {
 	return &cobra.Command{
 		Use:   name + " <id>...",

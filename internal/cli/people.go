@@ -29,8 +29,8 @@ type personOut struct {
 	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
 }
 
-// personDetailOut is a person with the open and waiting issues that wait on
-// them or are owed to them.
+// personDetailOut is a person with the open, doing and waiting issues that
+// wait on them or are owed to them.
 type personDetailOut struct {
 	personOut
 	Issues []issueOut `json:"issues"`
@@ -385,7 +385,7 @@ func printPersonDetail(w io.Writer, p store.Person, issues []store.Issue) {
 		fmt.Fprintf(w, "\nPrivate notes:\n%s\n", indent(cleanText(p.PrivateNotes)))
 	}
 	if len(issues) > 0 {
-		fmt.Fprintln(w, "\nOpen and waiting issues:")
+		fmt.Fprintln(w, "\nOpen, doing and waiting issues:")
 		issueRows(&indentWriter{w: w}, issues, false)
 	}
 }

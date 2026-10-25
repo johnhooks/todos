@@ -3,7 +3,7 @@
 ### Requirement: Doing
 An issue SHALL be `doing` while it is being worked on. Setting an issue `doing`, when it is added or updated, SHALL pick it for today as Today describes, keeping the day it was first picked, and SHALL clear any snooze. A doing issue SHALL NOT be unpicked or snoozed: either SHALL be rejected as `invalid`, naming `today` or `snoozed_until`, and leave the issue unchanged, so stopping it means setting another status first. Setting a doing issue to `open` or `waiting` SHALL keep its pick; setting it to `done` or `dropped` SHALL clear the pick, as closing does.
 
-The store SHALL read an issue's time doing from history. A stretch SHALL begin with a change that sets the issue's status to `doing` and end with the next change that sets it to any other status. An issue read alone SHALL carry when its current stretch began, if it is doing, and its time doing in all: the length of every finished stretch, and of the current one up to the time of the read.
+The store SHALL read an issue's time doing from history. A stretch SHALL run while the issue is `doing` and not deleted: it SHALL begin with a change that sets the issue's status to `doing`, and end with the next change that sets it to any other status, or with the issue's delete. Restoring an issue that is still `doing` SHALL begin another stretch. An issue read alone SHALL carry when its current stretch began, if it is doing, and its time doing in all: the length of every finished stretch, and of the current one up to the time of the read.
 
 #### Scenario: Starting picks it
 - **WHEN** open issue 4, not picked, is set to `doing` on 2026-10-23
@@ -40,6 +40,10 @@ The store SHALL read an issue's time doing from history. A stretch SHALL begin w
 #### Scenario: Added as doing
 - **WHEN** an issue is added as `doing` at 09:00 and read at 09:20
 - **THEN** it carries a current stretch begun at 09:00 and 20 minutes doing in all
+
+#### Scenario: Deleted while doing
+- **WHEN** issue 4 is added as `doing` at 09:00, deleted at 10:00 and read at 12:00, then restored at 12:00 and read at 12:30
+- **THEN** it first carries no current stretch and 1 hour doing in all, then a current stretch begun at 12:00 and 1 hour 30 minutes in all
 
 #### Scenario: Never doing
 - **WHEN** an issue that has never been `doing` is read

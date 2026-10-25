@@ -97,7 +97,7 @@ func TestDesignPage(t *testing.T) {
 		variations := between(molecules, `<ul class="design__rows">`, `<h2 `)
 		bars := strings.Split(between(molecules, `<h3 class="design__label">Bar</h3>`, `<h3 `), `<header class="bar">`)[1:]
 		panels := strings.Split(organisms, `<section class="today">`)
-		if len(panels) != 3 || len(bars) != 2 {
+		if len(panels) != 4 || len(bars) != 2 {
 			t.Fatalf("%d Today panels and %d bars:\n%s", len(panels)-1, len(bars), a.body)
 		}
 		got := rows(variations)
@@ -146,14 +146,18 @@ func TestDesignPage(t *testing.T) {
 			{"overdue due date", detail("alert", "due ")},
 			{"blocked by another issue", detail("alert", "blocked by ")},
 			{"carried over", detail("", "picked "+day.AddDate(0, 0, -1).Format("2006-01-02")+"</li>")},
+			{"doing since a time today", detail("", "doing since 09:12</li>")},
+			{"doing since an earlier day", detail("", "doing since "+day.AddDate(0, 0, -1).Format("2006-01-02")+" 16:10</li>")},
 			{"project with its colour", detail("", `<span class="project-color project-color--`)},
 			{"labels", detail("", "labels ")},
 			{"web link", strings.Contains(variations, `<a class="issue__link" href="`)},
 			{"file link", strings.Contains(variations, `<span class="issue__link issue__link--file">`)},
 			{"notes", strings.Contains(variations, `<details class="issue__notes">`)},
-			{"Today panel with picks", len(rows(panels[1])) > 0},
-			{"Today panel with nothing picked", strings.Contains(panels[2], `<p class="today__empty">Nothing is picked for today.</p>`)},
-			{"error panel", strings.Contains(panels[2], `<section class="problem">`)},
+			{"Today panel with picks", len(rows(panels[1])) > 0 && !strings.Contains(panels[1], "today__heading")},
+			{"Today panel with picks doing and next", strings.Contains(panels[2], `<h2 class="today__heading">Doing</h2>`) &&
+				strings.Contains(panels[2], `<h2 class="today__heading">Next</h2>`)},
+			{"Today panel with nothing picked", strings.Contains(panels[3], `<p class="today__empty">Nothing is picked for today.</p>`)},
+			{"error panel", strings.Contains(panels[3], `<section class="problem">`)},
 		}
 		// The design page draws only the icons in icons, so an icon declared and
 		// left out of it would go unchecked.

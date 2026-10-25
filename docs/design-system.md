@@ -145,7 +145,9 @@ internal/web/
   its details, never by changing the row's own background or edges, which reads as
   a pressed button, or by boxing a detail, which clutters the line. Waiting and the
   people waited on are in the waiting colour; an overdue due date and what blocks
-  the issue are in the alert colour; the project carries its colour. Notes, text a
+  the issue are in the alert colour; the project carries its colour. A doing
+  issue's details start with since when it has been doing, in plain text, as the
+  Doing heading already says what it is. Notes, text a
   person wrote, are plain on the row and keep their line breaks; no box or
   background, which would make a card inside the row.
 
@@ -154,7 +156,9 @@ internal/web/
 - **Panel** (`today`, `problem`): a `<section>` on the surface with panel corners,
   inset from the frame by `--space-2`. Today is its bar, then its rows on the view or
   a muted message saying nothing is picked; the error panel sits on the view, since
-  its message is muted.
+  its message is muted. When any pick is doing, Today's rows fall into two groups,
+  Doing and Next, each under a heading on the surface, in the text colour since muted
+  text does not read there; with nothing doing there are no headings.
 
 **Pages** fill the layout with a title and their content, drawing organisms.
 

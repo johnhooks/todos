@@ -234,6 +234,7 @@ func TestReadingProjects(t *testing.T) {
 	for _, in := range []NewIssue{
 		{Title: "open"},
 		{Title: "waiting", Status: StatusWaiting, WaitingOn: []int64{qa}},
+		{Title: "doing", Status: StatusDoing},
 		{Title: "done", Status: StatusDone},
 		{Title: "dropped", Status: StatusDropped},
 	} {
@@ -244,8 +245,9 @@ func TestReadingProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.OpenIssues != 2 || got.ClosedIssues != 2 {
-		t.Errorf("open %d closed %d, want 2 and 2", got.OpenIssues, got.ClosedIssues)
+	// Doing counts as open.
+	if got.OpenIssues != 3 || got.ClosedIssues != 2 {
+		t.Errorf("open %d closed %d, want 3 and 2", got.OpenIssues, got.ClosedIssues)
 	}
 }
 

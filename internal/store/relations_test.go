@@ -194,6 +194,9 @@ func TestDuplicates(t *testing.T) {
 			mustRoster(t, s)
 			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusWaiting), WaitingOn: &[]int64{qa}})
 		}, issue: 1, other: 2, wantStatus: StatusDropped},
+		{name: "Marking a doing issue a duplicate", setup: func(s *Store) {
+			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusDoing)})
+		}, issue: 1, other: 2, wantStatus: StatusDropped},
 		{name: "done issue stays done", setup: func(s *Store) {
 			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusDone)})
 		}, issue: 1, other: 2, wantStatus: StatusDone},
@@ -227,6 +230,9 @@ func TestDuplicates(t *testing.T) {
 			}
 			if is.Status.closed() && is.ClosedAt.IsZero() {
 				t.Error("closed issue has no closed time")
+			}
+			if is.Status.closed() && is.TodaySince != "" {
+				t.Errorf("closed issue still picked on %s", is.TodaySince)
 			}
 		})
 	}
@@ -293,6 +299,10 @@ func TestBlockedIssues(t *testing.T) {
 			relate(t, s, 1, RelationBlocks, 2)
 			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusDone)})
 		}, wantFree: []string{"2 []", "3 []", "4 []"}},
+		{name: "doing blocker", setup: func(s *Store) {
+			relate(t, s, 1, RelationBlocks, 2)
+			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusDoing)})
+		}, wantBlocked: []string{"2 [1]"}, wantFree: []string{"1 []", "3 []", "4 []"}},
 		{name: "blocker waiting", setup: func(s *Store) {
 			relate(t, s, 1, RelationBlocks, 2)
 			mustRoster(t, s)

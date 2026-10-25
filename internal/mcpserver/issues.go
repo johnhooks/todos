@@ -60,7 +60,7 @@ func issueProps() map[string]any {
 	return map[string]any{
 		"title":    map[string]any{"type": "string", "description": "One line that says what to do."},
 		"notes":    map[string]any{"type": "string", "description": "Detail the title leaves out."},
-		"status":   map[string]any{"type": "string", "enum": store.Statuses(), "description": "waiting needs waiting_on; done and dropped close the issue."},
+		"status":   map[string]any{"type": "string", "enum": store.Statuses(), "description": "doing picks it for today; waiting needs waiting_on; done and dropped close the issue."},
 		"priority": map[string]any{"type": "string", "enum": store.Priorities()},
 		"waiting_on": map[string]any{"type": "array", "items": personID,
 			"description": "The ids of the people the next move belongs to, from list_people; only on a waiting issue."},
@@ -68,7 +68,7 @@ func issueProps() map[string]any {
 			"description": "The ids of the people the outcome is owed to, from list_people."},
 		"due_on":        map[string]any{"type": "string", "format": "date", "description": "When it is due, YYYY-MM-DD."},
 		"snoozed_until": map[string]any{"type": "string", "format": "date", "description": "Out of the default list until this date, YYYY-MM-DD."},
-		"today":         map[string]any{"type": "boolean", "description": "true picks it for today and false takes it out; only when the owner asks."},
+		"today":         map[string]any{"type": "boolean", "description": "true picks it for today and false takes it out, which a doing issue refuses; only when the owner asks."},
 		"parent_id":     map[string]any{"type": "integer", "minimum": 1, "description": "The parent issue's id, making this a sub-issue."},
 		"project":       map[string]any{"type": "string", "description": "An existing project's name; no project is ever created here."},
 		"reason":        reasonProp,
@@ -82,7 +82,7 @@ var reasonProp = map[string]any{"type": "string", "description": "Why, in one li
 var addTodoTool = &mcp.Tool{
 	Name: "add_todo",
 	Description: "Add an issue to the owner's todo list, with its links, in one write. Look for an existing item by " +
-		"its link first, with list_todos filtering on link, status is_any [open, waiting, done, dropped] and snoozed is_any [true, false]. Without project, a " +
+		"its link first, with list_todos filtering on link, status is_any [open, doing, waiting, done, dropped] and snoozed is_any [true, false]. Without project, a " +
 		"sub-issue takes its parent's. " +
 		"Answers with the issue as get_todo reads it.",
 	InputSchema: addSchema(),
@@ -91,7 +91,7 @@ var addTodoTool = &mcp.Tool{
 
 func addSchema() json.RawMessage {
 	props := issueProps()
-	props["status"].(map[string]any)["description"] = "open, or waiting when waiting_on is given; done and dropped close the issue."
+	props["status"].(map[string]any)["description"] = "open, or waiting when waiting_on is given; doing picks it for today; done and dropped close the issue."
 	props["source"] = map[string]any{"type": "string", "description": "Where it was captured: the session's repository or directory."}
 	props["links"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 		"description": "URLs or absolute paths it came from: pull requests, tickets, threads, files."}
@@ -294,7 +294,7 @@ var listTodosTool = &mcp.Tool{
 
 func listDescription() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `List issues on the owner's todo list. With no view it returns the open and waiting issues that are neither snoozed nor deleted, most urgent first, %[1]d to a page. A view narrows, searches, sorts and pages the list:
+	fmt.Fprintf(&b, `List issues on the owner's todo list. With no view it returns the open, doing and waiting issues that are neither snoozed nor deleted, most urgent first, %[1]d to a page. A view narrows, searches, sorts and pages the list:
 - search: text found in titles and notes.
 - filters: a list of {field, operator, value}, all applied together. A filter on status, snoozed or deleted replaces that default.
 - sort: {field, direction}, direction asc or desc, by `+strings.Join(issueSorts, ", ")+`.

@@ -18,13 +18,21 @@ type Status string
 
 const (
 	StatusOpen    Status = "open"
+	StatusDoing   Status = "doing"
 	StatusWaiting Status = "waiting"
 	StatusDone    Status = "done"
 	StatusDropped Status = "dropped"
 )
 
 // Statuses is every status, in the order lists and messages give them.
-func Statuses() []Status { return []Status{StatusOpen, StatusWaiting, StatusDone, StatusDropped} }
+func Statuses() []Status {
+	return []Status{StatusOpen, StatusDoing, StatusWaiting, StatusDone, StatusDropped}
+}
+
+// liveStatuses are the statuses an issue is not closed in.
+func liveStatuses() []Status {
+	return slices.DeleteFunc(Statuses(), Status.closed)
+}
 
 func (s Status) valid() bool { return slices.Contains(Statuses(), s) }
 
@@ -76,10 +84,10 @@ type Issue struct {
 	Source              string
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
-	ClosedAt            time.Time // zero while open or waiting
+	ClosedAt            time.Time // zero until done or dropped
 	DeletedAt           time.Time // zero while live
 	Labels              []string
-	BlockedBy           []int64 // live open or waiting issues that block it
+	BlockedBy           []int64 // live issues not done or dropped that block it
 	SubIssueCount       int     // live sub-issues
 	SubIssueClosedCount int
 }
@@ -150,6 +158,7 @@ type explicit struct {
 	waitingOn bool
 	snooze    bool
 	today     bool
+	unpick    bool
 }
 
 func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
@@ -298,6 +307,7 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 			waitingOn: p.WaitingOn != nil && len(*p.WaitingOn) > 0,
 			snooze:    p.SnoozedUntil != nil && *p.SnoozedUntil != "",
 			today:     p.Today != nil && *p.Today,
+			unpick:    p.Today != nil && !*p.Today,
 		}
 		if err := applyIssueRules(&old, &row, false, exp, now, s.today()); err != nil {
 			return false, err
@@ -367,7 +377,7 @@ func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now, today st
 		return err
 	}
 	if !row.Status.valid() {
-		return errs.Field("status", "Status must be open, waiting, done or dropped.")
+		return errs.Field("status", "Status must be open, doing, waiting, done or dropped.")
 	}
 	if row.Source, err = setLine(isNew, old.Source, "source", "Source", row.Source, false); err != nil {
 		return err
@@ -412,6 +422,17 @@ func applyIssueRules(old, row *issueRow, isNew bool, exp explicit, now, today st
 		return nil
 	}
 	row.ClosedAt = ""
+	// Doing is part of today: starting picks the issue, and it stays picked
+	// until it is set to another status.
+	if row.Status == StatusDoing {
+		switch {
+		case exp.unpick:
+			return errs.Field("today", "A doing issue stays picked for today; set it to open to unpick it.")
+		case exp.snooze:
+			return errs.Field("snoozed_until", "A doing issue cannot be snoozed; set it to open first.")
+		}
+		exp.today = true
+	}
 	switch {
 	case exp.today:
 		// The first day is kept, so a pick that carries over says since when.
