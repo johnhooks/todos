@@ -17,6 +17,7 @@ import (
 // times are null; empty text is "". Each type converts both ways.
 
 type issueJSON struct {
+	Revision            int64           `json:"revision"`
 	ID                  int64           `json:"id"`
 	ParentID            *int64          `json:"parent_id"`
 	ProjectID           *int64          `json:"project_id"`
@@ -98,6 +99,7 @@ type projectJSON struct {
 }
 
 type personJSON struct {
+	Revision     int64      `json:"revision"`
 	ID           int64      `json:"id"`
 	Name         string     `json:"name"`
 	Email        []string   `json:"email"`
@@ -200,7 +202,7 @@ func each[T, U any](s []T, f func(T) U) []U {
 
 func toIssue(is store.Issue) issueJSON {
 	return issueJSON{
-		ID: is.ID, ParentID: nullID(is.ParentID), ProjectID: nullID(is.ProjectID), Project: is.ProjectName,
+		Revision: is.Revision, ID: is.ID, ParentID: nullID(is.ParentID), ProjectID: nullID(is.ProjectID), Project: is.ProjectName,
 		Title: is.Title, Notes: is.Notes, Status: string(is.Status), Priority: string(is.Priority),
 		WaitingOn: each(is.WaitingOn, toPersonRef), OwedTo: each(is.OwedTo, toPersonRef), DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
 		TodaySince: is.TodaySince,
@@ -213,7 +215,7 @@ func toIssue(is store.Issue) issueJSON {
 
 func (j issueJSON) store() store.Issue {
 	return store.Issue{
-		ID: j.ID, ParentID: fromID(j.ParentID), ProjectID: fromID(j.ProjectID), ProjectName: j.Project,
+		Revision: j.Revision, ID: j.ID, ParentID: fromID(j.ParentID), ProjectID: fromID(j.ProjectID), ProjectName: j.Project,
 		Title: j.Title, Notes: j.Notes, Status: store.Status(j.Status), Priority: store.Priority(j.Priority),
 		WaitingOn: nonEmpty(each(j.WaitingOn, personRefJSON.store)), OwedTo: nonEmpty(each(j.OwedTo, personRefJSON.store)),
 		DueOn: j.DueOn, SnoozedUntil: j.SnoozedUntil, TodaySince: j.TodaySince,
@@ -311,14 +313,14 @@ func (j projectJSON) store() store.Project {
 
 func toPerson(p store.Person) personJSON {
 	return personJSON{
-		ID: p.ID, Name: p.Name, Email: list(p.Emails), GitHub: list(p.GitHubLogins), LinearID: list(p.LinearIDs), SlackID: list(p.SlackIDs),
+		Revision: p.Revision, ID: p.ID, Name: p.Name, Email: list(p.Emails), GitHub: list(p.GitHubLogins), LinearID: list(p.LinearIDs), SlackID: list(p.SlackIDs),
 		Notes: p.Notes, PrivateNotes: p.PrivateNotes, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(), DeletedAt: when(p.DeletedAt),
 	}
 }
 
 func (j personJSON) store() store.Person {
 	return store.Person{
-		ID: j.ID, Name: j.Name, Emails: nonEmpty(j.Email), GitHubLogins: nonEmpty(j.GitHub), LinearIDs: nonEmpty(j.LinearID),
+		Revision: j.Revision, ID: j.ID, Name: j.Name, Emails: nonEmpty(j.Email), GitHubLogins: nonEmpty(j.GitHub), LinearIDs: nonEmpty(j.LinearID),
 		SlackIDs: nonEmpty(j.SlackID), Notes: j.Notes, PrivateNotes: j.PrivateNotes,
 		CreatedAt: j.CreatedAt.UTC(), UpdatedAt: j.UpdatedAt.UTC(), DeletedAt: fromWhen(j.DeletedAt),
 	}

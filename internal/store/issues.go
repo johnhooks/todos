@@ -59,6 +59,7 @@ func priorityNumber(p Priority) (int, error) {
 }
 
 type Issue struct {
+	Revision            int64
 	ID                  int64
 	ParentID            int64
 	ProjectID           int64
@@ -121,7 +122,7 @@ type IssuePatch struct {
 	Today        *bool
 	ParentID     *int64
 	ProjectID    *int64
-	IfUpdatedAt  *time.Time
+	IfRevision   *int64
 }
 
 // issueRow is the stored form of an issue, comparable so updates can diff it.
@@ -249,8 +250,8 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 		}
 		// Checked before the patch, so a stale patch that would change nothing
 		// is still refused.
-		if p.IfUpdatedAt != nil {
-			if err := unchangedSince(ctx, tx, id, *p.IfUpdatedAt); err != nil {
+		if p.IfRevision != nil {
+			if err := unchangedSince(ctx, tx, id, *p.IfRevision); err != nil {
 				return false, err
 			}
 		}
@@ -325,23 +326,24 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 	return s.issue(ctx, id)
 }
 
-// unchangedSince refuses a write to an issue whose updated time is no longer
-// read, compared to the second as it is stored. Any write that touches the
-// issue moves that time, a comment or a link included.
-func unchangedSince(ctx context.Context, tx *sql.Tx, id int64, read time.Time) error {
-	var updated string
-	if err := tx.QueryRowContext(ctx, `SELECT updated_at FROM issues WHERE id = ?`, id).Scan(&updated); err != nil {
+// unchangedSince compares under the writer lock held by Store.write.
+func unchangedSince(ctx context.Context, tx *sql.Tx, id int64, read int64) error {
+	if err := CheckRevision(read); err != nil {
+		return err
+	}
+	var revision int64
+	if err := tx.QueryRowContext(ctx, `SELECT revision FROM issues WHERE id = ?`, id).Scan(&revision); err != nil {
 		return fmt.Errorf("could not load issue, %w", err)
 	}
-	if formatTime(read) != updated {
-		return errs.NewField(errs.IssueStale, "if_updated_at", fmt.Sprintf("Issue %d has changed since it was read; read it again.", id))
+	if read != revision {
+		return errs.NewField(errs.IssueStale, "if_revision", fmt.Sprintf("Issue %d has changed since it was read; read it again and re-evaluate the edit.", id))
 	}
 	return nil
 }
 
 // saveIssue stores row over old and records the fields that changed.
 func saveIssue(ctx context.Context, tx *sql.Tx, id int64, old, row issueRow, now string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE issues SET
+	_, err := tx.ExecContext(ctx, `UPDATE issues SET revision = revision + 1,
 		parent_id = ?, project_id = ?, title = ?, notes = ?, status = ?, priority = ?,
 		due_on = ?, snoozed_until = ?, today_since = ?, updated_at = ?, closed_at = ?
 		WHERE id = ?`,
@@ -614,7 +616,7 @@ func savePeople(ctx context.Context, tx *sql.Tx, id int64, old, row issueRow) er
 }
 
 func touchIssue(ctx context.Context, tx *sql.Tx, id int64, now string) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE issues SET updated_at = ? WHERE id = ?`, now, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE issues SET revision = revision + 1, updated_at = ? WHERE id = ?`, now, id); err != nil {
 		return fmt.Errorf("could not touch issue, %w", err)
 	}
 	return nil

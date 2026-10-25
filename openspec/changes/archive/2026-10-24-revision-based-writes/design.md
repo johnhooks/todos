@@ -55,6 +55,7 @@ Keep post-write reads as the existing result semantics: another committed writer
 
 - A missed direct SQL or cascading path can leave an old revision valid. Mitigate with the mutation inventory and store-owned regression cases for each distinct path.
 - Old clients cannot use timestamp guards after the change. Reject legacy fields and upgrade local clients/server together; do not silently accept a weaker guard.
+- Already-running pre-revision processes can bypass revision advancement after another process migrates the database. Stop all old writers before migration and restart them with the new binary. Database-level fencing of old processes is deferred; this operational requirement is accepted for the local deployment.
 - Unguarded HTTP/store and existing CLI writes remain unconditional. They still advance revisions, so guarded agents notice them. Making every command guarded is separate work.
 - Revisions can have gaps after compound operations. Document equality semantics, and assert advancement rather than exactly one increment in tests.
 - SQLite transaction ordering is essential. A competing-writer test on two store connections to one real database must catch moving the check outside the writer transaction.
@@ -62,8 +63,8 @@ Keep post-write reads as the existing result semantics: another committed writer
 ## Migration Plan
 
 1. Add the next numbered migration; do not modify old migrations or recreate the database. Verify preservation against a populated pre-revision database, including deleted records and history.
-2. Ship store, serializers, HTTP client, MCP schemas and CLI together. Restart MCP sessions so they discover the new tool schemas. Existing clients reread records to obtain revisions.
-3. Keep a normal database backup before upgrading. There is no down migration; rollback to a pre-revision binary requires restoring the matching backup while stopped. Running an old binary against a migrated database would leave revisions unchanged and violate protection.
+2. Stop all old HTTP servers, stdio MCP servers and development processes using the database before an upgraded process opens it. Ship store, serializers, HTTP client, MCP schemas and CLI together, then restart those processes with the new binary. Restart MCP sessions so they discover the new tool schemas. Existing clients reread records to obtain revisions.
+3. Keep a normal database backup before upgrading. There is no down migration; rollback to a pre-revision binary requires restoring the matching backup while stopped. Older binaries refuse the newer schema version at startup only; processes that already opened the database must be stopped as described above.
 
 ## Tests
 

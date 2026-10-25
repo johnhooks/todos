@@ -223,7 +223,7 @@ func TestPersonAsJSON(t *testing.T) {
 	mustRun(t, "person", "add", "Sam Lee", "--github", "samlee")
 	out := mustRun(t, "person", "show", "3", "--json").stdout
 	got := decode[map[string]any](t, out)
-	if got["id"] != float64(3) || got["name"] != "Sam Lee" || !reflect.DeepEqual(got["github"], []any{"samlee"}) {
+	if got["revision"] != float64(1) || got["id"] != float64(3) || got["name"] != "Sam Lee" || !reflect.DeepEqual(got["github"], []any{"samlee"}) {
 		t.Errorf("person = %s", out)
 	}
 	if _, ok := got["email"]; ok {

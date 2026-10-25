@@ -30,9 +30,9 @@ Call add_todo when the owner commits to a follow-up, or when the session leaves 
 - When the next move belongs to someone else, set status waiting and waiting_on to the people it belongs to.
 - Give the session's repository or directory as source.
 
-When changing an item with update_todo, pass the updated_at last read as if_updated_at; on issue_stale, read the item again before retrying. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more. Pick an item for today with today only when the owner asks.
+When changing an item with update_todo, pass the revision last read as if_revision; on issue_stale, reread and re-evaluate the edit, never blindly retry. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more. Pick an item for today with today only when the owner asks.
 
-People are who items wait on or are owed to. waiting_on and owed_to take person ids, so find each person with list_people first, by email or another id, and add them with add_person only when no one matches. When a session learns someone's GitHub login, Linear id or Slack id, add it with update_person, giving that service's whole list with the new id in it. To change a person's notes or ids, pass their updated_at as if_updated_at; on person_stale, read them again before retrying.`
+People are who items wait on or are owed to. waiting_on and owed_to take person ids, so find each person with list_people first, by email or another id, and add them with add_person only when no one matches. When a session learns someone's GitHub login, Linear id or Slack id, add it with update_person, giving that service's whole list with the new id in it. To change a person's notes or ids, pass their revision as if_revision; on person_stale, reread and re-evaluate the edit, never blindly retry.`
 
 // Service is what the tools use of the list.
 type Service interface {

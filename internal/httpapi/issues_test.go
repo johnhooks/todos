@@ -172,8 +172,8 @@ func TestIssueScenarios(t *testing.T) {
 	t.Run("stale patch", func(t *testing.T) {
 		id := a.add(`{"title":"read long ago"}`)
 		path := "/api/issues/" + itoa(id)
-		r := a.do("PATCH", path, `{"status":"done","if_updated_at":"2000-01-01T00:00:00Z"}`)
-		if r.status != 409 || r.field("error.code") != "issue_stale" || r.field("error.field") != "if_updated_at" {
+		r := a.do("PATCH", path, `{"status":"done","if_revision":9000}`)
+		if r.status != 409 || r.field("error.code") != "issue_stale" || r.field("error.field") != "if_revision" {
 			t.Errorf("reply = %d %s", r.status, r.raw)
 		}
 		if r := a.do("GET", path, ""); r.field("status") != "open" {
@@ -184,15 +184,6 @@ func TestIssueScenarios(t *testing.T) {
 		}
 	})
 
-	t.Run("read time that is not a time", func(t *testing.T) {
-		id := a.add(`{"title":"x"}`)
-		for _, v := range []string{`"yesterday"`, `null`, `"2026-10-14T09:00:00"`} {
-			r := a.do("PATCH", "/api/issues/"+itoa(id), `{"if_updated_at":`+v+`}`)
-			if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "if_updated_at" {
-				t.Errorf("%s: reply = %d %s", v, r.status, r.raw)
-			}
-		}
-	})
 }
 
 // spanDays lists the local dates from before to now: one, or two when the
@@ -204,4 +195,27 @@ func spanDays(before time.Time) []string {
 		days = append(days, now)
 	}
 	return days
+}
+
+// Invalid revision on the wire; Legacy precondition rejected.
+func TestRevisionArguments(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.add(`{"title":"issue"}`)
+	person := a.do("POST", "/api/people", `{"name":"Sam Lee"}`)
+	for _, path := range []string{"/api/issues/" + itoa(id), "/api/people/" + itoa(int64(person.field("id").(float64)))} {
+		for _, v := range []string{`"1"`, `null`, `true`, `1.5`, `0`, `-1`, `9007199254740992`, `9223372036854775808`} {
+			r := a.do("PATCH", path, `{"if_revision":`+v+`}`)
+			if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "if_revision" {
+				t.Errorf("%s %s: %d %s", path, v, r.status, r.raw)
+			}
+		}
+		// Read time that is not a time is now rejected as an unsupported field.
+		for _, body := range []string{`{"if_updated_at":"yesterday"}`, `{"if_revision":1,"if_updated_at":"2026-10-14T09:00:00Z"}`} {
+			r := a.do("PATCH", path, body)
+			if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "if_updated_at" {
+				t.Errorf("%s: %d %s", path, r.status, r.raw)
+			}
+		}
+	}
 }

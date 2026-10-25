@@ -20,6 +20,7 @@ import (
 // Person is someone issues wait on or are owed to, known by their ids in each
 // service the work lives in. Each list is ordered ignoring case.
 type Person struct {
+	Revision     int64
 	ID           int64
 	Name         string
 	Emails       []string // as written
@@ -55,7 +56,7 @@ type PersonPatch struct {
 	SlackIDs     *[]string
 	Notes        *string
 	PrivateNotes *string
-	IfUpdatedAt  *time.Time
+	IfRevision   *int64
 }
 
 // The lists of identities each type holds, in the order of services.
@@ -163,8 +164,8 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) (Pers
 		}
 		// Checked before the patch, so a stale patch that would change nothing
 		// is still refused.
-		if p.IfUpdatedAt != nil {
-			if err := personUnchangedSince(ctx, tx, id, *p.IfUpdatedAt); err != nil {
+		if p.IfRevision != nil {
+			if err := personUnchangedSince(ctx, tx, id, *p.IfRevision); err != nil {
 				return false, err
 			}
 		}
@@ -184,7 +185,7 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) (Pers
 		if row == old {
 			return false, nil
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE people SET name = ?, name_key = ?, notes = ?, private_notes = ?, updated_at = ? WHERE id = ?`,
+		_, err = tx.ExecContext(ctx, `UPDATE people SET revision = revision + 1, name = ?, name_key = ?, notes = ?, private_notes = ?, updated_at = ? WHERE id = ?`,
 			row.Name, fold(row.Name), row.Notes, row.PrivateNotes, now, id)
 		if err != nil {
 			return false, fmt.Errorf("could not update person, %w", err)
@@ -200,15 +201,17 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) (Pers
 	return s.person(ctx, id)
 }
 
-// personUnchangedSince refuses a write to a person who has changed since they
-// were read, comparing updated times to the second, as they are stored.
-func personUnchangedSince(ctx context.Context, tx *sql.Tx, id int64, read time.Time) error {
-	var updated string
-	if err := tx.QueryRowContext(ctx, `SELECT updated_at FROM people WHERE id = ?`, id).Scan(&updated); err != nil {
+// personUnchangedSince compares under the writer lock held by Store.write.
+func personUnchangedSince(ctx context.Context, tx *sql.Tx, id int64, read int64) error {
+	if err := CheckRevision(read); err != nil {
+		return err
+	}
+	var revision int64
+	if err := tx.QueryRowContext(ctx, `SELECT revision FROM people WHERE id = ?`, id).Scan(&revision); err != nil {
 		return fmt.Errorf("could not load person, %w", err)
 	}
-	if formatTime(read) != updated {
-		return errs.NewField(errs.PersonStale, "if_updated_at", fmt.Sprintf("Person %d has changed since they were read; read them again.", id))
+	if read != revision {
+		return errs.NewField(errs.PersonStale, "if_revision", fmt.Sprintf("Person %d has changed since it was read; read it again and re-evaluate the edit.", id))
 	}
 	return nil
 }
@@ -427,13 +430,13 @@ func deletedPerson(ctx context.Context, q queryer, id int64) (personRow, error) 
 	return r, nil
 }
 
-const personColumns = `p.id, p.name, p.notes, p.private_notes, p.created_at, p.updated_at, p.deleted_at`
+const personColumns = `p.revision, p.id, p.name, p.notes, p.private_notes, p.created_at, p.updated_at, p.deleted_at`
 
 func scanPerson(sc interface{ Scan(...any) error }, extra ...any) (Person, error) {
 	var p Person
 	var created, updated string
 	var deleted sql.NullString
-	if err := sc.Scan(append([]any{&p.ID, &p.Name, &p.Notes, &p.PrivateNotes, &created, &updated, &deleted}, extra...)...); err != nil {
+	if err := sc.Scan(append([]any{&p.Revision, &p.ID, &p.Name, &p.Notes, &p.PrivateNotes, &created, &updated, &deleted}, extra...)...); err != nil {
 		return p, err
 	}
 	p.CreatedAt, p.UpdatedAt = parseTime(created), parseTime(updated)
@@ -585,7 +588,7 @@ func (s *Store) DeletePerson(ctx context.Context, id int64) error {
 		if _, err := livePerson(ctx, tx, id); err != nil {
 			return false, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE people SET deleted_at = ? WHERE id = ?`, now, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE people SET revision = revision + 1, deleted_at = ? WHERE id = ?`, now, id); err != nil {
 			return false, fmt.Errorf("could not delete person, %w", err)
 		}
 		return true, record(ctx, tx, changeRow{kind: PersonDeleted, personID: id})
@@ -597,7 +600,7 @@ func (s *Store) RestorePerson(ctx context.Context, id int64) error {
 		if _, err := deletedPerson(ctx, tx, id); err != nil {
 			return false, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE people SET deleted_at = NULL WHERE id = ?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE people SET revision = revision + 1, deleted_at = NULL WHERE id = ?`, id); err != nil {
 			return false, fmt.Errorf("could not restore person, %w", err)
 		}
 		return true, record(ctx, tx, changeRow{kind: PersonRestored, personID: id})

@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"time"
 
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -245,9 +244,7 @@ type issuePatchBody struct {
 	Today        optional[bool]    `json:"today,omitzero"`
 	ParentID     optional[int64]   `json:"parent_id,omitzero"`
 	ProjectID    optional[int64]   `json:"project_id,omitzero"`
-	// A string, parsed here, so a bad time is refused in the API's words
-	// rather than the JSON package's.
-	IfUpdatedAt optional[string] `json:"if_updated_at,omitzero"`
+	IfRevision   optional[int64]   `json:"if_revision,omitzero"`
 }
 
 func (b issuePatchBody) patch() (store.IssuePatch, error) {
@@ -277,12 +274,14 @@ func (b issuePatchBody) patch() (store.IssuePatch, error) {
 		v := store.Priority(*pri)
 		p.Priority = &v
 	}
-	if b.IfUpdatedAt.Set {
-		t, err := time.Parse(time.RFC3339, b.IfUpdatedAt.Value)
-		if err != nil {
-			return store.IssuePatch{}, errs.Field("if_updated_at", "if_updated_at must be the updated_at read, an RFC 3339 time with an offset.")
+	if b.IfRevision.Set {
+		if b.IfRevision.Null {
+			return store.IssuePatch{}, errs.Field("if_revision", "if_revision must be a positive integer.")
 		}
-		p.IfUpdatedAt = &t
+		if err := store.CheckRevision(b.IfRevision.Value); err != nil {
+			return store.IssuePatch{}, err
+		}
+		p.IfRevision = &b.IfRevision.Value
 	}
 	return p, nil
 }
@@ -352,7 +351,7 @@ type personPatchBody struct {
 	SlackID      optional[[]string] `json:"slack_id,omitzero"`
 	Notes        optional[string]   `json:"notes,omitzero"`
 	PrivateNotes optional[string]   `json:"private_notes,omitzero"`
-	IfUpdatedAt  optional[string]   `json:"if_updated_at,omitzero"`
+	IfRevision   optional[int64]    `json:"if_revision,omitzero"`
 }
 
 func (b personPatchBody) patch() (store.PersonPatch, error) {
@@ -365,12 +364,14 @@ func (b personPatchBody) patch() (store.PersonPatch, error) {
 		LinearIDs: b.LinearID.orClear([]string{}), SlackIDs: b.SlackID.orClear([]string{}), Notes: b.Notes.orClear(""),
 		PrivateNotes: b.PrivateNotes.orClear(""),
 	}
-	if b.IfUpdatedAt.Set {
-		t, err := time.Parse(time.RFC3339, b.IfUpdatedAt.Value)
-		if err != nil {
-			return store.PersonPatch{}, errs.Field("if_updated_at", "if_updated_at must be the updated_at read, an RFC 3339 time with an offset.")
+	if b.IfRevision.Set {
+		if b.IfRevision.Null {
+			return store.PersonPatch{}, errs.Field("if_revision", "if_revision must be a positive integer.")
 		}
-		p.IfUpdatedAt = &t
+		if err := store.CheckRevision(b.IfRevision.Value); err != nil {
+			return store.PersonPatch{}, err
+		}
+		p.IfRevision = &b.IfRevision.Value
 	}
 	return p, nil
 }

@@ -18,6 +18,7 @@ import (
 // personResult is a person as the HTTP API answers one, without the private
 // notes, which no tool passes on. A test keeps the two forms alike.
 type personResult struct {
+	Revision  int64      `json:"revision"`
 	ID        int64      `json:"id"`
 	Name      string     `json:"name"`
 	Email     []string   `json:"email"`
@@ -41,7 +42,7 @@ type peoplePage struct {
 
 func toResult(p store.Person) personResult {
 	r := personResult{
-		ID: p.ID, Name: p.Name, Email: p.Emails, GitHub: p.GitHubLogins, LinearID: p.LinearIDs, SlackID: p.SlackIDs,
+		Revision: p.Revision, ID: p.ID, Name: p.Name, Email: p.Emails, GitHub: p.GitHubLogins, LinearID: p.LinearIDs, SlackID: p.SlackIDs,
 		Notes: p.Notes, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
 	}
 	if !p.DeletedAt.IsZero() {
@@ -166,8 +167,8 @@ var updatePersonTool = &mcp.Tool{
 	Name: "update_person",
 	Description: "Change a person: their name, ids or notes. Give only the fields to change; null clears " + either(personCleared) + ". " +
 		"Each list of ids replaces that service's whole list: to add an id, give the list last read with the new id in it. " +
-		"Changing notes or ids needs if_updated_at, the person's updated_at as last read from list_people or a write's answer; " +
-		"if they have changed since, the update is refused as person_stale: read them again, then retry. " +
+		"Changing notes or ids needs if_revision, the person's revision as last read from list_people or a write's answer; " +
+		"if they have changed since, the update is refused as person_stale: reread and re-evaluate the edit before retrying. " +
 		"Answers with the person as list_people shows them.",
 	InputSchema: updatePersonSchema(),
 	Annotations: destructive,
@@ -180,22 +181,22 @@ func updatePersonSchema() json.RawMessage {
 		p["type"] = []any{p["type"], "null"}
 	}
 	props["id"] = map[string]any{"type": "integer", "minimum": 1, "description": "The person's id."}
-	props["if_updated_at"] = map[string]any{"type": "string", "format": "date-time",
-		"description": "The person's updated_at as last read; needed to change notes or ids."}
+	props["if_revision"] = map[string]any{"type": "integer", "minimum": 1, "maximum": store.MaxRevision,
+		"description": "The person's revision as last read; needed to change notes or ids."}
 	return objectSchema(props, "id")
 }
 
 func (t tools) updatePerson(ctx context.Context, args []byte) ([]byte, error) {
 	var in struct {
-		ID          *int64             `json:"id"`
-		IfUpdatedAt *string            `json:"if_updated_at"`
-		Name        *string            `json:"name"`
-		Email       optional[[]string] `json:"email"`
-		GitHub      optional[[]string] `json:"github"`
-		LinearID    optional[[]string] `json:"linear_id"`
-		SlackID     optional[[]string] `json:"slack_id"`
-		Notes       optional[string]   `json:"notes"`
-		Reason      *string            `json:"reason"`
+		ID         *int64             `json:"id"`
+		IfRevision *int64             `json:"if_revision"`
+		Name       *string            `json:"name"`
+		Email      optional[[]string] `json:"email"`
+		GitHub     optional[[]string] `json:"github"`
+		LinearID   optional[[]string] `json:"linear_id"`
+		SlackID    optional[[]string] `json:"slack_id"`
+		Notes      optional[string]   `json:"notes"`
+		Reason     *string            `json:"reason"`
 	}
 	if err := read(args, &in); err != nil {
 		return nil, err
@@ -210,12 +211,12 @@ func (t tools) updatePerson(ctx context.Context, args []byte) ([]byte, error) {
 	}
 	// Notes and lists of ids are written whole, so either would drop what
 	// another session added since the agent read them; a name would not.
-	if in.Notes.Set || in.Email.Set || in.GitHub.Set || in.LinearID.Set || in.SlackID.Set || in.IfUpdatedAt != nil {
-		seen, err := readTime(in.IfUpdatedAt, "person")
+	if in.Notes.Set || in.Email.Set || in.GitHub.Set || in.LinearID.Set || in.SlackID.Set || in.IfRevision != nil {
+		seen, err := readRevision(in.IfRevision, "person")
 		if err != nil {
 			return nil, err
 		}
-		p.IfUpdatedAt = &seen
+		p.IfRevision = &seen
 	}
 	ctx = writing(ctx, in.Reason)
 	updated, err := t.svc.UpdatePerson(ctx, id, p)

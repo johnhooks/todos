@@ -152,8 +152,12 @@ func TestUpdatePersonScenarios(t *testing.T) {
 
 	t.Run("Filling in an id", func(t *testing.T) {
 		id := newSam()
-		read := e.backdate("people", id)
-		r := update(id, `"slack_id":["u0123abcd"],"if_updated_at":"`+read+`"`)
+		person, err := e.st.GetPerson(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := person.Revision
+		r := update(id, `"slack_id":["u0123abcd"],"if_revision":`+itoa(read))
 		if r.isError || !reflect.DeepEqual(r.get("slack_id"), []any{"U0123ABCD"}) || r.get("notes") != "Owns billing" {
 			t.Fatalf("answered %s", r.text)
 		}
@@ -164,33 +168,45 @@ func TestUpdatePersonScenarios(t *testing.T) {
 
 	t.Run("notes from the version read", func(t *testing.T) {
 		id := newSam()
-		read := e.backdate("people", id)
-		r := update(id, `"notes":"Prefers calls","if_updated_at":"`+read+`"`)
-		if r.isError || r.get("notes") != "Prefers calls" || r.get("updated_at") == read {
-			t.Errorf("answered %s, want the notes and a later updated_at", r.text)
+		person, err := e.st.GetPerson(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := person.Revision
+		r := update(id, `"notes":"Prefers calls","if_revision":`+itoa(read))
+		if r.isError || r.get("notes") != "Prefers calls" || r.get("revision").(float64) <= float64(read) {
+			t.Errorf("answered %s, want the notes and a greater revision", r.text)
 		}
 	})
 
 	t.Run("notes changed since they were read", func(t *testing.T) {
 		id := newSam()
-		read := e.backdate("people", id)
+		person, err := e.st.GetPerson(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := person.Revision
 		if _, err := e.st.UpdatePerson(ctx, id, store.PersonPatch{Notes: ptr("The owner's edit")}); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, update(id, `"notes":"Prefers calls","if_updated_at":"`+read+`"`), errs.PersonStale, "if_updated_at")
+		refused(t, update(id, `"notes":"Prefers calls","if_revision":`+itoa(read)), errs.PersonStale, "if_revision")
 		if p, _ := e.st.GetPerson(ctx, id); p.Notes != "The owner's edit" {
 			t.Errorf("notes = %q, want the owner's edit kept", p.Notes)
 		}
 	})
 
 	t.Run("notes without a read time", func(t *testing.T) {
-		refused(t, update(newSam(), `"notes":"Prefers calls"`), errs.Invalid, "if_updated_at")
+		refused(t, update(newSam(), `"notes":"Prefers calls"`), errs.Invalid, "if_revision")
 	})
 
 	t.Run("Clearing an identity", func(t *testing.T) {
 		id := e.person(store.NewPerson{Name: "Alex Kim", GitHubLogins: []string{"alexkim"}, SlackIDs: []string{"U0123ALEX"}})
-		read := e.backdate("people", id)
-		r := update(id, `"github":null,"if_updated_at":"`+read+`"`)
+		person, err := e.st.GetPerson(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := person.Revision
+		r := update(id, `"github":null,"if_revision":`+itoa(read))
 		if github, _ := r.get("github").([]any); r.isError || github == nil || len(github) != 0 || !reflect.DeepEqual(r.get("slack_id"), []any{"U0123ALEX"}) {
 			t.Errorf("answered %s, want no GitHub login and the Slack id kept", r.text)
 		}
@@ -198,7 +214,7 @@ func TestUpdatePersonScenarios(t *testing.T) {
 
 	t.Run("Ids without a read time", func(t *testing.T) {
 		id := newSam()
-		refused(t, update(id, `"github":["samlee"]`), errs.Invalid, "if_updated_at")
+		refused(t, update(id, `"github":["samlee"]`), errs.Invalid, "if_revision")
 		if p, _ := e.st.GetPerson(ctx, id); len(p.GitHubLogins) != 0 {
 			t.Errorf("GitHub logins = %q, want none", p.GitHubLogins)
 		}

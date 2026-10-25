@@ -26,7 +26,7 @@ func (s *Store) DeleteIssue(ctx context.Context, id int64) error {
 			return false, err
 		}
 		args := append([]any{now, id}, marked...)
-		_, err = tx.ExecContext(ctx, `UPDATE issues SET deleted_at = ?, deleted_with = ?
+		_, err = tx.ExecContext(ctx, `UPDATE issues SET revision = revision + 1, deleted_at = ?, deleted_with = ?
 			WHERE id IN (`+placeholders(len(marked))+`)`, args...)
 		if err != nil {
 			return false, fmt.Errorf("could not delete issue, %w", err)
@@ -59,7 +59,7 @@ func (s *Store) RestoreIssue(ctx context.Context, id int64) error {
 		if err != nil {
 			return false, err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE issues SET deleted_at = NULL, deleted_with = NULL
+		_, err = tx.ExecContext(ctx, `UPDATE issues SET revision = revision + 1, deleted_at = NULL, deleted_with = NULL
 			WHERE id IN (`+placeholders(len(restored))+`)`, restored...)
 		if err != nil {
 			return false, fmt.Errorf("could not restore issue, %w", err)
@@ -80,6 +80,18 @@ func (s *Store) PurgeIssue(ctx context.Context, id int64) error {
 		}
 		in := placeholders(len(tree))
 		either := append(slices.Clone(tree), tree...)
+		// Invalidate surviving endpoints before their relations are erased.
+		if _, err := tx.ExecContext(ctx, `WITH purged(id) AS (
+			SELECT id FROM issues WHERE id IN (`+in+`)
+		)
+		UPDATE issues SET revision = revision + 1
+		WHERE id NOT IN (SELECT id FROM purged) AND id IN (
+			SELECT related_id FROM issue_relations WHERE issue_id IN (SELECT id FROM purged)
+			UNION SELECT issue_id FROM issue_relations WHERE related_id IN (SELECT id FROM purged)
+		)`, tree...); err != nil {
+			return false, fmt.Errorf("could not revise surviving relations, %w", err)
+		}
+
 		// Issues go last, in one statement, so parent_id holds at the end of each.
 		// A relation's other end records nothing: that change would name an
 		// issue this purge erases.

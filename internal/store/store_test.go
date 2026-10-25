@@ -300,6 +300,16 @@ func TestOlderDatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, q := range []string{
+		`INSERT INTO people (name, name_key, notes, private_notes, created_at, updated_at, deleted_at) VALUES ('Sam Lee', 'sam lee', 'notes', 'private', '2026-10-14T09:00:00Z', '2026-10-14T09:00:00Z', NULL), ('Alex Kim', 'alex kim', '', '', '2026-10-14T09:00:00Z', '2026-10-14T09:00:00Z', '2026-10-15T09:00:00Z')`,
+		`INSERT INTO person_identities (person_id, service, value, value_key) VALUES (1, 'email', 'sam@example.com', 'sam@example.com')`,
+		`INSERT INTO changesets (at, op, via, reason) VALUES ('2026-10-14T09:00:00Z', 'add_issue', 'test', 'seed')`,
+		`INSERT INTO changes (changeset_id, kind, issue_id, fields) VALUES (1, 'issue_created', 1, '{"title":[null,"Parent"]}')`,
+	} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Every column the issues held at version 1, as SQL literals.
 	rows, err := s.db.QueryContext(ctx, `SELECT 'quote(' || name || ')' FROM pragma_table_info('issues')`)
 	if err != nil {
@@ -331,6 +341,24 @@ func TestOlderDatabase(t *testing.T) {
 		}
 		return strings.Join(out, "\n")
 	}
+	personRows := func(s *Store) string {
+		t.Helper()
+		var value string
+		if err := s.db.QueryRow(`SELECT group_concat(name || name_key || notes || private_notes || created_at || updated_at || COALESCE(deleted_at, ''), '|') FROM people`).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	historyRows := func(s *Store) string {
+		t.Helper()
+		var value string
+		if err := s.db.QueryRow(`SELECT cs.id || cs.at || cs.op || cs.via || cs.reason || c.id || c.kind || c.issue_id || c.fields FROM changesets cs JOIN changes c ON c.changeset_id = cs.id`).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	historyBefore := historyRows(s)
+	peopleBefore := personRows(s)
 	before := issues(s)
 	s.Close()
 
@@ -344,6 +372,21 @@ func TestOlderDatabase(t *testing.T) {
 	}
 	if after := issues(s); after != before {
 		t.Errorf("issues after upgrade =\n%s\nwant\n%s", after, before)
+	}
+	// Existing issue gets a revision; Existing person gets a revision.
+	for _, table := range []string{"issues", "people"} {
+		if n := count(t, s, `SELECT COUNT(*) FROM `+table+` WHERE revision = 1`); n != 2 {
+			t.Errorf("%s: %d migrated revisions, want 2", table, n)
+		}
+	}
+	if after := historyRows(s); after != historyBefore {
+		t.Error("migration changed history")
+	}
+	if after := personRows(s); after != peopleBefore {
+		t.Errorf("people changed during migration: %s", after)
+	}
+	if n := count(t, s, `SELECT COUNT(*) FROM person_identities WHERE value = 'sam@example.com'`); n != 1 {
+		t.Error("identity lost during migration")
 	}
 	if n := count(t, s, `SELECT COUNT(*) FROM issues WHERE today_since IS NOT NULL`); n != 0 {
 		t.Errorf("%d issues picked by the upgrade, want none", n)

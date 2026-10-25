@@ -25,7 +25,7 @@ type IssueDetail struct {
 }
 
 const (
-	issueColumns = `i.id, i.parent_id, i.project_id, COALESCE(p.name, ''), i.title, i.notes, i.status,
+	issueColumns = `i.revision, i.id, i.parent_id, i.project_id, COALESCE(p.name, ''), i.title, i.notes, i.status,
 	i.priority, i.due_on, i.snoozed_until, i.today_since, i.source, i.created_at, i.updated_at, i.closed_at, i.deleted_at,
 	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL),
 	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND c.status IN ('done','dropped'))`
@@ -40,7 +40,7 @@ func scanIssue(sc interface{ Scan(...any) error }, extra ...any) (Issue, error) 
 	var status, created, updated string
 	var priority int
 	var due, snooze, today, closed, deleted sql.NullString
-	err := sc.Scan(append([]any{&is.ID, &parent, &project, &is.ProjectName, &is.Title, &is.Notes, &status, &priority,
+	err := sc.Scan(append([]any{&is.Revision, &is.ID, &parent, &project, &is.ProjectName, &is.Title, &is.Notes, &status, &priority,
 		&due, &snooze, &today, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssueCount, &is.SubIssueClosedCount}, extra...)...)
 	if err != nil {
 		return is, err

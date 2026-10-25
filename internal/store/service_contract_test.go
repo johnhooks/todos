@@ -94,7 +94,11 @@ func TestServicesAgree(t *testing.T) {
 			return s.AddIssue(ctx, store.NewIssue{Title: "Wait", Status: waiting, WaitingOn: []int64{1}, OwedTo: []int64{1}})
 		}},
 		{"update issue", "", func(ctx context.Context, s store.Service) (any, error) {
-			return s.UpdateIssue(ctx, 1, store.IssuePatch{Notes: ptr("n"), WaitingOn: &[]int64{1}, OwedTo: &[]int64{1}, Status: &waiting})
+			read, err := s.GetIssue(ctx, 1)
+			if err != nil {
+				return nil, err
+			}
+			return s.UpdateIssue(ctx, 1, store.IssuePatch{IfRevision: &read.Revision, Notes: ptr("n"), WaitingOn: &[]int64{1}, OwedTo: &[]int64{1}, Status: &waiting})
 		}},
 		{"refuse an unknown person", errs.PersonNotFound, func(ctx context.Context, s store.Service) (any, error) {
 			return s.UpdateIssue(ctx, 1, store.IssuePatch{OwedTo: &[]int64{99}})
@@ -106,7 +110,7 @@ func TestServicesAgree(t *testing.T) {
 			return s.UpdateIssue(ctx, 1, store.IssuePatch{Priority: &critical})
 		}},
 		{"refuse a stale update", errs.IssueStale, func(ctx context.Context, s store.Service) (any, error) {
-			return s.UpdateIssue(ctx, 1, store.IssuePatch{Notes: ptr("stale"), IfUpdatedAt: ptr(at.Add(-time.Hour))})
+			return s.UpdateIssue(ctx, 1, store.IssuePatch{Notes: ptr("stale"), IfRevision: ptr(int64(9000))})
 		}},
 		{"add comment", "", func(ctx context.Context, s store.Service) (any, error) { return s.AddComment(ctx, 1, "note") }},
 		{"delete comment", "", func(ctx context.Context, s store.Service) (any, error) { return s.DeleteComment(ctx, 1) }},
@@ -190,10 +194,14 @@ func TestServicesAgree(t *testing.T) {
 			return s.ListPeople(ctx, query.View{Filters: []query.Filter{query.Is("github", "@SamLee")}})
 		}},
 		{"update person", "", func(ctx context.Context, s store.Service) (any, error) {
-			return s.UpdatePerson(ctx, 2, store.PersonPatch{GitHubLogins: &[]string{}, Notes: ptr("Prefers calls."), PrivateNotes: ptr("")})
+			read, err := s.GetPerson(ctx, 2)
+			if err != nil {
+				return nil, err
+			}
+			return s.UpdatePerson(ctx, 2, store.PersonPatch{IfRevision: &read.Revision, GitHubLogins: &[]string{}, Notes: ptr("Prefers calls."), PrivateNotes: ptr("")})
 		}},
 		{"refuse a stale person update", errs.PersonStale, func(ctx context.Context, s store.Service) (any, error) {
-			return s.UpdatePerson(ctx, 2, store.PersonPatch{Notes: ptr("stale"), IfUpdatedAt: ptr(at.Add(-time.Hour))})
+			return s.UpdatePerson(ctx, 2, store.PersonPatch{Notes: ptr("stale"), IfRevision: ptr(int64(9000))})
 		}},
 		{"history of a person", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.History(ctx, query.View{Filters: []query.Filter{query.Is("person_id", 2)}})

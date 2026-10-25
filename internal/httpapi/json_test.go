@@ -20,7 +20,7 @@ var (
 )
 
 func fullIssue(id int64) store.Issue {
-	return store.Issue{
+	return store.Issue{Revision: 9007199254740990,
 		ID: id, ParentID: 2, ProjectID: 3, ProjectName: "Billing migration", Title: "Review acme/repo#12",
 		Notes: "- [ ] read", Status: store.StatusDone, Priority: store.PriorityHigh,
 		WaitingOn: []store.PersonRef{{ID: 4, Name: "Sam Lee"}}, OwedTo: []store.PersonRef{{ID: 5, Name: "Ana"}, {ID: 6, Name: "Bo"}}, DueOn: "2026-10-20", SnoozedUntil: "2026-10-16", TodaySince: "2026-10-15", Source: "acme/repo#12",
@@ -81,7 +81,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 		ID: 3, Name: "Billing migration", Description: "Move every invoice.", Status: store.ProjectDone,
 		TargetOn: "2026-12-01", Color: store.ColorSky, CreatedAt: t0, UpdatedAt: t1, ClosedAt: t1, DeletedAt: t1, OpenIssues: 2, ClosedIssues: 1,
 	}
-	person := store.Person{
+	person := store.Person{Revision: 9007199254740990,
 		ID: 5, Name: "Sam Lee", Emails: []string{"sam@example.com", "sam@home.example"}, GitHubLogins: []string{"samlee"},
 		LinearIDs: []string{"0f8b2c4e-3d1a-4b5c-9e7f-1a2b3c4d5e6f"}, SlackIDs: []string{"U0123ABCD"}, Notes: "Prefers async reviews.", PrivateNotes: "Ready for a lead role.", CreatedAt: t0, UpdatedAt: t1, DeletedAt: t1,
 	}
@@ -129,14 +129,14 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 	// A client that does not share these types reads records by these keys,
 	// and the round trip survives a renamed one.
 	issueKeys := "id parent_id project_id project title notes status priority waiting_on owed_to due_on snoozed_until today_since " +
-		"source labels blocked_by sub_issue_count sub_issue_closed_count created_at updated_at closed_at deleted_at"
+		"revision source labels blocked_by sub_issue_count sub_issue_closed_count created_at updated_at closed_at deleted_at"
 	for name, tt := range map[string]struct {
 		v    any
 		keys string
 	}{
 		"issue and its detail": {toDetail(detail), issueKeys + " parent sub_issues links comments relations"},
 		"project":              {toProject(project), "id name description status target_on color open_issues closed_issues created_at updated_at closed_at deleted_at"},
-		"person":               {toPerson(person), "id name email github linear_id slack_id notes private_notes created_at updated_at deleted_at"},
+		"person":               {toPerson(person), "revision id name email github linear_id slack_id notes private_notes created_at updated_at deleted_at"},
 		"comment":              {toComment(detail.Comments[0]), "id issue_id body created_at"},
 		"link":                 {toLink(detail.Links[0]), "id issue_id kind ref url title state detail checked_at created_at"},
 		"relation":             {toRelation(detail.Relations[0]), "kind issue_id title status"},
@@ -161,7 +161,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 
 func TestEmptyFieldsInJSON(t *testing.T) {
 	t.Parallel()
-	is := store.Issue{ID: 1, Title: "a", Status: store.StatusOpen, Priority: store.PriorityNone, CreatedAt: t0, UpdatedAt: t0}
+	is := store.Issue{Revision: 9007199254740990, ID: 1, Title: "a", Status: store.StatusOpen, Priority: store.PriorityNone, CreatedAt: t0, UpdatedAt: t0}
 	data, err := jsonv2.Marshal(toIssue(is), jsonv2.Deterministic(true))
 	if err != nil {
 		t.Fatal(err)

@@ -270,45 +270,42 @@ func TestUpdateTodoScenarios(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	e := newEnv(t)
-	update := func(id int64, at, fields string) result {
-		return e.call("update_todo", `{"id":`+itoa(id)+`,"if_updated_at":"`+at+`",`+fields+`}`)
+	update := func(id int64, at float64, fields string) result {
+		return e.call("update_todo", `{"id":`+itoa(id)+`,"if_revision":`+itoa(int64(at))+`,`+fields+`}`)
 	}
 
 	t.Run("done from the time read", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
-		e.backdate("issues", id)
-		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
+		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("revision").(float64)
 		r := update(id, at, `"status":"done"`)
 		if r.isError || r.get("id") != float64(id) || r.get("status") != "done" {
 			t.Fatalf("answered %s", r.text)
 		}
-		if later, _ := r.get("updated_at").(string); later <= at {
-			t.Errorf("updated_at = %s, want later than %s", later, at)
+		if later, _ := r.get("revision").(float64); later <= at {
+			t.Errorf("revision = %v, want greater than %v", later, at)
 		}
 	})
 
 	t.Run("Picked from the time read", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
-		e.backdate("issues", id)
-		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
+		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("revision").(float64)
 		before := time.Now()
 		r := update(id, at, `"today":true`)
 		if day, _ := r.get("today_since").(string); r.isError || !slices.Contains(spanDays(before), day) {
 			t.Errorf("answered %s, want it picked today", r.text)
 		}
-		if r := update(id, r.get("updated_at").(string), `"today":null`); !r.isError {
+		if r := update(id, r.get("revision").(float64), `"today":null`); !r.isError {
 			t.Errorf("null today answered %s, want it refused", r.text)
 		}
 	})
 
 	t.Run("changed since it was read", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
-		e.backdate("issues", id)
-		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
+		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("revision").(float64)
 		if _, err := e.st.AddComment(ctx, id, "Asked again"); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, update(id, at, `"status":"done"`), errs.IssueStale, "if_updated_at")
+		refused(t, update(id, at, `"status":"done"`), errs.IssueStale, "if_revision")
 		if is, _ := e.st.GetIssue(ctx, id); is.Status != store.StatusOpen {
 			t.Errorf("status = %s, want it unchanged", is.Status)
 		}
@@ -316,7 +313,7 @@ func TestUpdateTodoScenarios(t *testing.T) {
 
 	t.Run("read time missing", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
-		refused(t, e.call("update_todo", `{"id":`+itoa(id)+`,"status":"done"}`), errs.Invalid, "if_updated_at")
+		refused(t, e.call("update_todo", `{"id":`+itoa(id)+`,"status":"done"}`), errs.Invalid, "if_revision")
 	})
 
 	t.Run("clearing with null", func(t *testing.T) {
@@ -329,7 +326,7 @@ func TestUpdateTodoScenarios(t *testing.T) {
 			t.Fatalf("answered %s", added.text)
 		}
 		id := int64(added.get("id").(float64))
-		r := update(id, added.get("updated_at").(string), `"owed_to":null,"project":null,"priority":null`)
+		r := update(id, added.get("revision").(float64), `"owed_to":null,"project":null,"priority":null`)
 		if owed, ok := r.get("owed_to").([]any); r.isError || !ok || len(owed) != 0 || r.get("project_id") != nil || r.get("priority") != "none" {
 			t.Fatalf("answered %s", r.text)
 		}

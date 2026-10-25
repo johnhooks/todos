@@ -215,33 +215,30 @@ func TestUpdatePersonFromTheVersionRead(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("person changed since it was read", func(t *testing.T) {
-		s, c := newTestStore(t)
+		s, _ := newTestStore(t)
 		read := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
-		c.advance(time.Minute)
 		if _, err := s.UpdatePerson(ctx, read.ID, PersonPatch{Notes: ptr("Owns billing")}); err != nil {
 			t.Fatal(err)
 		}
 		before := changesetCount(t, s)
-		_, err := s.UpdatePerson(ctx, read.ID, PersonPatch{Notes: ptr("Prefers calls"), IfUpdatedAt: &read.UpdatedAt})
-		if !errors.Is(err, errs.PersonStale) || errs.FieldOf(err) != "if_updated_at" {
-			t.Fatalf("error = %v (field %q), want person_stale naming if_updated_at", err, errs.FieldOf(err))
+		_, err := s.UpdatePerson(ctx, read.ID, PersonPatch{Notes: ptr("Prefers calls"), IfRevision: &read.Revision})
+		if !errors.Is(err, errs.PersonStale) || errs.FieldOf(err) != "if_revision" {
+			t.Fatalf("error = %v (field %q), want person_stale naming if_revision", err, errs.FieldOf(err))
 		}
 		if got, _ := s.GetPerson(ctx, read.ID); got.Notes != "Owns billing" || changesetCount(t, s) != before {
 			t.Errorf("notes = %q with %d changesets, want the edit kept and %d", got.Notes, changesetCount(t, s), before)
 		}
 		// A stale patch is refused even when it would change nothing.
-		if _, err := s.UpdatePerson(ctx, read.ID, PersonPatch{IfUpdatedAt: &read.UpdatedAt}); !errors.Is(err, errs.PersonStale) {
+		if _, err := s.UpdatePerson(ctx, read.ID, PersonPatch{IfRevision: &read.Revision}); !errors.Is(err, errs.PersonStale) {
 			t.Errorf("empty UpdatePerson() error = %v, want person_stale", err)
 		}
 	})
 
 	t.Run("person unchanged since it was read", func(t *testing.T) {
-		s, c := newTestStore(t)
+		s, _ := newTestStore(t)
 		read := mustPerson(t, s, NewPerson{Name: "Sam Lee"})
-		c.advance(time.Minute)
-		elsewhere := read.UpdatedAt.In(time.FixedZone("UTC+5", 5*60*60))
-		got, err := s.UpdatePerson(ctx, read.ID, PersonPatch{Notes: ptr("Prefers calls"), IfUpdatedAt: &elsewhere})
-		if err != nil || got.Notes != "Prefers calls" {
+		got, err := s.UpdatePerson(ctx, read.ID, PersonPatch{Notes: ptr("Prefers calls"), IfRevision: &read.Revision})
+		if err != nil || got.Notes != "Prefers calls" || got.Revision <= read.Revision {
 			t.Errorf("UpdatePerson() = %q, %v; want the notes set", got.Notes, err)
 		}
 	})

@@ -15,6 +15,7 @@ import (
 )
 
 type personOut struct {
+	Revision     int64      `json:"revision"`
 	ID           int64      `json:"id"`
 	Name         string     `json:"name"`
 	Email        []string   `json:"email,omitempty"`
@@ -37,7 +38,7 @@ type personDetailOut struct {
 
 func toPerson(p store.Person) personOut {
 	return personOut{
-		ID: p.ID, Name: p.Name, Email: p.Emails, GitHub: p.GitHubLogins, LinearID: p.LinearIDs, SlackID: p.SlackIDs,
+		Revision: p.Revision, ID: p.ID, Name: p.Name, Email: p.Emails, GitHub: p.GitHubLogins, LinearID: p.LinearIDs, SlackID: p.SlackIDs,
 		Notes: p.Notes, PrivateNotes: p.PrivateNotes, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(), DeletedAt: timePtr(p.DeletedAt),
 	}
 }

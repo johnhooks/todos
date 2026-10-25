@@ -257,8 +257,8 @@ func (c *Client) UpdateIssue(ctx context.Context, id int64, p store.IssuePatch) 
 		DueOn: given(p.DueOn), SnoozedUntil: given(p.SnoozedUntil), Today: given(p.Today),
 		ParentID: given(p.ParentID), ProjectID: given(p.ProjectID),
 	}
-	if p.IfUpdatedAt != nil {
-		body.IfUpdatedAt = some(p.IfUpdatedAt.Format(time.RFC3339Nano))
+	if p.IfRevision != nil {
+		body.IfRevision = some(*p.IfRevision)
 	}
 	var d issueDetailJSON
 	err := c.do(ctx, "update_issue", http.MethodPatch, issuePath(id), nil, body, &d)
@@ -426,8 +426,8 @@ func (c *Client) UpdatePerson(ctx context.Context, id int64, p store.PersonPatch
 		meta: metaOf(ctx), Name: given(p.Name), Email: given(p.Emails), GitHub: given(p.GitHubLogins),
 		LinearID: given(p.LinearIDs), SlackID: given(p.SlackIDs), Notes: given(p.Notes), PrivateNotes: given(p.PrivateNotes),
 	}
-	if p.IfUpdatedAt != nil {
-		body.IfUpdatedAt = some(p.IfUpdatedAt.Format(time.RFC3339Nano))
+	if p.IfRevision != nil {
+		body.IfRevision = some(*p.IfRevision)
 	}
 	var j personJSON
 	err := c.do(ctx, "update_person", http.MethodPatch, personPath(id), nil, body, &j)

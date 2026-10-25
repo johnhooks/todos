@@ -118,7 +118,7 @@ func TestProvenance(t *testing.T) {
 func TestFieldListsMatchColumns(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	skip := []string{"id", "created_at", "updated_at", "deleted_at", "deleted_with", "name_key"}
+	skip := []string{"id", "revision", "created_at", "updated_at", "deleted_at", "deleted_with", "name_key"}
 	var identities []string
 	for _, sv := range services {
 		identities = append(identities, sv.field)

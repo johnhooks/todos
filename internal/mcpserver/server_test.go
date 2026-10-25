@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"log/slog"
@@ -45,24 +44,6 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, path: path, st: st, log: &bytes.Buffer{}}
 	e.mount(st)
 	return e
-}
-
-// backdate sets a row's updated time back to a day long past, as if it were
-// read then. The store keeps the time to the second, so without it a write in
-// the same second as the read would leave the time where it was. table is
-// issues or people.
-func (e *env) backdate(table string, id int64) string {
-	e.t.Helper()
-	const past = "2026-01-01T00:00:00Z"
-	db, err := sql.Open("sqlite", e.path)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if _, err := db.Exec(`UPDATE `+table+` SET updated_at = ? WHERE id = ?`, past, id); err != nil {
-		e.t.Fatal(err)
-	}
-	return past
 }
 
 func (e *env) mount(svc Service) {
@@ -274,10 +255,13 @@ func TestServingScenarios(t *testing.T) {
 	t.Run("capture rule sent", func(t *testing.T) {
 		res, _ := e.initialize()
 		text, _ := res["instructions"].(string)
-		for _, word := range []string{"add_todo", "source", "if_updated_at", "issue_stale"} {
+		for _, word := range []string{"add_todo", "source", "if_revision", "issue_stale"} {
 			if !strings.Contains(text, word) {
 				t.Errorf("the instructions do not name %s", word)
 			}
+		}
+		if !strings.Contains(text, "re-evaluate") || !strings.Contains(text, "never blindly retry") {
+			t.Error("missing conflict recovery guidance")
 		}
 		// They reach every session, so they stay short.
 		if len(text) >= 2048 {
@@ -356,10 +340,9 @@ func TestWriteScenarios(t *testing.T) {
 
 	t.Run("chained writes", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
-		e.backdate("issues", id)
 		linked := e.call("add_link", `{"id":`+itoa(id)+`,"url":"https://github.com/acme/repo/pull/12"}`)
-		at, _ := linked.get("updated_at").(string)
-		if r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_updated_at":"`+at+`","status":"done"}`); r.isError || r.get("status") != "done" {
+		at, _ := linked.get("revision").(float64)
+		if r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_revision":`+itoa(int64(at))+`,"status":"done"}`); r.isError || r.get("status") != "done" {
 			t.Errorf("answered %s", r.text)
 		}
 	})
@@ -369,8 +352,8 @@ func TestWriteScenarios(t *testing.T) {
 		id := int64(added.get("id").(float64))
 		e.call("add_link", `{"id":`+itoa(id)+`,"url":"https://github.com/acme/repo/pull/12"}`)
 		removed := e.call("remove_link", `{"id":`+itoa(id)+`,"link":"acme/repo#12"}`)
-		at, _ := removed.get("updated_at").(string)
-		if r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_updated_at":"`+at+`","priority":"high","reason":"shipped"}`); r.isError {
+		at, _ := removed.get("revision").(float64)
+		if r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_revision":`+itoa(int64(at))+`,"priority":"high","reason":"shipped"}`); r.isError {
 			t.Fatalf("answered %s", r.text)
 		}
 		p, err := e.st.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", id)}})
@@ -391,11 +374,55 @@ func TestWriteScenarios(t *testing.T) {
 
 	t.Run("reason that is not one line", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
-		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("updated_at").(string)
-		r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_updated_at":"`+at+`","status":"done","reason":"one\ntwo"}`)
+		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("revision").(float64)
+		r := e.call("update_todo", `{"id":`+itoa(id)+`,"if_revision":`+itoa(int64(at))+`,"status":"done","reason":"one\ntwo"}`)
 		refused(t, r, errs.Invalid, "reason")
 		if is, _ := e.st.GetIssue(ctx, id); is.Status != store.StatusOpen {
 			t.Errorf("status = %s, want it unchanged", is.Status)
 		}
 	})
+}
+
+// Invalid or legacy precondition: runtime decoding must enforce the schemas too.
+func TestRevisionArguments(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.add(store.NewIssue{Title: "issue"})
+	person := e.person(store.NewPerson{Name: "Sam Lee"})
+	for _, tool := range []struct {
+		name string
+		id   int64
+	}{{"update_todo", id}, {"update_person", person}} {
+		for _, value := range []string{`"1"`, `null`, `true`, `1.5`, `0`, `-1`, `9007199254740992`, `9223372036854775808`} {
+			refused(t, e.call(tool.name, `{"id":`+itoa(tool.id)+`,"if_revision":`+value+`}`), errs.Invalid, "if_revision")
+		}
+		for _, body := range []string{`"if_updated_at":"2026-10-14T09:00:00Z"`, `"if_revision":1,"if_updated_at":"2026-10-14T09:00:00Z"`} {
+			refused(t, e.call(tool.name, `{"id":`+itoa(tool.id)+`,`+body+`}`), errs.Invalid, "if_updated_at")
+		}
+	}
+	t.Run("name-only revision optional", func(t *testing.T) {
+		r := e.call("update_person", `{"id":`+itoa(person)+`,"name":"Samuel Lee"}`)
+		if r.isError {
+			t.Fatal(r.text)
+		}
+		refused(t, e.call("update_person", `{"id":`+itoa(person)+`,"name":"Sam","if_revision":1}`), errs.PersonStale, "if_revision")
+	})
+	for _, tool := range []*mcp.Tool{updateTodoTool, updatePersonTool} {
+		var schema map[string]any
+		raw, err := jsonv2.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := jsonv2.Unmarshal(raw, &schema); err != nil {
+			t.Fatal(err)
+		}
+		props := schema["properties"].(map[string]any)
+		p := props["if_revision"].(map[string]any)
+		if p["type"] != "integer" || p["minimum"] != float64(1) || p["maximum"] != float64(store.MaxRevision) {
+			t.Fatalf("revision schema: %v", p)
+		}
+		if _, ok := props["if_updated_at"]; ok {
+			t.Fatal("legacy precondition advertised")
+		}
+	}
 }

@@ -137,10 +137,22 @@ POST /api/people/{id}/restore  /api/people/{id}/purge
 GET  /api/people/named/{name}                          ignoring case, deleted or not
 ```
 
-An issue or person `PATCH` may give `if_updated_at`, the record's `updated_at`
-as the caller read it. If the record has changed since, by any write, for an
-issue a comment, label, link or relation included, the patch is refused with
-409 and code `issue_stale` or `person_stale`, and nothing changes.
+Issue and person records carry an integer `revision`. A `PATCH` may give
+`if_revision`, the revision the caller read. The store compares it inside the
+same SQLite write transaction as the edit. A mismatch returns 409 with code
+`issue_stale` or `person_stale` and field `if_revision`, without changing data
+or history. Reread the record and re-evaluate the edit before retrying.
+
+Revisions advance for effective changes to the record and its owned data,
+including an issue's comments, labels, links and relations, and delete/restore.
+They do not version the entire linked graph. No-ops keep their revision;
+compound changes may advance it more than once. Timestamps keep second precision.
+The old `if_updated_at` field is rejected: upgrade clients and server together
+and restart MCP sessions to refresh tool schemas. Before any upgraded process
+opens the database, stop all old `todos serve`, `todos mcp` and development
+processes that use it. Already-running old processes can still write without
+advancing revisions; the schema-version check only rejects them at startup.
+Install the new binary and restart those processes before resuming writes.
 
 ## MCP
 
@@ -173,20 +185,21 @@ write answers with the issue as `get_todo` reads it, or the person as
 list_todos   the list, through an optional view, as --view takes one
 get_todo     one issue by id, with its parent, sub-issues, links, comments and relations
 add_todo     a new issue with its links, project by name, people by id; waiting_on alone makes it waiting
-update_todo  the fields given, null clearing one; needs if_updated_at; today picks or unpicks
+update_todo  the fields given, null clearing one; needs if_revision; today picks or unpicks
 add_link     a URL or path on an issue
 remove_link  a link by URL, path or ref
 list_people    people, through an optional view; find someone by email or id
 add_person     a new person with any ids known and shared notes
-update_person  name, ids or notes, null clearing one; ids and notes need if_updated_at
+update_person  name, ids or notes, null clearing one; ids and notes need if_revision
 ```
 
 A person's private notes never pass through MCP: no result carries them and no
 tool takes them. Their `notes` are what the owner shares with agents.
 
 Writes record entry point `mcp` and take an optional `reason`. `update_todo`
-requires the `updated_at` the agent last read, so a change made since, from any
-entry point, is never silently replaced; the agent reads the issue again.
+requires the `revision` the agent last read, so a change made since, from any
+entry point, is never silently replaced; the agent rereads the issue and
+re-evaluates its intended edit.
 
 Under `make dev` a session stays connected while air rebuilds and restarts the
 server, which keeps running the last good build when one fails. A tool added or

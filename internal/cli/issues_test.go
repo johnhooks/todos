@@ -32,18 +32,21 @@ func TestJSONFields(t *testing.T) {
 
 	// A fixed zone, since the machine's own may be UTC and hide a missing conversion.
 	at := time.Date(2026, 10, 14, 9, 0, 0, 0, time.FixedZone("", -7*60*60))
-	is := store.Issue{ID: 1, Title: "x", Status: store.StatusOpen, Priority: store.PriorityNone, CreatedAt: at, UpdatedAt: at, ClosedAt: at}
+	is := store.Issue{Revision: 42, ID: 1, Title: "x", Status: store.StatusOpen, Priority: store.PriorityNone, CreatedAt: at, UpdatedAt: at, ClosedAt: at}
 	b, err := jsonv2.Marshal(toIssue(is), jsonv2.Deterministic(true))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := decode[map[string]any](t, string(b))
+	if got["revision"] != float64(42) {
+		t.Fatalf("revision = %v", got["revision"])
+	}
 	var keys []string
 	for k := range got {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	if want := []string{"closed_at", "created_at", "id", "status", "title", "updated_at"}; !slices.Equal(keys, want) {
+	if want := []string{"closed_at", "created_at", "id", "revision", "status", "title", "updated_at"}; !slices.Equal(keys, want) {
 		t.Errorf("keys = %v, want only %v", keys, want)
 	}
 	if got["created_at"] != "2026-10-14T16:00:00Z" || got["closed_at"] != "2026-10-14T16:00:00Z" {
@@ -107,6 +110,7 @@ func TestAdd(t *testing.T) {
 			}
 			got := decode[issueOut](t, r.stdout)
 			tt.want.ID, tt.want.CreatedAt, tt.want.UpdatedAt = got.ID, got.CreatedAt, got.UpdatedAt
+			tt.want.Revision = 1
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("added %+v\nwant  %+v", got, tt.want)
 			}

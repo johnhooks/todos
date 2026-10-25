@@ -61,7 +61,7 @@ func TestLabels(t *testing.T) {
 					return err
 				}
 				second, _ := s.GetIssue(ctx, is.ID)
-				if len(second.Labels) != 1 || !second.UpdatedAt.Equal(first.UpdatedAt) {
+				if len(second.Labels) != 1 || second.Revision != first.Revision || !second.UpdatedAt.Equal(first.UpdatedAt) {
 					t.Errorf("labels = %v, updated %v -> %v", second.Labels, first.UpdatedAt, second.UpdatedAt)
 				}
 				return nil

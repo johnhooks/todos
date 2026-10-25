@@ -434,7 +434,7 @@ func (s *Store) PurgeProject(ctx context.Context, id int64) error {
 		if err != nil {
 			return false, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE issues SET project_id = NULL, updated_at = ? WHERE project_id = ?`, now, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE issues SET revision = revision + 1, project_id = NULL, updated_at = ? WHERE project_id = ?`, now, id); err != nil {
 			return false, fmt.Errorf("could not clear project from issues, %w", err)
 		}
 		for _, issue := range held {

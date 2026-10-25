@@ -45,7 +45,7 @@ func (t tools) getTodo(ctx context.Context, args []byte) ([]byte, error) {
 }
 
 // issue answers with an issue as get_todo reads it. Every write answers with
-// it too, so the agent holds the issue's links and its new updated_at, which a
+// it too, so the agent holds the issue's links and its new revision, which a
 // link write moves as an update does.
 func (t tools) issue(ctx context.Context, id int64) ([]byte, error) {
 	d, err := t.svc.GetIssue(ctx, id)
@@ -148,8 +148,8 @@ var updateTodoTool = &mcp.Tool{
 	Description: "Change an issue on the todo list. Give only the fields to change; null clears " + either(cleared) +
 		", and a status other than waiting clears waiting_on. waiting_on and owed_to replace the whole list; an " +
 		"empty list clears either, as null does. " +
-		"if_updated_at is the issue's updated_at as last read, from get_todo, list_todos or a write's answer; " +
-		"if the issue has changed since, the update is refused as issue_stale: read it again, then retry. " +
+		"if_revision is the issue's revision as last read, from get_todo, list_todos or a write's answer; " +
+		"if the issue has changed since, the update is refused as issue_stale: reread and re-evaluate the edit before retrying. " +
 		"Close an issue, done or dropped, only when the owner says so. Answers with the issue as get_todo reads it.",
 	InputSchema: updateSchema(),
 	Annotations: destructive,
@@ -170,15 +170,15 @@ func updateSchema() json.RawMessage {
 		}
 	}
 	props["id"] = map[string]any{"type": "integer", "minimum": 1, "description": "The issue's id."}
-	props["if_updated_at"] = map[string]any{"type": "string", "format": "date-time",
-		"description": "The issue's updated_at as last read."}
-	return objectSchema(props, "id", "if_updated_at")
+	props["if_revision"] = map[string]any{"type": "integer", "minimum": 1, "maximum": store.MaxRevision,
+		"description": "The issue's revision as last read."}
+	return objectSchema(props, "id", "if_revision")
 }
 
 func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 	var in struct {
 		ID           *int64                   `json:"id"`
-		IfUpdatedAt  *string                  `json:"if_updated_at"`
+		IfRevision   *int64                   `json:"if_revision"`
 		Title        *string                  `json:"title"`
 		Status       *store.Status            `json:"status"`
 		Notes        optional[string]         `json:"notes"`
@@ -199,7 +199,7 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	seen, err := readTime(in.IfUpdatedAt, "issue")
+	seen, err := readRevision(in.IfRevision, "issue")
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +208,7 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 		Title: in.Title, Status: in.Status, Notes: in.Notes.orClear(""), Priority: in.Priority.orClear(store.PriorityNone),
 		WaitingOn: in.WaitingOn.orClear([]int64{}), OwedTo: in.OwedTo.orClear([]int64{}),
 		DueOn: in.DueOn.orClear(""), SnoozedUntil: in.SnoozedUntil.orClear(""), Today: in.Today,
-		ParentID: in.ParentID.orClear(0), IfUpdatedAt: &seen,
+		ParentID: in.ParentID.orClear(0), IfRevision: &seen,
 	}
 	if in.Project.Set {
 		var projectID int64

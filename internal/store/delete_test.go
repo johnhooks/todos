@@ -176,6 +176,13 @@ func TestRestoreIssue(t *testing.T) {
 			t.Fatalf("RestoreIssue() error = %v", err)
 		}
 		for id, want := range before {
+			want.Revision += 2
+			if want.Parent != nil {
+				want.Parent.Revision += 2
+			}
+			for i := range want.SubIssues {
+				want.SubIssues[i].Revision += 2
+			}
 			if got := mustGet(t, s, id); !reflect.DeepEqual(got, want) {
 				t.Errorf("issue %d after restore:\n got %+v\nwant %+v", id, got, want)
 			}

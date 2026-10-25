@@ -9,9 +9,9 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"time"
 
 	"todos/internal/errs"
+	"todos/internal/store"
 )
 
 // read decodes a tool's arguments into v. Unknown keys, a key given twice, a
@@ -114,17 +114,15 @@ func recordID(id *int64) (int64, error) {
 	return *id, nil
 }
 
-// readTime checks if_updated_at: required, and an RFC 3339 time. record is
-// what it was read from, an issue or a person.
-func readTime(v *string, record string) (time.Time, error) {
+// readRevision requires the version the caller read.
+func readRevision(v *int64, record string) (int64, error) {
 	if v == nil {
-		return time.Time{}, errs.Field("if_updated_at", fmt.Sprintf("if_updated_at is required: the %s's updated_at as last read.", record))
+		return 0, errs.Field("if_revision", fmt.Sprintf("if_revision is required: the %s's revision as last read.", record))
 	}
-	t, err := time.Parse(time.RFC3339, *v)
-	if err != nil {
-		return time.Time{}, errs.Field("if_updated_at", "if_updated_at must be the updated_at read, an RFC 3339 time with an offset.")
+	if err := store.CheckRevision(*v); err != nil {
+		return 0, err
 	}
-	return t, nil
+	return *v, nil
 }
 
 // optional is an argument that can be absent, null or a value. An update

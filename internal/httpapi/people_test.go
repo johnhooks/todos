@@ -69,8 +69,8 @@ func TestPeopleRoutes(t *testing.T) {
 				t.Errorf("person = %s, want no private notes and the notes kept", r.raw)
 			}
 		}},
-		{"PATCH", "/api/people/2", `{"notes":"stale","if_updated_at":"2000-01-01T00:00:00Z"}`, 409, func(t *testing.T, r reply) {
-			if r.field("error.code") != "person_stale" || r.field("error.field") != "if_updated_at" {
+		{"PATCH", "/api/people/2", `{"notes":"stale","if_revision":9000}`, 409, func(t *testing.T, r reply) {
+			if r.field("error.code") != "person_stale" || r.field("error.field") != "if_revision" {
 				t.Errorf("reply = %s", r.raw)
 			}
 			if got := a.do("GET", "/api/people/2", ""); got.field("notes") != "Owns billing" {

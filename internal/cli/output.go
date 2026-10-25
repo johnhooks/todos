@@ -21,6 +21,7 @@ import (
 // not change what scripts and Claude sessions read.
 
 type issueOut struct {
+	Revision            int64          `json:"revision"`
 	ID                  int64          `json:"id"`
 	Title               string         `json:"title"`
 	Status              string         `json:"status"`
@@ -93,7 +94,7 @@ func timePtr(t time.Time) *time.Time {
 
 func toIssue(is store.Issue) issueOut {
 	o := issueOut{
-		ID: is.ID, Title: is.Title, Status: string(is.Status), Notes: is.Notes,
+		Revision: is.Revision, ID: is.ID, Title: is.Title, Status: string(is.Status), Notes: is.Notes,
 		WaitingOn: toPersonRefs(is.WaitingOn), OwedTo: toPersonRefs(is.OwedTo), DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
 		TodaySince: is.TodaySince, Source: is.Source, ParentID: is.ParentID, ProjectID: is.ProjectID, Project: is.ProjectName,
 		Labels: is.Labels, BlockedBy: is.BlockedBy, SubIssueCount: is.SubIssueCount, SubIssueClosedCount: is.SubIssueClosedCount,
