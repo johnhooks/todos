@@ -18,6 +18,7 @@ import (
 // each in its variations, and the experiments beside them.
 type designData struct {
 	Roles       []role
+	Tokens      []tokenGroup
 	Priorities  []store.Priority
 	Colors      []store.ProjectColor
 	Day         string
@@ -94,14 +95,67 @@ var palette = []role{
 	{"project-white", "a project coloured white"},
 }
 
+// token is a type, spacing, size or border token as the design page shows it.
+// Shape says how its sample is drawn; the sample's own rule in site.css reads
+// the token, and design_test.go holds Value to the stylesheet's.
+type token struct {
+	Name   string
+	Value  string
+	Use    string
+	Shape  string // text, bar, span (a bar on a row of its own), box, rule or ring
+	Sample string // the text a text sample shows
+}
+
+type tokenGroup struct {
+	Name   string
+	Tokens []token
+}
+
+// tokens are site.css's tokens other than colours, grouped by what they size.
+var tokens = []tokenGroup{
+	{"Type", []token{
+		{"font", `system-ui, -apple-system, "Segoe UI", sans-serif`, "the one typeface", "text", "Today 0123"},
+		{"text-sm", "11px", "details, displays and notes", "text", "Today 0123"},
+		{"text-md", "12px", "titles", "text", "Today 0123"},
+		{"text-lg", "14px", "a page's name", "text", "Today 0123"},
+		{"leading", "1.35", "the line height", "text", "Two lines\nof text"},
+	}},
+	{"Spacing", []token{
+		{"space-1", "4px", "within a part", "bar", ""},
+		{"space-2", "8px", "between parts, and the frame's inset", "bar", ""},
+		{"space-3", "12px", "a row's and a bar's side padding", "bar", ""},
+		{"space-4", "16px", "between groups", "bar", ""},
+	}},
+	{"Sizes", []token{
+		{"control-height", "20px", "displays, the page's name and an icon's square", "box", ""},
+		{"icon-size", "16px", "an icon", "box", ""},
+		{"row-height", "28px", "the least a row takes", "box", ""},
+		{"page-width", "720px", "the widest a panel gets", "span", ""},
+		{"column-width", "400px", "the narrowest a column of panels gets", "span", ""},
+	}},
+	{"Borders", []token{
+		{"radius-control", "2px", "a control's corners", "box", ""},
+		{"radius-panel", "4px", "a panel's corners", "box", ""},
+		{"line", "1px", "borders and separators", "rule", ""},
+		{"focus-width", "2px", "the keyboard focus ring", "ring", ""},
+	}},
+}
+
 // design draws the palette and the parts from made-up issues, so a change to
 // a template or the stylesheet can be checked in one place. It reads nothing
 // from the store, so it looks the same over any database.
 func (p *pages) design(w http.ResponseWriter, r *http.Request) {
+	render(w, r, http.StatusOK, designPage, p.designData())
+}
+
+// designData is the made-up data the design page draws, which experiments get
+// too, so a concept can draw the real parts.
+func (p *pages) designData() designData {
 	now := p.now()
 	today := now.Format(time.DateOnly)
 	data := designData{
 		Roles:       palette,
+		Tokens:      tokens,
 		Priorities:  []store.Priority{store.PriorityUrgent, store.PriorityHigh, store.PriorityMedium, store.PriorityLow},
 		Colors:      store.ProjectColors(),
 		Day:         today,
@@ -117,7 +171,7 @@ func (p *pages) design(w http.ResponseWriter, r *http.Request) {
 		data.Picked.Issues = append(data.Picked.Issues, newIssueRow(d, today, projectColors[d.ProjectName]))
 	}
 	data.Bars = []bar{{Name: "Today"}, data.Picked.Bar()}
-	render(w, r, http.StatusOK, designPage, data)
+	return data
 }
 
 // experiment serves one experiment with the policy that lets its styles be
@@ -128,7 +182,7 @@ func (p *pages) experiment(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var b bytes.Buffer
-		if err := e.page.Execute(&b, nil); err != nil {
+		if err := e.page.Execute(&b, p.designData()); err != nil {
 			fail(w, r, fmt.Errorf("could not render the experiment, %w", err))
 			return
 		}

@@ -1,0 +1,286 @@
+{{define "title"}}Workspace: the whole app{{end}}
+
+{{define "head"}}
+<style>
+  .x-page { display: flex; flex-direction: column; gap: var(--space-4); }
+  .x-note {
+    max-width: 960px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-panel);
+    background: var(--color-surface);
+  }
+  .x-note h1 { margin: 0 0 var(--space-1); font-size: var(--text-lg); }
+  .x-note p { margin: var(--space-1) 0 0; }
+  .x-note dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; }
+  .x-note dt { font-weight: bold; }
+  .x-note dd { margin: 0; }
+  .x-frames { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-start; }
+  .x-frame { display: flex; flex-direction: column; gap: var(--space-1); }
+  .x-frame__label { color: var(--color-text); font-size: var(--text-sm); }
+  .x-frame__screen {
+    container-type: inline-size; overflow: auto; border: var(--line) solid var(--color-line);
+    border-radius: var(--radius-panel); background: var(--color-frame);
+  }
+  .x-frame--wide .x-frame__screen { height: 760px; }
+  .x-frame--tablet .x-frame__screen { width: 760px; max-width: 100%; height: 640px; }
+  .x-frame--phone .x-frame__screen { width: 380px; height: 640px; }
+
+  /* The app: control bar, browser, main, detail and info, split by one-pixel
+     lines as Live splits its views. */
+  .ws {
+    display: grid; min-height: 100%;
+    grid-template-columns: 220px minmax(0, 1fr) 340px;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "control control control" "browser main detail" "info info info";
+    gap: var(--line); background: var(--color-line);
+  }
+  .ws > * { min-width: 0; }
+  .ws-control {
+    grid-area: control; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+    padding: var(--space-2) var(--space-3); background: var(--color-surface);
+  }
+  .ws-mark { font-weight: bold; margin-right: var(--space-2); }
+  .ws-views { display: flex; border: var(--line) solid var(--color-line); border-radius: var(--radius-control); overflow: hidden; }
+  .ws-views a {
+    padding: 0 var(--space-2); line-height: calc(var(--control-height) - 2 * var(--line));
+    color: var(--color-text); text-decoration: none; background: var(--color-control); font-size: var(--text-sm);
+  }
+  .ws-views a + a { border-left: var(--line) solid var(--color-line); }
+  .ws-views a[aria-current] { background: var(--color-view); font-weight: bold; box-shadow: inset 0 -2px 0 var(--color-text); }
+  .ws-capture { display: flex; flex: 1 1 260px; min-width: 0; gap: var(--space-1); }
+  .ws-capture input {
+    flex: 1; min-width: 0; height: var(--control-height); padding: 0 var(--space-2);
+    border: var(--line) solid var(--color-line); border-radius: var(--radius-control);
+    background: var(--color-view); color: var(--color-text); font: inherit; font-size: var(--text-sm);
+  }
+  .ws-arm {
+    width: var(--control-height); height: var(--control-height); border: var(--line) solid var(--color-line);
+    border-radius: var(--radius-control); background: var(--color-control); display: grid; place-items: center;
+  }
+  .ws-arm::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-alert); }
+  .ws-displays { display: flex; gap: var(--space-2); margin-left: auto; }
+  .ws-displays .display { white-space: nowrap; }
+  .ws-alert { color: var(--color-alert); }
+
+  .ws-browser { grid-area: browser; padding: var(--space-2) 0; background: var(--color-surface); overflow: auto; }
+  .ws-browser h2 { margin: var(--space-2) var(--space-3) var(--space-1); font-size: var(--text-sm); font-weight: normal; letter-spacing: 0.04em; text-transform: uppercase; }
+  .ws-browser ul { margin: 0; padding: 0; list-style: none; }
+  .ws-browser li a {
+    display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3);
+    line-height: var(--row-height); color: var(--color-text); text-decoration: none;
+  }
+  .ws-browser li a[aria-current] { background: var(--color-view); font-weight: bold; }
+  .ws-browser .ws-count { margin-left: auto; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+  .ws-browser .project-color { margin-right: 0; }
+  .ws-glyph {
+    display: inline-grid; place-items: center; width: var(--icon-size); height: var(--icon-size); flex: none;
+    border: var(--line) solid var(--color-line); border-radius: var(--radius-control); font-size: 9px; font-weight: bold; line-height: 1;
+  }
+
+  .ws-main { grid-area: main; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); background: var(--color-frame); overflow: auto; }
+  .ws-main .today { margin: 0 auto; }
+  .ws-logbook { max-width: var(--page-width); width: 100%; margin: 0 auto; border-radius: var(--radius-panel); overflow: hidden; background: var(--color-surface); }
+  .ws-logbook summary { padding: var(--space-2) var(--space-3); cursor: pointer; font-weight: bold; }
+  .ws-logbook ul { margin: 0; padding: 0; list-style: none; background: var(--color-view); border-top: var(--line) solid var(--color-line); }
+  .ws-logbook li { padding: var(--space-1) var(--space-3); border-top: var(--line) solid var(--color-line); text-decoration: line-through; }
+  .ws-logbook li:first-child { border-top: 0; }
+
+  .ws-detail { grid-area: detail; display: flex; flex-direction: column; background: var(--color-view); overflow: auto; }
+  .ws-detail__head { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-surface); }
+  .ws-detail__head h2 { margin: 0; font-size: var(--text-md); line-height: var(--control-height); }
+  .ws-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: var(--line) solid var(--color-line); }
+  .ws-button {
+    padding: 0 var(--space-2); line-height: calc(var(--control-height) - 2 * var(--line));
+    border: var(--line) solid var(--color-line); border-radius: var(--radius-control); background: var(--color-control);
+    font-size: var(--text-sm);
+  }
+  .ws-fields { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+  .ws-fields dt { color: var(--color-muted); }
+  .ws-fields dd { margin: 0; }
+  .ws-box { border-top: var(--line) solid var(--color-line); padding: var(--space-2) var(--space-3); }
+  .ws-box h3 { margin: 0 0 var(--space-1); font-size: var(--text-sm); color: var(--color-muted); font-weight: normal; letter-spacing: 0.04em; text-transform: uppercase; }
+  .ws-box ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); }
+  .ws-check { display: inline-block; width: 10px; height: 10px; margin-right: var(--space-1); border: var(--line) solid var(--color-line); border-radius: var(--radius-control); vertical-align: -1px; }
+  .ws-check--done { background: var(--color-text); }
+  .ws-notes { margin: 0; white-space: pre-wrap; font-size: var(--text-sm); }
+  .ws-history li { color: var(--color-muted); }
+
+  .ws-info {
+    grid-area: info; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); align-items: center;
+    padding: var(--space-1) var(--space-3); background: var(--color-surface); font-size: var(--text-sm);
+  }
+  .ws-info__hint { flex: 1 1 280px; min-width: 0; }
+  .ws-keys { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .ws-keys kbd {
+    display: inline-block; min-width: 14px; padding: 0 var(--space-1); margin-right: 2px; text-align: center;
+    border: var(--line) solid var(--color-line); border-radius: var(--radius-control); background: var(--color-control);
+    font: inherit; font-size: 10px;
+  }
+  .ws-tabs { display: none; }
+
+  /* Narrower than a desktop: the browser folds to a rail of glyphs, and the
+     detail moves under the list. */
+  @container (max-width: 1100px) {
+    .ws { grid-template-columns: 52px minmax(0, 1fr); grid-template-areas: "control control" "browser main" "browser detail" "info info"; grid-template-rows: auto 1fr auto auto; }
+    .ws-browser h2, .ws-browser .ws-label, .ws-browser .ws-count { display: none; }
+    .ws-browser li a { justify-content: center; padding: 0; }
+    .ws-detail { max-height: 280px; }
+  }
+
+  /* A phone: one pane, the places as a tab bar at the foot, the detail behind
+     a tap, the displays and hints gone. */
+  @container (max-width: 600px) {
+    .ws { grid-template-columns: minmax(0, 1fr); grid-template-areas: "control" "main" "tabs"; grid-template-rows: auto 1fr auto; }
+    .ws-browser, .ws-detail, .ws-info, .ws-displays, .ws-views, .ws-mark { display: none; }
+    .ws-tabs { grid-area: tabs; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--color-surface); }
+    .ws-tabs a { padding: var(--space-2) 0; text-align: center; font-size: var(--text-sm); color: var(--color-text); text-decoration: none; }
+    .ws-tabs a[aria-current] { font-weight: bold; box-shadow: inset 0 2px 0 var(--color-text); }
+    .ws-main { padding: 0; }
+    .ws-main .today { border-radius: 0; }
+  }
+</style>
+{{end}}
+
+{{define "content"}}
+<div class="x-page">
+  <section class="x-note">
+    <h1>Workspace: the whole app</h1>
+    <p>Live's window, mapped onto a todo app: the control bar across the top, the browser down the left, the list in the middle, the detail view of what is selected beside it, and the info view along the foot. Everything is one pixel apart, as Live's views are, and nothing floats.</p>
+    <dl>
+      <dt>Control bar</dt><dd>Views switch like Live's view buttons: the list, the timeline, the day and people. Capture takes a title or a pasted link; the arm button, red as Live's, keeps capture open for a burst. Displays show the date and counts.</dd>
+      <dt>Browser</dt><dd>Things' places (Inbox, Today, Upcoming, Anytime, Someday, Logbook), the people you are waiting on, then projects as Live's coloured Collections, and labels.</dd>
+      <dt>Main</dt><dd>The real Today panel, drawn by its template, with the day's done work in a Logbook below.</dd>
+      <dt>Detail view</dt><dd>Everything about the selected issue: actions, fields, links, notes, sub-issues and history.</dd>
+      <dt>Info view</dt><dd>Says what the thing under the pointer is, and the keys that act on it; keyboard first, like Live.</dd>
+      <dt>Reflow</dt><dd>Container queries, not screen sizes: under 1100 px the browser folds to a rail and the detail drops under the list; under 600 px it is one pane with the places as tabs. The frames below show the same markup at each width.</dd>
+    </dl>
+  </section>
+  <div class="x-frame x-frame--wide">
+    <span class="x-frame__label">Desktop, the full width</span>
+    <div class="x-frame__screen">{{template "ws-app" .}}</div>
+  </div>
+  <div class="x-frames">
+    <div class="x-frame x-frame--tablet">
+      <span class="x-frame__label">Tablet, 760 px</span>
+      <div class="x-frame__screen">{{template "ws-app" .}}</div>
+    </div>
+    <div class="x-frame x-frame--phone">
+      <span class="x-frame__label">Phone, 380 px</span>
+      <div class="x-frame__screen">{{template "ws-app" .}}</div>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "ws-app"}}
+<div class="ws">
+  <header class="ws-control">
+    <span class="ws-mark">todos</span>
+    <nav class="ws-views" aria-label="Views">
+      <a href="/design/experiments/workspace" aria-current="page">List</a>
+      <a href="/design/experiments/timeline">Timeline</a>
+      <a href="/design/experiments/day-roll">Day</a>
+      <a href="/design/experiments/mixer">People</a>
+    </nav>
+    <div class="ws-capture">
+      <input type="text" placeholder="Capture a todo, or paste a link" aria-label="Capture">
+      <span class="ws-arm" title="Keep capturing"></span>
+    </div>
+    <div class="ws-displays">
+      {{template "display-date" .Day}}
+      {{template "display" "5 picked"}}
+      {{template "display" "2 waiting"}}
+      <p class="display ws-alert">1 overdue</p>
+    </div>
+  </header>
+
+  <nav class="ws-browser" aria-label="Browser">
+    <h2>Places</h2>
+    <ul>
+      <li><a href="#"><span class="ws-glyph">I</span><span class="ws-label">Inbox</span><span class="ws-count">3</span></a></li>
+      <li><a href="#" aria-current="page"><span class="ws-glyph">T</span><span class="ws-label">Today</span><span class="ws-count">5</span></a></li>
+      <li><a href="#"><span class="ws-glyph">U</span><span class="ws-label">Upcoming</span><span class="ws-count">8</span></a></li>
+      <li><a href="#"><span class="ws-glyph">A</span><span class="ws-label">Anytime</span><span class="ws-count">24</span></a></li>
+      <li><a href="#"><span class="ws-glyph">S</span><span class="ws-label">Someday</span><span class="ws-count">9</span></a></li>
+      <li><a href="#"><span class="ws-glyph">L</span><span class="ws-label">Logbook</span></a></li>
+    </ul>
+    <h2>Waiting on</h2>
+    <ul>
+      <li><a href="#"><span class="ws-glyph">SL</span><span class="ws-label">Sam Lee</span><span class="ws-count">2</span></a></li>
+      <li><a href="#"><span class="ws-glyph">AK</span><span class="ws-label">Alex Kim</span><span class="ws-count">1</span></a></li>
+    </ul>
+    <h2>Projects</h2>
+    <ul>
+      <li><a href="#">{{template "project-color" "rose"}}<span class="ws-label">Launch</span><span class="ws-count">7</span></a></li>
+      <li><a href="#">{{template "project-color" "orange"}}<span class="ws-label">Pricing</span><span class="ws-count">3</span></a></li>
+      <li><a href="#">{{template "project-color" "ochre"}}<span class="ws-label">Admin</span><span class="ws-count">4</span></a></li>
+      <li><a href="#">{{template "project-color" "sky"}}<span class="ws-label">Hiring</span><span class="ws-count">2</span></a></li>
+    </ul>
+    <h2>Labels</h2>
+    <ul>
+      <li><a href="#"><span class="ws-glyph">#</span><span class="ws-label">copy</span><span class="ws-count">2</span></a></li>
+      <li><a href="#"><span class="ws-glyph">#</span><span class="ws-label">review</span><span class="ws-count">5</span></a></li>
+    </ul>
+  </nav>
+
+  <div class="ws-main">
+    {{template "today" .Picked}}
+    <details class="ws-logbook">
+      <summary>Done today, 2</summary>
+      <ul>
+        <li>Send the invoice reminders</li>
+        <li>Reply to the design review</li>
+      </ul>
+    </details>
+  </div>
+
+  <aside class="ws-detail" aria-label="Detail">
+    <div class="ws-detail__head">
+      {{template "priority" "medium"}}
+      <h2>7 Draft the migration plan for moving every project's history</h2>
+    </div>
+    <div class="ws-actions">
+      <span class="ws-button">Done</span>
+      <span class="ws-button">Wait on</span>
+      <span class="ws-button">Snooze</span>
+      <span class="ws-button">Unpick</span>
+      <span class="ws-button">Drop</span>
+    </div>
+    <dl class="ws-fields">
+      <dt>Project</dt><dd>{{template "project-color" "rose"}}Launch</dd>
+      <dt>Status</dt><dd>open</dd>
+      <dt>Blocked by</dt><dd class="ws-alert">38 Answer the pricing question</dd>
+      <dt>Picked</dt><dd>today</dd>
+      <dt>Labels</dt><dd>review</dd>
+    </dl>
+    <div class="ws-box">
+      <h3>Links</h3>
+      <ul><li><a class="issue__link" href="#">acme/repo#12</a></li><li class="issue__link--file">/srv/notes/migration.md</li></ul>
+    </div>
+    <div class="ws-box">
+      <h3>Notes</h3>
+      <p class="ws-notes">Rollback steps per stage.
+Sign-off: Sam for billing, Alex for the rest.</p>
+    </div>
+    <div class="ws-box">
+      <h3>Sub-issues, 1 of 3</h3>
+      <ul>
+        <li><span class="ws-check ws-check--done"></span>List every table that holds history</li>
+        <li><span class="ws-check"></span>Write the rollback for each stage</li>
+        <li><span class="ws-check"></span>Book the sign-off</li>
+      </ul>
+    </div>
+    <div class="ws-box ws-history">
+      <h3>History</h3>
+      <ul><li>09:12 picked for today</li><li>Yesterday, blocked by 38</li><li>Mon, added from a review</li></ul>
+    </div>
+  </aside>
+
+  <footer class="ws-info">
+    <span class="ws-info__hint"><strong>Draft the migration plan</strong>: blocked by 38, Answer the pricing question.</span>
+    <span class="ws-keys"><span><kbd>N</kbd>new</span><span><kbd>T</kbd>today</span><span><kbd>W</kbd>wait</span><span><kbd>D</kbd>done</span><span><kbd>/</kbd>find</span></span>
+  </footer>
+
+  <nav class="ws-tabs" aria-label="Places">
+    <a href="#">Inbox</a><a href="#" aria-current="page">Today</a><a href="#">Upcoming</a><a href="#">Browse</a>
+  </nav>
+</div>
+{{end}}

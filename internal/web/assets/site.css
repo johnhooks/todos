@@ -89,6 +89,7 @@
   --line: 1px;
   --focus-width: 2px;
   --page-width: 720px;
+  --column-width: 400px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -433,20 +434,27 @@ body {
 
 /* The design page is a catalogue on a canvas no part uses, so its own layout
    borrows no part's look, and each part sits on a stage of the background it
-   has in the pages. It takes the whole page, its sections flowing into as many
-   columns a page wide as fit, so a panel on it keeps its own width. */
+   has in the pages. Two things sit side by side once both fit, the colours and
+   the other tokens, and atoms and molecules; organisms take the whole page,
+   the panels one under another at the width they have in the pages. */
 .design {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--page-width)), 1fr));
-  align-items: start;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-4);
-  border-radius: var(--radius-panel);
-  background: var(--color-canvas);
 }
 
-.design__intro {
-  grid-column: 1 / -1;
+.design__pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--column-width)), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+/* The catalogue is the whole page, not a card on the frame. */
+body:has(.design) {
+  padding: 0;
+  background: var(--color-canvas);
 }
 
 .design__heading {
@@ -459,7 +467,8 @@ body {
   margin: var(--space-1) 0 0;
 }
 
-.design__section {
+.design__section,
+.design__column {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -637,6 +646,128 @@ body {
 
 .design__name {
   font-size: var(--text-sm);
+}
+
+/* A token's sample: the shape gives its look, and its own rule below reads the
+   token, so the sample is drawn with the value the parts use. */
+.design__sample {
+  display: block;
+  max-width: 100%;
+}
+
+.design__sample--text {
+  white-space: pre-line;
+}
+
+.design__sample--bar,
+.design__sample--span {
+  height: var(--space-2);
+  background: var(--color-muted);
+}
+
+/* A width as wide as a page gets a row to itself, so it draws at its value
+   where there is room. */
+.design__part--wide {
+  grid-column: 1 / -1;
+}
+
+.design__sample--box {
+  width: var(--row-height);
+  height: var(--row-height);
+  border: var(--line) solid var(--color-line);
+  background: var(--color-control);
+}
+
+.design__sample--rule {
+  width: 100%;
+  border-top-style: solid;
+  border-top-color: var(--color-text);
+}
+
+.design__sample--ring {
+  width: var(--row-height);
+  height: var(--row-height);
+  margin: var(--space-1);
+  outline-style: solid;
+  outline-color: var(--color-focus);
+  outline-offset: var(--line);
+  background: var(--color-control);
+}
+
+/* One per token; design_test.go fails when a token has none. */
+.design__sample--font {
+  font-family: var(--font);
+}
+
+.design__sample--text-sm {
+  font-size: var(--text-sm);
+}
+
+.design__sample--text-md {
+  font-size: var(--text-md);
+}
+
+.design__sample--text-lg {
+  font-size: var(--text-lg);
+}
+
+.design__sample--leading {
+  line-height: var(--leading);
+}
+
+.design__sample--space-1 {
+  width: var(--space-1);
+}
+
+.design__sample--space-2 {
+  width: var(--space-2);
+}
+
+.design__sample--space-3 {
+  width: var(--space-3);
+}
+
+.design__sample--space-4 {
+  width: var(--space-4);
+}
+
+.design__sample--control-height {
+  width: var(--control-height);
+  height: var(--control-height);
+}
+
+.design__sample--icon-size {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.design__sample--row-height {
+  width: var(--row-height);
+  height: var(--row-height);
+}
+
+.design__sample--page-width {
+  width: var(--page-width);
+}
+
+.design__sample--column-width {
+  width: var(--column-width);
+}
+
+.design__sample--radius-control {
+  border-radius: var(--radius-control);
+}
+
+.design__sample--radius-panel {
+  border-radius: var(--radius-panel);
+}
+
+.design__sample--line {
+  border-top-width: var(--line);
+}
+
+.design__sample--focus-width {
+  outline-width: var(--focus-width);
 }
 
 .design__use {

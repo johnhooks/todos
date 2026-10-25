@@ -1,0 +1,202 @@
+{{define "title"}}Timeline: an arrangement of projects{{end}}
+
+{{define "head"}}
+<style>
+  .x-page { display: flex; flex-direction: column; gap: var(--space-4); }
+  .x-note { max-width: 960px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-panel); background: var(--color-surface); }
+  .x-note h1 { margin: 0 0 var(--space-1); font-size: var(--text-lg); }
+  .x-note p { margin: var(--space-1) 0 0; }
+  .x-note dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; }
+  .x-note dt { font-weight: bold; }
+  .x-note dd { margin: 0; }
+  .x-frame { display: flex; flex-direction: column; gap: var(--space-1); }
+  .x-frame__label { font-size: var(--text-sm); }
+  .x-frame__screen { width: 380px; height: 640px; overflow: auto; border: var(--line) solid var(--color-line); border-radius: var(--radius-panel); background: var(--color-frame); }
+
+  .tl { container-type: inline-size; display: flex; flex-direction: column; gap: var(--line); background: var(--color-line); }
+  .tl-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-surface); }
+  .tl-top h2 { margin: 0 auto 0 0; font-size: var(--text-lg); line-height: var(--control-height); }
+  .tl-zoom { display: flex; border: var(--line) solid var(--color-line); border-radius: var(--radius-control); overflow: hidden; font-size: var(--text-sm); }
+  .tl-zoom span { padding: 0 var(--space-2); line-height: 18px; background: var(--color-control); }
+  .tl-zoom span + span { border-left: var(--line) solid var(--color-line); }
+  .tl-zoom span:nth-child(2) { background: var(--color-view); font-weight: bold; }
+
+  /* One column template for the ruler and every lane: the lane's name, then a
+     column a day. Clips say where they start and end in days. */
+  .tl-board { background: var(--color-view); overflow-x: auto; }
+  .tl-row { display: grid; grid-template-columns: 132px repeat(14, minmax(40px, 1fr)); min-width: 720px; }
+  .tl-loop { height: 14px; background: var(--color-surface); }
+  .tl-loop i { grid-column: 2 / 9; margin: 3px 0; border-radius: 2px; background: var(--color-muted); }
+  .tl-loop b { grid-column: 1; padding-left: var(--space-2); font-size: 10px; font-weight: normal; line-height: 14px; }
+  .tl-ruler { background: var(--color-surface); border-bottom: var(--line) solid var(--color-line); font-size: 10px; }
+  .tl-ruler > * { padding: 2px 4px; border-left: var(--line) solid var(--color-line); white-space: nowrap; overflow: hidden; }
+  .tl-ruler > :first-child { border-left: 0; }
+  .tl-ruler .tl-weekend { color: var(--color-muted); }
+  .tl-ruler .tl-now { font-weight: bold; background: var(--color-view); }
+  .tl-locators { height: 18px; background: var(--color-surface); font-size: 10px; }
+  .tl-flag { position: relative; padding-left: 10px; white-space: nowrap; overflow: visible; line-height: 18px; }
+  .tl-flag::before { content: ""; position: absolute; left: 0; top: 4px; border-left: 7px solid var(--color-text); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+
+  .tl-lane { position: relative; grid-auto-rows: 24px; row-gap: 3px; padding: 4px 0; border-top: var(--line) solid var(--color-line); }
+  .tl-lane > .tl-name { grid-column: 1; grid-row: 1 / -1; display: flex; align-items: flex-start; gap: var(--space-1); padding: 4px var(--space-2); font-weight: bold; font-size: var(--text-sm); }
+  .tl-lane .project-color { margin: 3px 0 0; }
+  .tl-day { grid-row: 1 / -1; border-left: var(--line) solid var(--color-line); margin: -4px 0; }
+  .tl-day--weekend { background: var(--color-surface); opacity: 0.45; }
+  .tl-day--now { background: var(--color-canvas); opacity: 0.5; }
+
+  .tl-clip { z-index: 1; display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0 2px; padding: 0 6px; border-radius: var(--radius-control); color: var(--color-on-accent); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; }
+  .tl-clip b { overflow: hidden; text-overflow: ellipsis; font-weight: normal; }
+  .tl-clip .priority { flex: none; width: 14px; height: 14px; }
+  .tl-clip .priority .icon { width: 10px; height: 10px; }
+  .tl-clip--rose { background: var(--color-project-rose); }
+  .tl-clip--orange { background: var(--color-project-orange); }
+  .tl-clip--ochre { background: var(--color-project-ochre); }
+  .tl-clip--sky { background: var(--color-project-sky); }
+  .tl-clip--lavender { background: var(--color-project-lavender); }
+  .tl-clip--none { background: var(--color-control); color: var(--color-text); border: var(--line) solid var(--color-line); }
+  /* A snoozed issue is a hollow clip from the day it comes back. */
+  .tl-clip--snoozed { background: transparent; border: var(--line) dashed var(--color-text); color: var(--color-text); }
+  .tl-clip--waiting { opacity: 0.6; }
+  /* Overdue: a red tail from the due date to now. */
+  .tl-tail { z-index: 1; margin: 6px 2px; border: 2px solid var(--color-alert); border-left: 0; border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+  .tl-tag { color: var(--color-alert); font-weight: bold; }
+
+  .tl-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--color-text); z-index: 2; pointer-events: none; }
+
+  .tl-tray { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-surface); font-size: var(--text-sm); }
+  .tl-tray h3 { margin: 0; font-size: var(--text-sm); font-weight: normal; letter-spacing: 0.04em; text-transform: uppercase; }
+  .tl-tray .tl-clip { height: 24px; }
+
+  .tl-agenda { display: none; }
+
+  /* A phone: the grid gives way to an agenda, each day a heading over what
+     starts, is due or comes back that day. */
+  @container (max-width: 700px) {
+    .tl-board, .tl-zoom { display: none; }
+    .tl-agenda { display: block; background: var(--color-view); }
+    .tl-agenda h3 { margin: 0; padding: var(--space-1) var(--space-3); background: var(--color-surface); border-top: var(--line) solid var(--color-line); font-size: var(--text-sm); }
+    .tl-agenda h3.tl-now { font-weight: bold; }
+    .tl-agenda ul { margin: 0; padding: var(--space-1) var(--space-3); list-style: none; display: flex; flex-direction: column; gap: 3px; }
+    .tl-agenda .tl-clip { height: 26px; margin: 0; }
+  }
+</style>
+{{end}}
+
+{{define "content"}}
+<div class="x-page">
+  <section class="x-note">
+    <h1>Timeline: an arrangement of projects</h1>
+    <p>Live's Arrangement view lays clips out in time, a lane per track. Here two weeks run across the top and each project is a lane; an issue is a clip from the day it starts, or was picked, to the day it is due.</p>
+    <dl>
+      <dt>Playhead</dt><dd>A line at now, through every lane. Everything left of it that is still open is late.</dd>
+      <dt>Loop brace</dt><dd>Over the ruler, this week: the stretch you are planning, which a weekly review would move along.</dd>
+      <dt>Locators</dt><dd>Flags on the ruler for project targets, such as the day Launch ships.</dd>
+      <dt>Clips</dt><dd>Coloured by project. Overdue work trails a red tail from its due date to now; a snoozed issue is a hollow, dashed clip from the day it comes back; waiting work fades back.</dd>
+      <dt>Tray</dt><dd>Issues with no date sit under the board, ready to drag onto a day.</dd>
+      <dt>Reflow</dt><dd>The board scrolls sideways within itself below 720 px of days. Under 700 px the grid gives way to an agenda: the same issues, grouped by day. Two drawings of the same data, chosen by the container's width, not the screen's.</dd>
+    </dl>
+  </section>
+  {{template "tl-app" .}}
+  <div class="x-frame">
+    <span class="x-frame__label">Phone, 380 px</span>
+    <div class="x-frame__screen">{{template "tl-app" .}}</div>
+  </div>
+</div>
+{{end}}
+
+{{define "tl-days"}}
+<i class="tl-day" style="grid-column: 2"></i><i class="tl-day" style="grid-column: 3"></i><i class="tl-day" style="grid-column: 4"></i>
+<i class="tl-day" style="grid-column: 5"></i><i class="tl-day" style="grid-column: 6"></i>
+<i class="tl-day tl-day--now" style="grid-column: 7"></i><i class="tl-day tl-day--weekend" style="grid-column: 8"></i>
+<i class="tl-day" style="grid-column: 9"></i><i class="tl-day" style="grid-column: 10"></i><i class="tl-day" style="grid-column: 11"></i>
+<i class="tl-day" style="grid-column: 12"></i><i class="tl-day" style="grid-column: 13"></i>
+<i class="tl-day tl-day--weekend" style="grid-column: 14"></i><i class="tl-day tl-day--weekend" style="grid-column: 15"></i>
+{{end}}
+
+{{define "tl-app"}}
+<div class="tl">
+  <div class="tl-top">
+    <h2>Timeline</h2>
+    <div class="tl-zoom"><span>Day</span><span>Two weeks</span><span>Month</span></div>
+    {{template "display-date" .Day}}
+    <p class="display">8 dated</p>
+  </div>
+  <div class="tl-board">
+    <div class="tl-row tl-loop"><b>This week</b><i></i></div>
+    <div class="tl-row tl-ruler">
+      <span>Lanes</span><span>Mon 19</span><span>Tue 20</span><span>Wed 21</span><span>Thu 22</span><span>Fri 23</span>
+      <span class="tl-now">Sat 24</span><span class="tl-weekend">Sun 25</span><span>Mon 26</span><span>Tue 27</span><span>Wed 28</span>
+      <span>Thu 29</span><span>Fri 30</span><span class="tl-weekend">Sat 31</span><span class="tl-weekend">Sun 1</span>
+    </div>
+    <div class="tl-row tl-locators">
+      <span></span><span class="tl-flag" style="grid-column: 11">Hiring panel</span><span class="tl-flag" style="grid-column: 13">Launch ships</span>
+    </div>
+    <div class="tl-row tl-lane" style="grid-template-rows: repeat(2, 24px)">
+      <span class="tl-name">{{template "project-color" "rose"}}Launch</span>
+      {{template "tl-days"}}
+      <span class="tl-clip tl-clip--rose" style="grid-column: 6 / 11; grid-row: 1">{{template "priority" "urgent"}}<b>Fix the release checklist</b></span>
+      <span class="tl-clip tl-clip--rose" style="grid-column: 11 / 14; grid-row: 1"><b>Review the onboarding copy</b></span>
+      <span class="tl-clip tl-clip--rose" style="grid-column: 2 / 12; grid-row: 2"><b>Draft the migration plan</b> <span class="tl-tag">blocked by 38</span></span>
+      <span class="tl-playhead" style="left: calc(132px + (100% - 132px) * 5.45 / 14)"></span>
+    </div>
+    <div class="tl-row tl-lane" style="grid-template-rows: repeat(2, 24px)">
+      <span class="tl-name">{{template "project-color" "orange"}}Pricing</span>
+      {{template "tl-days"}}
+      <span class="tl-clip tl-clip--orange tl-clip--waiting" style="grid-column: 5 / 10; grid-row: 1"><b>Answer the pricing question, waiting on Sam</b></span>
+      <span class="tl-clip tl-clip--orange" style="grid-column: 9 / 14; grid-row: 2">{{template "priority" "high"}}<b>Model the annual plan</b></span>
+      <span class="tl-playhead" style="left: calc(132px + (100% - 132px) * 5.45 / 14)"></span>
+    </div>
+    <div class="tl-row tl-lane" style="grid-template-rows: repeat(2, 24px)">
+      <span class="tl-name">{{template "project-color" "ochre"}}Admin</span>
+      {{template "tl-days"}}
+      <span class="tl-clip tl-clip--ochre" style="grid-column: 2 / 4; grid-row: 1"><b>Renew the domain</b></span>
+      <span class="tl-tail" style="grid-column: 4 / 7; grid-row: 1"></span>
+      <span class="tl-clip tl-clip--ochre" style="grid-column: 13 / 16; grid-row: 2"><b>Quarterly VAT return</b></span>
+      <span class="tl-playhead" style="left: calc(132px + (100% - 132px) * 5.45 / 14)"></span>
+    </div>
+    <div class="tl-row tl-lane" style="grid-template-rows: repeat(1, 24px)">
+      <span class="tl-name">{{template "project-color" "sky"}}Hiring</span>
+      {{template "tl-days"}}
+      <span class="tl-clip tl-clip--sky" style="grid-column: 10 / 13; grid-row: 1"><b>Screen two candidates</b></span>
+      <span class="tl-playhead" style="left: calc(132px + (100% - 132px) * 5.45 / 14)"></span>
+    </div>
+    <div class="tl-row tl-lane" style="grid-template-rows: repeat(1, 24px)">
+      <span class="tl-name">{{template "project-color" "lavender"}}Home</span>
+      {{template "tl-days"}}
+      <span class="tl-clip tl-clip--snoozed" style="grid-column: 9 / 12; grid-row: 1"><b>Book the boiler service, back Mon</b></span>
+      <span class="tl-playhead" style="left: calc(132px + (100% - 132px) * 5.45 / 14)"></span>
+    </div>
+    <div class="tl-row tl-lane" style="grid-template-rows: repeat(1, 24px)">
+      <span class="tl-name">No project</span>
+      {{template "tl-days"}}
+      <span class="tl-clip tl-clip--none" style="grid-column: 7 / 8; grid-row: 1"><b>Incident notes</b></span>
+      <span class="tl-playhead" style="left: calc(132px + (100% - 132px) * 5.45 / 14)"></span>
+    </div>
+  </div>
+  <div class="tl-agenda">
+    <h3>Tue 20</h3>
+    <ul><li class="tl-clip tl-clip--ochre"><b>Renew the domain</b> <span class="tl-tag">due, 4 days late</span></li></ul>
+    <h3 class="tl-now">Sat 24, today</h3>
+    <ul>
+      <li class="tl-clip tl-clip--rose">{{template "priority" "urgent"}}<b>Fix the release checklist</b></li>
+      <li class="tl-clip tl-clip--orange tl-clip--waiting"><b>Answer the pricing question, waiting on Sam</b></li>
+      <li class="tl-clip tl-clip--none"><b>Incident notes</b></li>
+    </ul>
+    <h3>Mon 26</h3>
+    <ul>
+      <li class="tl-clip tl-clip--snoozed"><b>Book the boiler service comes back</b></li>
+      <li class="tl-clip tl-clip--orange">{{template "priority" "high"}}<b>Model the annual plan starts</b></li>
+    </ul>
+    <h3>Wed 28</h3>
+    <ul><li class="tl-clip tl-clip--sky"><b>Hiring panel</b></li></ul>
+    <h3>Fri 30</h3>
+    <ul><li class="tl-clip tl-clip--rose"><b>Launch ships</b></li><li class="tl-clip tl-clip--ochre"><b>Quarterly VAT return starts</b></li></ul>
+  </div>
+  <div class="tl-tray">
+    <h3>No date, 3</h3>
+    <span class="tl-clip tl-clip--none"><b>Try the new CI runner</b></span>
+    <span class="tl-clip tl-clip--lavender"><b>Clear the loft</b></span>
+    <span class="tl-clip tl-clip--none"><b>Write a talk on todo apps</b></span>
+  </div>
+</div>
+{{end}}

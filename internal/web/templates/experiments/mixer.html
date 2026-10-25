@@ -1,0 +1,157 @@
+{{define "title"}}Mixer: the people you wait on and owe{{end}}
+
+{{define "head"}}
+<style>
+  .x-page { display: flex; flex-direction: column; gap: var(--space-4); }
+  .x-note { max-width: 960px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-panel); background: var(--color-surface); }
+  .x-note h1 { margin: 0 0 var(--space-1); font-size: var(--text-lg); }
+  .x-note p { margin: var(--space-1) 0 0; }
+  .x-note dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; }
+  .x-note dt { font-weight: bold; }
+  .x-note dd { margin: 0; }
+  .x-frame { display: flex; flex-direction: column; gap: var(--space-1); }
+  .x-frame__label { font-size: var(--text-sm); }
+  .x-frame__screen { width: 380px; height: 640px; overflow: auto; border: var(--line) solid var(--color-line); border-radius: var(--radius-panel); background: var(--color-frame); }
+
+  .mx { container-type: inline-size; display: flex; flex-direction: column; gap: var(--line); background: var(--color-line); }
+  .mx-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-surface); }
+  .mx-top h2 { margin: 0 auto 0 0; font-size: var(--text-lg); line-height: var(--control-height); }
+
+  /* A strip a person, side by side, the master strip last; strips scroll
+     sideways within the mixer when there are more people than room. */
+  .mx-strips { display: flex; gap: var(--line); overflow-x: auto; background: var(--color-line); }
+  .mx-strip { flex: 1 0 190px; display: flex; flex-direction: column; background: var(--color-view); }
+  .mx-strip--master { flex: 0 0 170px; background: var(--color-surface); }
+  .mx-strip--muted { opacity: 0.55; }
+  .mx-name { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); background: var(--color-surface); border-bottom: var(--line) solid var(--color-line); font-weight: bold; }
+  .mx-initials { display: grid; place-items: center; width: var(--row-height); height: var(--row-height); border: var(--line) solid var(--color-line); border-radius: var(--radius-control); background: var(--color-control); font-size: var(--text-sm); }
+  .mx-name small { display: block; font-weight: normal; font-size: 10px; color: var(--color-text); }
+  .mx-section { padding: var(--space-2); border-bottom: var(--line) solid var(--color-line); }
+  .mx-section h3 { margin: 0 0 var(--space-1); font-size: 10px; font-weight: normal; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-muted); }
+  .mx-section ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+  .mx-item { display: flex; align-items: center; gap: 4px; padding: 3px 6px; border: var(--line) solid var(--color-line); border-radius: var(--radius-control); background: var(--color-control); font-size: var(--text-sm); }
+  .mx-item .project-color { flex: none; margin: 0; }
+  .mx-item b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: normal; }
+  .mx-waiting { color: var(--color-waiting); }
+  .mx-late { color: var(--color-alert); font-size: 10px; margin-left: auto; white-space: nowrap; }
+  .mx-empty { color: var(--color-muted); font-size: var(--text-sm); }
+  .mx-buttons { display: flex; gap: 3px; padding: var(--space-2); margin-top: auto; border-top: var(--line) solid var(--color-line); }
+  .mx-button { display: grid; place-items: center; width: var(--control-height); height: var(--control-height); border: var(--line) solid var(--color-line); border-radius: var(--radius-control); background: var(--color-control); font-size: 10px; font-weight: bold; }
+  .mx-button--on { background: var(--color-text); color: var(--color-view); }
+  .mx-arm::before { content: ""; width: 7px; height: 7px; border-radius: 50%; border: var(--line) solid var(--color-alert); }
+  .mx-arm.mx-button--on { background: var(--color-control); }
+  .mx-arm.mx-button--on::before { background: var(--color-alert); }
+  .mx-nudge { margin-left: auto; padding: 0 var(--space-2); line-height: 18px; border: var(--line) solid var(--color-line); border-radius: var(--radius-control); background: var(--color-control); font-size: var(--text-sm); }
+  .mx-totals { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2); font-size: var(--text-sm); }
+  .mx-totals .display { align-self: flex-start; }
+
+  /* A phone: a strip becomes a card, people one under another, the buttons in
+     the card's header. */
+  @container (max-width: 640px) {
+    .mx-strips { flex-direction: column; overflow: visible; }
+    .mx-strip, .mx-strip--master { flex: none; margin-left: 0; }
+    .mx-strip { display: grid; grid-template-columns: 1fr auto; }
+    .mx-name { grid-column: 1; border-bottom: 0; }
+    .mx-buttons { grid-column: 2; grid-row: 1; margin: 0; border-top: 0; background: var(--color-surface); align-items: center; }
+    .mx-section { grid-column: 1 / -1; }
+    .mx-nudge { display: none; }
+  }
+</style>
+{{end}}
+
+{{define "content"}}
+<div class="x-page">
+  <section class="x-note">
+    <h1>Mixer: the people you wait on and owe</h1>
+    <p>Live's mixer gives each track a strip with the same controls. Here each person is a strip: what you are waiting on them for, in the waiting blue, and what you owe them. No meters; the strip says what is between you.</p>
+    <dl>
+      <dt>Solo</dt><dd>Narrows every view to this person, as soloing a track: open the Timeline or the Day roll with only Sam's work in it, before a 1:1.</dd>
+      <dt>Mute</dt><dd>Quiets someone who is away: everything waiting on them is snoozed until they are back, and their strip fades.</dd>
+      <dt>Arm</dt><dd>Captures go to this person while armed, as an armed track records: on a call with Alex, every todo typed is owed to Alex.</dd>
+      <dt>Nudge</dt><dd>Writes the follow-up: a message listing what you are waiting on them for, oldest first, with what is late in red.</dd>
+      <dt>Master strip</dt><dd>The totals, and nudging everyone who is late at once.</dd>
+      <dt>Reflow</dt><dd>Strips scroll sideways within the mixer. Under 640 px a strip becomes a card, people one under another, the buttons in its header.</dd>
+    </dl>
+  </section>
+  {{template "mx-app" .}}
+  <div class="x-frame">
+    <span class="x-frame__label">Phone, 380 px</span>
+    <div class="x-frame__screen">{{template "mx-app" .}}</div>
+  </div>
+</div>
+{{end}}
+
+{{define "mx-app"}}
+<div class="mx">
+  <div class="mx-top">
+    <h2>People</h2>
+    {{template "display" "4 waiting on others"}}
+    {{template "display" "3 owed"}}
+  </div>
+  <div class="mx-strips">
+    <section class="mx-strip">
+      <div class="mx-name"><span class="mx-initials">SL</span><span>Sam Lee<small>replied yesterday</small></span></div>
+      <div class="mx-section">
+        <h3>Waiting on Sam</h3>
+        <ul>
+          <li class="mx-item mx-waiting">{{template "project-color" "orange"}}<b>Answer the pricing question</b></li>
+          <li class="mx-item mx-waiting">{{template "project-color" "rose"}}<b>Sign off billing stage</b></li>
+        </ul>
+      </div>
+      <div class="mx-section">
+        <h3>Owed to Sam</h3>
+        <ul><li class="mx-item">{{template "project-color" "rose"}}<b>Rollback steps</b></li></ul>
+      </div>
+      <div class="mx-buttons"><span class="mx-button mx-button--on" title="Solo">S</span><span class="mx-button" title="Mute">M</span><span class="mx-button mx-arm" title="Arm"></span><span class="mx-nudge">Nudge</span></div>
+    </section>
+    <section class="mx-strip">
+      <div class="mx-name"><span class="mx-initials">AK</span><span>Alex Kim<small>on a call</small></span></div>
+      <div class="mx-section">
+        <h3>Waiting on Alex</h3>
+        <p class="mx-empty">Nothing</p>
+      </div>
+      <div class="mx-section">
+        <h3>Owed to Alex</h3>
+        <ul>
+          <li class="mx-item">{{template "project-color" "sky"}}<b>Screen two candidates</b></li>
+          <li class="mx-item">{{template "project-color" "rose"}}<b>Fix the release checklist</b></li>
+        </ul>
+      </div>
+      <div class="mx-buttons"><span class="mx-button" title="Solo">S</span><span class="mx-button" title="Mute">M</span><span class="mx-button mx-arm mx-button--on" title="Arm"></span><span class="mx-nudge">Nudge</span></div>
+    </section>
+    <section class="mx-strip">
+      <div class="mx-name"><span class="mx-initials">PS</span><span>Priya Shah<small>last heard 6 days ago</small></span></div>
+      <div class="mx-section">
+        <h3>Waiting on Priya</h3>
+        <ul><li class="mx-item mx-waiting">{{template "project-color" "ochre"}}<b>Contract signature</b><span class="mx-late">6 days</span></li></ul>
+      </div>
+      <div class="mx-section">
+        <h3>Owed to Priya</h3>
+        <p class="mx-empty">Nothing</p>
+      </div>
+      <div class="mx-buttons"><span class="mx-button" title="Solo">S</span><span class="mx-button" title="Mute">M</span><span class="mx-button mx-arm" title="Arm"></span><span class="mx-nudge">Nudge</span></div>
+    </section>
+    <section class="mx-strip mx-strip--muted">
+      <div class="mx-name"><span class="mx-initials">JR</span><span>Jordan Ruiz<small>away until Mon</small></span></div>
+      <div class="mx-section">
+        <h3>Waiting on Jordan</h3>
+        <ul><li class="mx-item mx-waiting"><b>Analytics export</b></li></ul>
+      </div>
+      <div class="mx-section">
+        <h3>Owed to Jordan</h3>
+        <p class="mx-empty">Nothing</p>
+      </div>
+      <div class="mx-buttons"><span class="mx-button" title="Solo">S</span><span class="mx-button mx-button--on" title="Mute">M</span><span class="mx-button mx-arm" title="Arm"></span><span class="mx-nudge">Nudge</span></div>
+    </section>
+    <section class="mx-strip mx-strip--master">
+      <div class="mx-name"><span class="mx-initials">All</span><span>Everyone</span></div>
+      <div class="mx-totals">
+        {{template "display" "4 waiting"}}
+        {{template "display" "3 owed"}}
+        <span class="mx-late" style="margin: 0">1 late</span>
+      </div>
+      <div class="mx-buttons"><span class="mx-nudge" style="margin: 0">Nudge everyone late</span></div>
+    </section>
+  </div>
+</div>
+{{end}}

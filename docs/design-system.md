@@ -82,7 +82,8 @@ Sizes are in pixels, as Live's interface is drawn; browser zoom still scales the
 - `--icon-size` 16 px.
 - `--radius-control` 2 px and `--radius-panel` 4 px.
 - `--line` 1 px and `--focus-width` 2 px.
-- `--page-width` 720 px.
+- `--page-width` 720 px, and `--column-width` 400 px, the narrowest a column of
+  panels gets.
 
 ## Parts, by level
 
@@ -166,16 +167,19 @@ inline, so they load nothing, and the policy needs no change.
 
 ## The design page
 
-`/design` shows the palette, then each level in turn, every part drawn by its own
-template from made-up data in `internal/web/design.go`, and links to the
-experiments. It is a catalogue, so its own layout borrows no part's look: it lies
-on the canvas, a background no part uses, across the whole page, its sections
-flowing into columns at least a page wide, with plain headings, and each group of
-parts sits on a stage, a framed box in the background the parts have in the pages.
-Rows, icons, priorities, project colours and swatches stand on the view; displays
-and bars on the surface; whole panels on the frame. Its swatches follow the mode, so switch the system's light or dark
-setting to see the other. Check a change to a template or the stylesheet there, in
-light and in dark.
+`/design` shows the tokens (colours, type, spacing, sizes and borders), each drawn
+with its own value, then each level in turn, every part drawn by its own template
+from made-up data in `internal/web/design.go`, and links to the experiments. It is a
+catalogue, so its own layout borrows no part's look: it lies on the canvas, a
+background no part uses, which fills the whole page in place of the frame. The
+colours sit beside the other tokens, and atoms beside molecules, once each has
+`--column-width`; organisms take the whole width, the panels one under another on
+their stage at the width they have in the pages. It has plain headings, and each
+group of parts sits on a stage, a framed box in the background the parts have in the
+pages. Rows, icons, priorities, project colours and swatches stand on the view;
+displays and bars on the surface; whole panels on the frame. Its swatches follow the
+mode, so switch the system's light or dark setting to see the other. Check a change
+to a template or the stylesheet there, in light and in dark.
 
 ## Experiments
 
@@ -188,7 +192,8 @@ new row. It is one file in `templates/experiments/`, served at
 - It may break any rule here: hard-coded colours, light and dark side by side, values
   no role has. The tests read only `site.css`, so they never check it.
 - It can draw any part, and an atom with a literal, as `{{template "priority"
-  "urgent"}}`. It takes no data.
+  "urgent"}}`. It gets the design page's made-up data, so `{{template "today"
+  .Picked}}` draws the real Today panel and `.Rows` holds every row's variation.
 - Promote one by moving its part into its level and its rules into `site.css`,
   naming roles and sizes, where the rules and tests apply. Delete it once its
   question is answered.
@@ -237,4 +242,7 @@ in `variations`, titled with what it shows.
 **An experiment:** add a file to `templates/experiments/`; the design page lists it
 and the test checks it is served.
 
-**A size:** add it to `:root` only when a rule reads it, and list it above.
+**A size:** add it to `:root` only when a rule reads it, and list it above. Give it a
+sample on the design page: an entry in `tokens` in `internal/web/design.go` and a
+`.design__sample--<name>` rule that reads it. The design page's test fails until
+both exist and the value shown is the stylesheet's.

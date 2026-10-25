@@ -1,0 +1,151 @@
+{{define "title"}}Day roll: plan today like a piano roll{{end}}
+
+{{define "head"}}
+<style>
+  .x-page { display: flex; flex-direction: column; gap: var(--space-4); }
+  .x-note { max-width: 960px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-panel); background: var(--color-surface); }
+  .x-note h1 { margin: 0 0 var(--space-1); font-size: var(--text-lg); }
+  .x-note p { margin: var(--space-1) 0 0; }
+  .x-note dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; }
+  .x-note dt { font-weight: bold; }
+  .x-note dd { margin: 0; }
+  .x-frame { display: flex; flex-direction: column; gap: var(--space-1); }
+  .x-frame__label { font-size: var(--text-sm); }
+  .x-frame__screen { width: 380px; height: 640px; overflow: auto; border: var(--line) solid var(--color-line); border-radius: var(--radius-panel); background: var(--color-frame); }
+
+  .dr { container-type: inline-size; display: flex; flex-direction: column; gap: var(--line); background: var(--color-line); }
+  .dr-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-surface); }
+  .dr-top h2 { margin: 0 auto 0 0; font-size: var(--text-lg); line-height: var(--control-height); }
+
+  /* Keys down the left, half hours from 8:00 to 19:00 across: a note's start
+     and length are the time it is planned for. */
+  .dr-roll { position: relative; background: var(--color-view); overflow-x: auto; }
+  .dr-row { display: grid; grid-template-columns: 220px repeat(22, minmax(22px, 1fr)); min-width: 760px; }
+  .dr-hours { background: var(--color-surface); font-size: 10px; border-bottom: var(--line) solid var(--color-line); }
+  .dr-hours span { grid-column: span 2; padding: 2px 4px; border-left: var(--line) solid var(--color-line); }
+  .dr-hours span:first-child { grid-column: 1; border-left: 0; }
+  .dr-lane { height: 30px; border-top: var(--line) solid var(--color-line); }
+  .dr-lane:nth-child(even) .dr-key { background: var(--color-surface); }
+  .dr-key { grid-column: 1; display: flex; align-items: center; gap: var(--space-1); min-width: 0; padding: 0 var(--space-2); background: var(--color-control); border-right: var(--line) solid var(--color-line); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; }
+  .dr-key b { overflow: hidden; text-overflow: ellipsis; font-weight: normal; }
+  .dr-key .priority { flex: none; }
+  .dr-key--calendar { font-weight: bold; color: var(--color-muted); }
+  .dr-lane .dr-note { grid-row: 1; }
+  .dr-note { margin: 4px 1px; padding: 0 6px; display: flex; align-items: center; min-width: 0; border-radius: var(--radius-control); color: var(--color-on-accent); font-size: 10px; white-space: nowrap; overflow: hidden; }
+  .dr-note--rose { --note: var(--color-project-rose); background: var(--note); }
+  .dr-note--orange { --note: var(--color-project-orange); background: var(--note); }
+  .dr-note--ochre { --note: var(--color-project-ochre); background: var(--note); }
+  .dr-note--lavender { --note: var(--color-project-lavender); background: var(--note); }
+  .dr-note--meeting { background: var(--color-surface); color: var(--color-text); border: var(--line) solid var(--color-line); }
+  /* A deeper shade of the note's own colour, not the alert red, which fights the pastels. */
+  .dr-note--blocked { outline: var(--line) dashed color-mix(in srgb, var(--note) 55%, black); outline-offset: calc(-1 * var(--line)); }
+  .dr-evening { position: absolute; top: 0; bottom: 0; right: 0; width: calc((100% - 220px) * 2 / 22); background: var(--color-frame); opacity: 0.25; pointer-events: none; }
+  .dr-playhead { position: absolute; top: 0; bottom: 0; left: calc(220px + (100% - 220px) * 6.67 / 22); width: 2px; background: var(--color-text); pointer-events: none; }
+  .dr-playhead::after { content: "11:20"; position: absolute; top: 0; left: 4px; padding: 0 3px; background: var(--color-text); color: var(--color-view); font-size: 10px; }
+
+  .dr-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-surface); font-size: var(--text-sm); }
+  .dr-foot h3 { margin: 0; font-size: var(--text-sm); font-weight: normal; letter-spacing: 0.04em; text-transform: uppercase; }
+  .dr-foot .dr-note { height: 24px; margin: 0; }
+  .dr-alert { color: var(--color-alert); }
+
+  .dr-agenda { display: none; }
+
+  /* A phone: the roll turns on its side, time running down, a block a row. */
+  @container (max-width: 700px) {
+    .dr-roll { display: none; }
+    .dr-agenda { display: block; background: var(--color-view); }
+    .dr-agenda { margin: 0; padding: 0; list-style: none; }
+    .dr-agenda li { display: grid; grid-template-columns: 52px 1fr; gap: var(--space-2); align-items: center; padding: 3px var(--space-3); border-top: var(--line) solid var(--color-line); font-size: var(--text-sm); }
+    .dr-agenda time { font-variant-numeric: tabular-nums; color: var(--color-muted); }
+    .dr-agenda .dr-note { height: 28px; margin: 0; font-size: var(--text-sm); }
+    .dr-agenda .dr-now { border-top: 2px solid var(--color-text); font-weight: bold; }
+  }
+</style>
+{{end}}
+
+{{define "content"}}
+<div class="x-page">
+  <section class="x-note">
+    <h1>Day roll: plan today like a piano roll</h1>
+    <p>Live's piano roll places notes in time against a keyboard. Here each of today's picks is a key, and its note on the grid is when you mean to do it, around the calendar's meetings in the top lane. Picking says what; the roll says when.</p>
+    <dl>
+      <dt>Notes</dt><dd>A note's length is the time it takes, which answers the roadmap's open question about estimates without a separate field: it is how long the note is. Notes are coloured by project.</dd>
+      <dt>Calendar lane</dt><dd>Meetings from a calendar, outlined and uncoloured, so the gaps between them are what is left to plan.</dd>
+      <dt>Blocked</dt><dd>A note whose issue is blocked has a dashed edge in a deeper shade of its own colour: here, the migration plan waits on the pricing answer planned before it.</dd>
+      <dt>Playhead</dt><dd>Now, through every lane; anything planned left of it and not done is slipping.</dd>
+      <dt>This evening</dt><dd>Things' evening, as the shaded end of the roll.</dd>
+      <dt>Reflow</dt><dd>Under 700 px the roll turns on its side: time runs down, a block a row, so it reads on a phone without scrolling sideways.</dd>
+    </dl>
+  </section>
+  {{template "dr-app" .}}
+  <div class="x-frame">
+    <span class="x-frame__label">Phone, 380 px</span>
+    <div class="x-frame__screen">{{template "dr-app" .}}</div>
+  </div>
+</div>
+{{end}}
+
+{{define "dr-app"}}
+<div class="dr">
+  <div class="dr-top">
+    <h2>Today, planned</h2>
+    {{template "display-date" .Day}}
+    {{template "display" "5 picked"}}
+    <p class="display">4 h 30 planned</p>
+  </div>
+  <div class="dr-roll">
+    <div class="dr-row dr-hours">
+      <span></span><span>8:00</span><span>9:00</span><span>10:00</span><span>11:00</span><span>12:00</span><span>13:00</span><span>14:00</span><span>15:00</span><span>16:00</span><span>17:00</span><span>18:00</span>
+    </div>
+    <div class="dr-row dr-lane">
+      <span class="dr-key dr-key--calendar">Calendar</span>
+      <span class="dr-note dr-note--meeting" style="grid-column: 3 / 4">Standup</span>
+      <span class="dr-note dr-note--meeting" style="grid-column: 10 / 12">Lunch</span>
+      <span class="dr-note dr-note--meeting" style="grid-column: 12 / 14">Design review</span>
+      <span class="dr-note dr-note--meeting" style="grid-column: 20 / 21">1:1 Sam</span>
+    </div>
+    <div class="dr-row dr-lane">
+      <span class="dr-key">{{template "priority" "urgent"}}<b>Fix the release checklist</b></span>
+      <span class="dr-note dr-note--rose" style="grid-column: 4 / 7">Fix the release checklist</span>
+    </div>
+    <div class="dr-row dr-lane">
+      <span class="dr-key">{{template "priority" "high"}}<b>Review the onboarding copy</b></span>
+      <span class="dr-note dr-note--rose" style="grid-column: 7 / 9">Review the copy</span>
+    </div>
+    <div class="dr-row dr-lane">
+      <span class="dr-key">{{template "priority" "low"}}<b>Renew the domain</b></span>
+      <span class="dr-note dr-note--ochre" style="grid-column: 9 / 10">Renew</span>
+    </div>
+    <div class="dr-row dr-lane">
+      <span class="dr-key"><b>Answer the pricing question</b></span>
+      <span class="dr-note dr-note--orange" style="grid-column: 14 / 15">Reply</span>
+    </div>
+    <div class="dr-row dr-lane">
+      <span class="dr-key">{{template "priority" "medium"}}<b>Draft the migration plan</b></span>
+      <span class="dr-note dr-note--rose dr-note--blocked" style="grid-column: 15 / 20">Draft the migration plan</span>
+    </div>
+    <div class="dr-row dr-lane">
+      <span class="dr-key"><b>Book the boiler service</b></span>
+      <span class="dr-note dr-note--lavender" style="grid-column: 22 / 23">Call</span>
+    </div>
+    <span class="dr-evening"></span>
+    <span class="dr-playhead"></span>
+  </div>
+  <ol class="dr-agenda">
+    <li><time>8:30</time><span class="dr-note dr-note--meeting">Standup</span></li>
+    <li><time>9:00</time><span class="dr-note dr-note--rose">Fix the release checklist, 1 h 30</span></li>
+    <li><time>10:30</time><span class="dr-note dr-note--rose">Review the onboarding copy, 1 h</span></li>
+    <li class="dr-now"><time>11:20</time><span>now</span></li>
+    <li><time>11:30</time><span class="dr-note dr-note--ochre">Renew the domain, 30 min</span></li>
+    <li><time>12:00</time><span class="dr-note dr-note--meeting">Lunch, then design review</span></li>
+    <li><time>14:00</time><span class="dr-note dr-note--orange">Answer the pricing question</span></li>
+    <li><time>14:30</time><span class="dr-note dr-note--rose dr-note--blocked">Draft the migration plan, 2 h 30</span></li>
+    <li><time>18:00</time><span class="dr-note dr-note--lavender">This evening: book the boiler service</span></li>
+  </ol>
+  <div class="dr-foot">
+    <h3>Not planned</h3>
+    <span class="dr-note dr-note--meeting" style="color: var(--color-text)">Write up the incident notes</span>
+    <span class="dr-alert">Draft the migration plan is blocked by 38 until the reply at 14:00.</span>
+  </div>
+</div>
+{{end}}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html"
 	"io/fs"
 	"net/http"
 	"regexp"
@@ -56,6 +57,29 @@ func TestDesignPage(t *testing.T) {
 			if !rule.MatchString(s.rules) {
 				t.Errorf("project colour %s has no rule", c)
 			}
+		}
+	})
+
+	t.Run("Every token", func(t *testing.T) {
+		body := newSite(t).get("/design").body
+		s := readSheet(t)
+		root := properties(s.root)
+		prims := primitives(root)
+		n := 0
+		for name, value := range root {
+			if strings.HasPrefix(name, "--color-") || prims[name] != "" {
+				continue
+			}
+			n++
+			tok := strings.TrimPrefix(name, "--")
+			rule := regexp.MustCompile(`\.design__sample--` + regexp.QuoteMeta(tok) + ` \{[^}]*var\(` + regexp.QuoteMeta(name) + `\)`)
+			shown := `<span class="design__name">` + name + `: ` + html.EscapeString(value) + `</span>`
+			if !strings.Contains(body, ` design__sample--`+tok+`"`) || !rule.MatchString(s.rules) || !strings.Contains(body, shown) {
+				t.Errorf("%s has no sample on the page, no rule reading it, or a value other than %q", name, value)
+			}
+		}
+		if n == 0 {
+			t.Error("found no tokens in :root")
 		}
 	})
 
@@ -182,7 +206,7 @@ func TestDesignPage(t *testing.T) {
 		h := New(s.st, func() time.Time { return day }).(*pages)
 		h.experiments = findExperiments(fstest.MapFS{"templates/experiments/try-out.html": {Data: []byte(
 			`{{define "title"}}Try out{{end}}{{define "head"}}<style>.try { margin: 0; }</style>{{end}}` +
-				`{{define "content"}}<p class="try">{{template "priority" "urgent"}}</p>{{end}}`)}})
+				`{{define "content"}}<p class="try">{{template "priority" "urgent"}} {{len .Picked.Issues}} made-up picks</p>{{end}}`)}})
 		s.h = h
 		listed := level(s.get("/design").body+`<h2 class="design__title">`, "Experiments")
 		if !strings.Contains(listed, `<a class="design__link" href="/design/experiments/try-out">Try out</a>`) {
@@ -191,7 +215,8 @@ func TestDesignPage(t *testing.T) {
 		const want = "default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		a := s.get("/design/experiments/try-out")
 		if a.status != http.StatusOK || !isHTML(a) || a.header.Get("Content-Security-Policy") != want ||
-			!strings.Contains(a.body, "<style>.try { margin: 0; }</style>") || !strings.Contains(a.body, `class="priority priority--urgent"`) {
+			!strings.Contains(a.body, "<style>.try { margin: 0; }</style>") || !strings.Contains(a.body, `class="priority priority--urgent"`) ||
+			!strings.Contains(a.body, "5 made-up picks") {
 			t.Errorf("answered %d, policy %q:\n%s", a.status, a.header.Get("Content-Security-Policy"), a.body)
 		}
 	})
