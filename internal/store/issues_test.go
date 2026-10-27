@@ -592,6 +592,25 @@ func TestTimeDoing(t *testing.T) {
 		}
 	})
 
+	t.Run("Clock rollback keeps earlier time", func(t *testing.T) {
+		s, c := newTestStore(t)
+		at(c, 9, 0)
+		is := mustAdd(t, s, NewIssue{Title: "x", Status: StatusDoing})
+		at(c, 9, 30)
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusOpen)})
+		at(c, 10, 0)
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusDoing)})
+		at(c, 9, 55)
+		if d := read(t, s, is.ID); d.DoingTime != 30*time.Minute {
+			t.Errorf("active after rollback: %v, want 30m", d.DoingTime)
+		}
+		mustUpdate(t, s, is.ID, IssuePatch{Status: ptr(StatusOpen)})
+		at(c, 11, 0)
+		if d := read(t, s, is.ID); d.DoingTime != 30*time.Minute {
+			t.Errorf("finished after rollback: %v, want 30m", d.DoingTime)
+		}
+	})
+
 	t.Run("Never doing", func(t *testing.T) {
 		s, c := newTestStore(t)
 		is := mustAdd(t, s, NewIssue{Title: "x"})

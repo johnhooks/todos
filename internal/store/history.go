@@ -381,7 +381,8 @@ func (s *Store) doingTime(ctx context.Context, id int64) (since time.Time, total
 		}
 		changed := parseTime(at)
 		if !since.IsZero() {
-			total += changed.Sub(since)
+			// A backward clock adjustment must not subtract earlier work.
+			total += max(0, changed.Sub(since))
 			since = time.Time{}
 		}
 		switch ChangeKind(kind) {
@@ -400,7 +401,7 @@ func (s *Store) doingTime(ctx context.Context, id int64) (since time.Time, total
 		return time.Time{}, 0, fmt.Errorf("could not load status changes, %w", err)
 	}
 	if !since.IsZero() {
-		total += s.now().Sub(since)
+		total += max(0, s.now().Sub(since))
 	}
 	return since, total, nil
 }
