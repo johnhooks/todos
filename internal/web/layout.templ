@@ -1,8 +1,7 @@
 package web
 
-// layout is the document every page fills, holding the page's one <main>. head
-// is nil except for an experiment, which brings its styles.
-templ layout(title string, head templ.Component) {
+// document owns metadata and assets; each layout supplies its body landmarks.
+templ document(title string, head templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -16,9 +15,25 @@ templ layout(title string, head templ.Component) {
 			}
 		</head>
 		<body>
-			<main>
-				{ children... }
-			</main>
+			{ children... }
 		</body>
 	</html>
+}
+
+// layout keeps standalone pages under their one main landmark.
+templ layout(title string, head templ.Component) {
+	@document(title, head) {
+		<main>
+			{ children... }
+		</main>
+	}
+}
+
+// applicationLayout puts the shared menu outside the view's main landmark.
+templ applicationLayout(title, current string) {
+	@document(title, nil) {
+		@shell(current, true) {
+			{ children... }
+		}
+	}
 }

@@ -43,7 +43,9 @@ type experiment struct {
 var experiments = []experiment{
 	{Name: "day-roll", Title: "Day roll: plan today like a piano roll", head: dayRollHead(), page: dayRoll},
 	{Name: "mixer", Title: "Mixer: the people you wait on and owe", head: mixerHead(), page: mixer},
+	{Name: "shell", Title: "Application shell: menu and issues", head: shellHead(), page: shellExperiment},
 	{Name: "timeline", Title: "Timeline: an arrangement of projects", head: timelineHead(), page: timeline},
+	{Name: "work-lists", Title: "Work lists: backlog and possibilities", head: workListsHead(), page: workLists},
 	{Name: "workspace", Title: "Workspace: the whole app", head: workspaceHead(), page: workspace},
 }
 
@@ -120,6 +122,7 @@ var tokens = []tokenGroup{
 		{"control-height", "20px", "displays, the page's name and an icon's square", "box", ""},
 		{"icon-size", "16px", "an icon", "box", ""},
 		{"row-height", "28px", "the least a row takes", "box", ""},
+		{"menu-width", "208px", "the desktop application menu", "span", ""},
 		{"page-width", "720px", "the widest a panel gets", "span", ""},
 		{"column-width", "400px", "the narrowest a column of panels gets", "span", ""},
 	}},
@@ -146,7 +149,7 @@ func (p *pages) designData() designData {
 	data := designData{
 		Roles:       palette,
 		Tokens:      tokens,
-		Priorities:  []store.Priority{store.PriorityUrgent, store.PriorityHigh, store.PriorityMedium, store.PriorityLow},
+		Priorities:  []store.Priority{store.PriorityNone, store.PriorityUrgent, store.PriorityHigh, store.PriorityMedium, store.PriorityLow},
 		Colors:      store.ProjectColors(),
 		Day:         today,
 		Picked:      todayData{Day: today},
@@ -257,4 +260,27 @@ func at(now time.Time, days, hour, minute int) time.Time {
 func link(raw string) store.Link {
 	l := must(links.Parse(raw))
 	return store.Link{Kind: l.Kind, Ref: l.Ref, URL: l.URL}
+}
+
+// workExamples exercise the real controls and panels without store reads.
+func workExamples(d designData) []workListData {
+	rows := []issueRow{{ID: 50, Title: "Explore the next release", Notes: "A possibility, not yet a commitment.", Details: []detail{{Text: "blocks 51: Draft the release checklist", Kind: "alert"}, {Text: "blocks 52: Prepare a very long announcement with enough detail to wrap on a narrow screen", Kind: "alert"}}}}
+	return []workListData{
+		{Path: "/backlog", Title: "Backlog", Page: 1, TotalPages: 1, Total: 3, Issues: d.Picked.Issues[:3]},
+		{Path: "/someday", Title: "Someday", Page: 2, TotalPages: 2, Total: 31, Search: "release", Project: "1", Person: "1", Projects: []selectOption{{"1", "Launch"}}, People: []selectOption{{"1", "Sam Lee"}}, Issues: rows, Prev: "/someday?q=release&project=1&person=1&page=1", First: "/someday?q=release&project=1&person=1&page=1"},
+		{Path: "/someday", Title: "Someday", Page: 1},
+	}
+}
+
+func longShellExample(d designData) workListData {
+	list := workExamples(d)[1]
+	list.Page, list.TotalPages, list.Total = 1, 2, 35
+	list.Prev, list.First = "", ""
+	list.Next = "/someday?q=release&project=1&person=1&page=2"
+	for i := range 29 {
+		row := d.Rows[i%len(d.Rows)]
+		row.ID = int64(100 + i)
+		list.Issues = append(list.Issues, row)
+	}
+	return list
 }

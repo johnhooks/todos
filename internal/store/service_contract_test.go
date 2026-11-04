@@ -274,6 +274,24 @@ func TestServicesAgree(t *testing.T) {
 		}
 		return outcome{value: v, view: view}
 	}
+	steps = append(steps,
+		step{"Someday through the HTTP client", "", func(ctx context.Context, s store.Service) (any, error) {
+			is, err := s.AddIssue(ctx, store.NewIssue{Title: "Possibility", Status: store.StatusSomeday})
+			if err != nil {
+				return nil, err
+			}
+			d, err := s.GetIssue(ctx, is.ID)
+			if err != nil {
+				return nil, err
+			}
+			p, err := s.ListIssues(ctx, query.View{Filters: []query.Filter{query.Is("status", store.StatusSomeday)}})
+			if err != nil {
+				return nil, err
+			}
+			changed, err := s.UpdateIssue(ctx, is.ID, store.IssuePatch{Status: ptr(store.StatusOpen), IfRevision: &d.Revision})
+			return []any{is, d, p.Items, viewJSON(p.View), changed}, err
+		}})
+
 	for _, s := range steps {
 		want := result(s.run(ctx, direct))
 		got := result(s.run(ctx, client))

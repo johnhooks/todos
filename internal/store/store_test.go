@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -540,5 +541,83 @@ func TestTimestampsStoredInUTC(t *testing.T) {
 	}
 	if raw != "2026-10-15T03:30:15Z" {
 		t.Errorf("created_at stored as %q, want 2026-10-15T03:30:15Z", raw)
+	}
+}
+
+// TestOlderDatabaseSomeday exercises the new rebuild from its immediate predecessor,
+// with the relationships and Doing data that did not exist at version 1.
+func TestOlderDatabaseSomeday(t *testing.T) {
+	t.Parallel()
+	for _, empty := range []bool{false, true} {
+		t.Run(strconv.FormatBool(empty), func(t *testing.T) {
+			ctx := quiet()
+			dbpath := filepath.Join(t.TempDir(), "migration.db")
+			s, err := open(ctx, dbpath, migrationsThrough(t, "0005_doing.sql"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := time.Date(2026, 10, 26, 9, 0, 0, 0, time.UTC)
+			s.now = func() time.Time { return c }
+			mustRoster(t, s)
+			p, err := s.CreateProject(ctx, NewProject{Name: "Migration"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			is := mustAdd(t, s, NewIssue{Title: "work", Status: StatusDoing, ProjectID: &p.ID, OwedTo: []int64{sam}, Links: []string{"https://example.com/work"}})
+			child := mustAdd(t, s, NewIssue{Title: "child", ParentID: is.ID})
+			relate(t, s, is.ID, RelationBlocks, child.ID)
+			if err := s.AddLabel(ctx, is.ID, "review"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.AddComment(ctx, is.ID, "context"); err != nil {
+				t.Fatal(err)
+			}
+			high := mustAdd(t, s, NewIssue{Title: "purged"})
+			mustDelete(t, s, high.ID)
+			if err := s.PurgeIssue(ctx, high.ID); err != nil {
+				t.Fatal(err)
+			}
+			before, err := s.GetIssue(ctx, is.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			history, err := s.History(ctx, query.View{PerPage: query.EveryMatch})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if empty {
+				mustDelete(t, s, is.ID)
+				if err := s.PurgeIssue(ctx, is.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.Close()
+			s, err = Open(ctx, dbpath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			s.now = func() time.Time { return c }
+			if !empty {
+				after, err := s.GetIssue(ctx, is.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(before, after) {
+					t.Fatalf("migration changed issue: before=%+v after=%+v", before, after)
+				}
+				got, err := s.History(ctx, query.View{PerPage: query.EveryMatch})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(history, got) {
+					t.Fatal("migration changed history")
+				}
+			}
+			added := mustAdd(t, s, NewIssue{Title: "new", Status: StatusSomeday})
+			if added.ID <= high.ID {
+				t.Fatalf("reused id %d, prior highest %d", added.ID, high.ID)
+			}
+		})
 	}
 }

@@ -1,0 +1,19 @@
+package web
+
+templ shellMenu(current string) {
+	<aside class="shell-menu">
+		<p class="shell-menu__name">todos</p>
+		<p class="shell-menu__heading" aria-hidden="true">Lists</p>
+		<nav class="shell-menu__links" aria-label="Work lists">
+			for _,item:=range []selectOption{{ID:"/today",Name:"Today"},{ID:"/backlog",Name:"Backlog"},{ID:"/someday",Name:"Someday"}} {
+				<a
+					class="shell-menu__link"
+					href={ item.ID }
+					if item.ID==current {
+						aria-current="page"
+					}
+				>{ item.Name }</a>
+			}
+		</nav>
+	</aside>
+}

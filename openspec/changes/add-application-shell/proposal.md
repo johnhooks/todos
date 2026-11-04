@@ -7,6 +7,7 @@ Today, Backlog and Someday currently look like separate centered pages, with nav
 - Introduce a shared shell with a left menu and a flexible main issue-list area on desktop.
 - Put Today, Backlog and Someday in the menu, with the current destination identified. Keep their existing URLs and list behavior.
 - Make the shell own page width, spacing and responsive layout; keep the view name, counts, filters and paging with the selected view.
+- Draw the menu as Ableton Live's browser, as the rest of the pages are: a header bar with the application name that lines up with the view's bar, a small section label, and dense, flat destination rows with the current one on the view colour. It stays three plain links; the workspace experiment's counts, glyphs and project and person sections are not adopted.
 - Reflow the menu into a compact, labelled navigation area above the list on narrow screens, without JavaScript or stored layout preferences.
 - Preserve the existing issue rows, priority badges, details, notes and external links. Record the already approved neutral badges and No priority dash in the web contract, whose current text still says none has no icon. Keep this first shell read-only.
 - Prototype the reduced shell using the workspace experiment as visual reference, then show its actual parts on `/design` with made-up data.

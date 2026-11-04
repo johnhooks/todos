@@ -89,7 +89,7 @@ func (s *Store) issueView() query.Definition {
 				return nil
 			}
 			return []query.Filter{
-				query.IsAny("status", words(liveStatuses())),
+				query.IsAny("status", words(workStatuses())),
 				query.Is("snoozed", false),
 				query.Is("deleted", false),
 			}

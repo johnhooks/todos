@@ -188,6 +188,22 @@ func TestServingScenarios(t *testing.T) {
 		}
 	})
 
+	t.Run("Someday advertised", func(t *testing.T) {
+		res, _ := e.rpc("tools/list", `{}`)
+		for _, item := range res["tools"].([]any) {
+			tool := item.(map[string]any)
+			if tool["name"] != "add_todo" && tool["name"] != "update_todo" {
+				continue
+			}
+			schema := tool["inputSchema"].(map[string]any)
+			status := schema["properties"].(map[string]any)["status"].(map[string]any)
+			values := status["enum"].([]any)
+			if !slices.Contains(values, any("someday")) || !strings.Contains(status["description"].(string), "someday") {
+				t.Errorf("%s status: %v", tool["name"], status)
+			}
+		}
+	})
+
 	t.Run("nothing to listen for", func(t *testing.T) {
 		res, _ := e.initialize()
 		caps, _ := jsonv2.Marshal(res["capabilities"])
@@ -262,7 +278,7 @@ func TestServingScenarios(t *testing.T) {
 	t.Run("capture rule sent", func(t *testing.T) {
 		res, _ := e.initialize()
 		text, _ := res["instructions"].(string)
-		for _, word := range []string{"add_todo", "source", "if_revision", "issue_stale"} {
+		for _, word := range []string{"add_todo", "source", "if_revision", "issue_stale", "Someday holds uncommitted possibilities; set work aside only when the owner asks"} {
 			if !strings.Contains(text, word) {
 				t.Errorf("the instructions do not name %s", word)
 			}

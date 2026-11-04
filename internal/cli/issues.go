@@ -12,7 +12,7 @@ import (
 
 func (a *app) addCmd() *cobra.Command {
 	var in store.NewIssue
-	var priority, due, snooze, project string
+	var priority, due, snooze, project, status string
 	var waitOn, owedTo []string
 	cmd := &cobra.Command{
 		Use:   "add <title>",
@@ -26,6 +26,7 @@ func (a *app) addCmd() *cobra.Command {
 			}
 			in.Title = argv[0]
 			in.Priority = store.Priority(priority)
+			in.Status = store.Status(status)
 			if in.Notes, err = a.text(in.Notes); err != nil {
 				return err
 			}
@@ -56,6 +57,7 @@ func (a *app) addCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
+	f.StringVar(&status, "status", "", "open, doing, waiting, someday, done or dropped")
 	f.StringVar(&in.Notes, "notes", "", "notes; - reads them from standard input")
 	f.StringVarP(&priority, "priority", "p", "", "urgent, high, medium or low")
 	f.StringArrayVar(&waitOn, "wait-on", nil, "a person it waits on, by id or name; makes it waiting (repeatable)")
@@ -182,7 +184,7 @@ func (a *app) listCmd() *cobra.Command {
 		},
 	}
 	fl := cmd.Flags()
-	fl.StringSliceVar(&statuses, "status", nil, "only these statuses (repeatable)")
+	fl.StringSliceVar(&statuses, "status", nil, "open, doing, waiting, someday, done or dropped (repeatable)")
 	fl.BoolVar(&all, "all", false, "every status, snoozed or not")
 	fl.StringVar(&text, "text", "", "text in the title or notes")
 	fl.StringVar(&due, "due", "", "due on or before this date")
@@ -315,7 +317,7 @@ func (a *app) editCmd() *cobra.Command {
 	f.StringVar(&title, "title", "", "title")
 	f.StringVar(&notes, "notes", "", "notes; - reads them from standard input")
 	f.StringVarP(&priority, "priority", "p", "", "urgent, high, medium, low or none")
-	f.StringVar(&status, "status", "", "open, doing, waiting, done or dropped")
+	f.StringVar(&status, "status", "", "open, doing, waiting, someday, done or dropped")
 	f.StringArrayVar(&waitOn, "wait-on", nil, "a person it waits on, by id or name (repeatable); empty clears")
 	f.StringArrayVar(&owedTo, "owed-to", nil, "a person it is owed to, by id or name (repeatable); empty clears")
 	f.StringVar(&due, "due", "", "due date: YYYY-MM-DD, today or tomorrow")

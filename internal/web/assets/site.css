@@ -27,7 +27,7 @@
   --blue-500: #5480e4;
   --blue-800: #1f4f9a;
   --cyan-400: #03c3d5;
-  --cyan-700: #006d7a;
+  --cyan-800: #00535e;
   --green-400: #1aff2f;
   --lavender-300: #92a7ff;
   --lime-400: #bffb00;
@@ -51,7 +51,7 @@
   --color-muted: var(--grey-79);
   --color-accent: var(--amber-400);
   --color-on-accent: var(--grey-18);
-  --color-focus: var(--cyan-700);
+  --color-focus: var(--cyan-800);
   --color-waiting: var(--blue-800);
   --color-alert: var(--red-800);
   --color-canvas: var(--grey-223);
@@ -89,6 +89,7 @@
   --line: 1px;
   --focus-width: 2px;
   --page-width: 720px;
+  --menu-width: 208px;
   --column-width: 400px;
 }
 
@@ -125,6 +126,10 @@
 }
 
 /* Base */
+
+html {
+  scrollbar-gutter: stable;
+}
 
 *,
 *::before,
@@ -165,6 +170,7 @@ body {
   height: var(--control-height);
   border-radius: var(--radius-control);
   color: var(--color-muted);
+  background: var(--color-control);
 }
 
 /* The bars above a priority's level stay faint, so the level reads against the
@@ -318,11 +324,6 @@ body {
   font-weight: bold;
 }
 
-/* A row with no priority keeps its square's room, so the ids line up. */
-.issue__id:first-child {
-  margin-left: calc(var(--control-height) + var(--space-2));
-}
-
 .issue__title {
   flex: 1 1 0;
   min-width: 0;
@@ -376,11 +377,133 @@ body {
   white-space: pre-wrap;
 }
 
+/* Work-list navigation, GET filters and paging. */
+
+.work-nav {
+  margin-inline: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  max-width: var(--page-width);
+}
+
+.work-nav__link {
+  color: var(--color-text);
+}
+
+.work-nav__link[aria-current] {
+  font-weight: bold;
+}
+
+.work-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.work-filters__field {
+  display: flex;
+  flex: 1 1 140px;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.work-filters__control {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-control);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+
+.work-filters__button {
+  align-self: end;
+  font: inherit;
+  min-height: var(--control-height);
+  color: var(--color-text);
+  background: var(--color-control);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+
+.work-paging {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.work-filters__reset {
+  align-self: end;
+}
+
+.work-filters__reset,
+.work-paging__link {
+  color: var(--color-text);
+}
+
+
+.shell-menu {
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* The name is a header bar, as high as a view's bar, so the two lines meet. */
+.shell-menu__name {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--line) solid var(--color-line);
+  font-size: var(--text-lg);
+  font-weight: bold;
+  line-height: var(--control-height);
+}
+
+.shell-menu__heading {
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  font-size: var(--text-sm);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.shell-menu__links {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--space-2);
+}
+
+.shell-menu__link {
+  display: block;
+  padding: 0 var(--space-3);
+  color: var(--color-text);
+  line-height: var(--row-height);
+  text-decoration: none;
+}
+
+.shell-menu__link[aria-current] {
+  background: var(--color-view);
+  font-weight: bold;
+}
+
+
 /* Organisms */
 
 /* width lets a panel keep the page's width on the design page's stage, where
    its auto margins would otherwise shrink it to its content. */
 .today,
+.work-list,
 .problem {
   width: 100%;
   max-width: var(--page-width);
@@ -389,10 +512,13 @@ body {
   overflow: hidden;
 }
 
-.today {
+.today,
+.work-list {
   background: var(--color-surface);
 }
 
+.work-list__rows,
+.work-list__empty,
 .today__list,
 .today__empty {
   margin: 0;
@@ -400,11 +526,13 @@ body {
   border-top: var(--line) solid var(--color-line);
 }
 
+.work-list__rows,
 .today__list {
   padding: 0;
   list-style: none;
 }
 
+.work-list__empty,
 .today__empty {
   padding: var(--space-4) var(--space-3);
   color: var(--color-muted);
@@ -441,6 +569,72 @@ body {
 }
 
 .problem__home {
+  color: var(--color-text);
+}
+
+.shell {
+  container-type: inline-size;
+}
+
+.shell__grid--page {
+  min-height: calc(100svh - 2 * var(--space-2));
+}
+
+.shell__grid {
+  display: grid;
+  grid-template-columns: var(--menu-width) minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: stretch;
+}
+
+.shell__content {
+  min-width: 0;
+}
+
+.today--wide,
+.work-list--wide {
+  max-width: none;
+}
+
+.shell-examples__item {
+  margin-bottom: var(--space-4);
+}
+
+@container (max-width: 768px) {
+  .shell__grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .shell-menu__heading {
+    display: none;
+  }
+
+  .shell-menu__links {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+.shell__skip {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.shell__skip:focus {
+  position: fixed;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 1;
+  width: auto;
+  height: auto;
+  padding: var(--space-2);
+  clip-path: none;
+  background: var(--color-control);
   color: var(--color-text);
 }
 
@@ -806,4 +1000,8 @@ body:has(.design) {
 
 .design__link {
   color: var(--color-text);
+}
+
+.design__sample--menu-width {
+  width: var(--menu-width);
 }

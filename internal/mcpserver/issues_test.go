@@ -31,16 +31,16 @@ func TestCaptureLookupIncludesClosedIssues(t *testing.T) {
 	e := newEnv(t)
 	init, _ := e.initialize()
 	for _, text := range []string{init["instructions"].(string), addTodoTool.Description} {
-		if !strings.Contains(text, "status is_any [open, doing, waiting, done, dropped]") || !strings.Contains(text, "snoozed is_any [true, false]") {
+		if !strings.Contains(text, "status is_any [open, doing, waiting, someday, done, dropped]") || !strings.Contains(text, "snoozed is_any [true, false]") {
 			t.Errorf("capture lookup must override status and snooze defaults: %s", text)
 		}
 	}
-	for _, status := range []store.Status{store.StatusDoing, store.StatusDone, store.StatusDropped} {
+	for _, status := range []store.Status{store.StatusDoing, store.StatusSomeday, store.StatusDone, store.StatusDropped} {
 		e.add(store.NewIssue{Title: "Existing follow-up", Status: status, Links: []string{"https://github.com/acme/repo/pull/12"}})
 	}
-	r := e.call("list_todos", `{"view":{"filters":[{"field":"link","operator":"is","value":"https://github.com/acme/repo/pull/12"},{"field":"status","operator":"is_any","value":["open","doing","waiting","done","dropped"]},{"field":"snoozed","operator":"is_any","value":[true,false]}]}}`)
+	r := e.call("list_todos", `{"view":{"filters":[{"field":"link","operator":"is","value":"https://github.com/acme/repo/pull/12"},{"field":"status","operator":"is_any","value":["open","doing","waiting","someday","done","dropped"]},{"field":"snoozed","operator":"is_any","value":[true,false]}]}}`)
 	items, _ := r.get("items").([]any)
-	if r.isError || len(items) != 3 {
+	if r.isError || len(items) != 4 {
 		t.Fatalf("lookup answered %s, want the doing issue and both closed ones", r.text)
 	}
 }

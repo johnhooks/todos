@@ -1,0 +1,58 @@
+package web
+
+import "fmt"
+
+templ workNav(current string) {
+	<nav class="work-nav" aria-label="Work lists">
+		for _, item := range []selectOption{{ID:"/today",Name:"Today"},{ID:"/backlog",Name:"Backlog"},{ID:"/someday",Name:"Someday"}} {
+			<a
+				class="work-nav__link"
+				href={ item.ID }
+				if item.ID == current {
+					aria-current="page"
+				}
+			>{ item.Name }</a>
+		}
+	</nav>
+}
+
+templ workFilters(d workListData) {
+	<form class="work-filters" method="get" action={ d.Path }>
+		<label class="work-filters__field">Search<input class="work-filters__control" type="search" name="q" value={ d.Search }/></label>
+		<label class="work-filters__field">
+			Project
+			<select class="work-filters__control" name="project">
+				<option value="">All projects</option>
+				for _, o := range d.Projects {
+					<option value={ o.ID } selected?={ o.ID==d.Project }>{ o.Name }</option>
+				}
+			</select>
+		</label>
+		<label class="work-filters__field">
+			Person
+			<select class="work-filters__control" name="person">
+				<option value="">All people</option>
+				for _, o := range d.People {
+					<option value={ o.ID } selected?={ o.ID==d.Person }>{ o.Name }</option>
+				}
+			</select>
+		</label>
+		<button class="work-filters__button" type="submit">Filter</button>
+		<a class="work-filters__reset" href={ d.Path }>Reset</a>
+	</form>
+}
+
+templ workPaging(d workListData) {
+	<nav class="work-paging" aria-label="Result pages">
+		<span>{ fmt.Sprintf("Page %d of %d",d.Page,max(1,d.TotalPages)) }</span>
+		if d.Prev!="" {
+			<a class="work-paging__link" href={ d.Prev }>Previous</a>
+		}
+		if d.Next!="" {
+			<a class="work-paging__link" href={ d.Next }>Next</a>
+		}
+		if d.Page>1 {
+			<a class="work-paging__link" href={ d.First }>First page</a>
+		}
+	</nav>
+}

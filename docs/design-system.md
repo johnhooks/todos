@@ -42,7 +42,7 @@ reassigns every role to another primitive.
 | `--color-muted` | secondary text | `--grey-79` | `--grey-170` | none, see below |
 | `--color-accent` | an urgent priority, and nothing else | `--amber-400` | `--amber-300` | ChosenDefault |
 | `--color-on-accent` | text on the accent | `--grey-18` | `--grey-7` | ControlOnForeground |
-| `--color-focus` | the keyboard focus ring | `--cyan-700` | `--cyan-400` | RangeDefault |
+| `--color-focus` | the keyboard focus ring | `--cyan-800` | `--cyan-400` | RangeDefault |
 | `--color-waiting` | a waiting issue's waiting detail | `--blue-800` | `--blue-300` | none |
 | `--color-alert` | an overdue due date, and what blocks an issue | `--red-800` | `--red-300` | none |
 | `--color-canvas` | the design page's own background, which no part uses | `--grey-223` | `--grey-17` | none |
@@ -82,8 +82,8 @@ Sizes are in pixels, as Live's interface is drawn; browser zoom still scales the
 - `--icon-size` 16 px.
 - `--radius-control` 2 px and `--radius-panel` 4 px.
 - `--line` 1 px and `--focus-width` 2 px.
-- `--page-width` 720 px, and `--column-width` 400 px, the narrowest a column of
-  panels gets.
+- `--page-width` 720 px for standalone panels, and `--column-width` 400 px, the
+  narrowest a catalogue column gets. `--menu-width` 208 px sizes the desktop menu.
 
 ## Parts, by level
 
@@ -123,8 +123,10 @@ internal/web/
 
 - **Icon** (`icon<Name>`, `atom_icons.templ`): see Icons below.
 - **Priority** (`priority`): a priority's icon in a square of control height, so the
-  rows line up, in muted text's colour. An urgent priority's square is lit, the one
-  place the accent shows.
+  rows line up, in muted text's colour on a neutral control background. An urgent
+  priority's square is lit amber, the one
+  place the accent shows. No priority uses a muted minus icon, labelled No priority
+  for hover and screen readers.
 - **Display** (`display`, `displayDate`): a value in a box, such as the date or the
   count: the control colour, a line frame, control height, text colour and tabular
   numerals.
@@ -141,7 +143,7 @@ internal/web/
 - **Row** (`issue`): on the view, at least a row high, separated by a line. Its
   priority, its id in bold, as a prefix to the title, and the title share a first
   line a control high, so they sit level even when the title wraps. A row with no
-  priority keeps the priority's room, so the ids line up. A row's state is said in
+  priority shows a muted dash in the same square, so the ids stay aligned. A row's state is said in
   its details, never by changing the row's own background or edges, which reads as
   a pressed button, or by boxing a detail, which clutters the line. Waiting and the
   people waited on are in the waiting colour; an overdue due date and what blocks
@@ -150,6 +152,14 @@ internal/web/
   Doing heading already says what it is. Notes, text a
   person wrote, are plain on the row and keep their line breaks; no box or
   background, which would make a card inside the row.
+- **Shell menu** (`shellMenu`): the application's navigation, modelled on Live's
+  browser. It is a panel on the surface with a header bar holding the name, as high
+  as a view's bar so the two lines meet; a section label in small capitals; then one
+  row per destination, a row high, flush to the panel's edges, with no box or
+  separator. The current destination is bold on the view's colour, the one place the
+  menu uses it. The section label is text colour, not muted, since muted text does
+  not read on the surface. It holds only destinations that exist: no counts, glyphs,
+  project or person sections until there is data and a page for each.
 
 **Organisms:**
 
@@ -229,7 +239,7 @@ design page by its title.
 - A mode assigns every role, and nothing else.
 - Text clears 4.5:1 against every background it sits on, and the focus ring 3:1
   against the view.
-- Muted text sits on the view or the design page's canvas, never on the surface.
+- Muted text sits on the view, control or design page's canvas, never on the surface.
   Live's surface is mid-grey in light, and muted text dark enough to read on it would
   be barely lighter than body text.
 - The accent means urgent, and is used for nothing else. A page's name, decoration or
@@ -270,3 +280,52 @@ in `variations`, titled with what it shows.
 sample on the design page: an entry in `tokens` in `internal/web/design.go` and a
 `.design__sample--<name>` rule that reads it. The design page's test fails until
 both exist and the value shown is the stylesheet's.
+
+## Work lists
+
+The standalone work-list examples use `workNav`; application pages use the shell
+menu. Both use ordinary links with `aria-current` on the active page. `workFilters` uses labelled GET controls for search, project
+and person; submitting has no page input, so a changed selection starts at page 1.
+`workPaging` keeps the filters in its links and offers a route to the first page.
+These molecules use text on surface, controls on control, and the existing focus
+ring. They wrap on narrow screens and require no script. Same-origin GET forms
+are allowed by the page policy; scripts and framing remain forbidden.
+
+The `workListPanel` organism uses the existing issue row, including plain-text
+notes and links. Someday adds direct live blocks target IDs and titles as alert
+details; it offers no mutation or cascade controls. Backlog membership is live,
+open, unsnoozed and unpicked. The pages show 30 matches at a time; Today still
+shows every pick with Doing and Next grouping.
+
+The work-lists experiment tried these controls before adoption. It remains as a
+review fixture for this change, alongside `/design` examples drawn with the actual
+parts: Backlog, filtered/paged Someday with dependencies, and an empty list.
+All examples are made up and read no database. Browser actions and scheduling
+are separate future changes.
+
+## Application shell
+
+Today, Backlog and Someday use the same `shell` organism: the `shellMenu`
+molecule on the left and the selected view beside it. The document owns metadata;
+the application layout supplies one main landmark outside the menu. A Skip to
+issues link is visible on keyboard focus and targets that main region. The light
+focus cyan is dark enough to read on the menu surface as well as rows and controls.
+
+The shell owns outer spacing, a stable document scrollbar gutter and a 208px menu,
+drawn as Live's browser: a header bar with the name, a "Lists" label and dense,
+flat rows (see Shell menu above).
+The `today--wide` and `work-list--wide` variants fill its main area. Standalone
+panel specimens retain the 720px cap. At container widths of 768px or less, the
+same labelled menu wraps above the list, with its section label hidden. There is one document scrollbar, no
+hidden menu toggle, client state or script. Base-route menu links switch lists;
+filters and paging continue to use their existing GET URLs.
+
+`/design` and the shell experiment show the adopted frame with Today, Backlog,
+filtered/paged Someday, empty results, long text and mixed priorities. Specimens
+use a plain content container rather than nested main landmarks or repeated skip
+target IDs. The workspace experiment's capture, project navigation and detail
+pane remain future ideas. Error pages and the catalogue stay standalone.
+
+The shell change builds on `add-backlog-and-someday`. Sync that change's web delta
+before syncing or archiving `add-application-shell`; the latter also records the
+approved No priority badge behavior in the main contract.

@@ -24,7 +24,7 @@ func TestServingThePages(t *testing.T) {
 
 	t.Run("Nothing from elsewhere", func(t *testing.T) {
 		a := s.get("/today")
-		const want = "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		const want = "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		if a.status != http.StatusOK || !isHTML(a) || a.header.Get("Content-Security-Policy") != want {
 			t.Errorf("answered %d %q, policy %q", a.status, a.header.Get("Content-Type"), a.header.Get("Content-Security-Policy"))
 		}
@@ -174,7 +174,7 @@ func TestToday(t *testing.T) {
 				t.Errorf("%s row:\n%s", p, row)
 			}
 		}
-		if row := got[none]; row == "" || strings.Contains(row, "<svg") || strings.Contains(row, `class="priority`) {
+		if row := got[none]; row == "" || !strings.Contains(row, `icon--minus`) || !strings.Contains(row, `title="No priority"`) || !strings.Contains(row, `<span class="priority__name">No priority</span>`) {
 			t.Errorf("row with no priority:\n%s", row)
 		}
 	})

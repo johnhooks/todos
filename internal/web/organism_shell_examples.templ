@@ -1,0 +1,23 @@
+package web
+
+templ shellExamples(d designData) {
+	<div class="shell-examples">
+		<div class="shell-examples__item">
+			@shell("/today", false) {
+				@todayPanel(d.Doing, true)
+			}
+		</div>
+		for _,list := range workExamples(d) {
+			<div class="shell-examples__item">
+				@shell(list.Path, false) {
+					@workListPanel(list, true)
+				}
+			</div>
+		}
+		<div class="shell-examples__item">
+			@shell("/someday", false) {
+				@workListPanel(longShellExample(d), true)
+			}
+		</div>
+	</div>
+}

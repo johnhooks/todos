@@ -125,16 +125,20 @@ so each behaves the same and none reaches the database another way.
 | `add-web-design-page` | The parts organised by atomic level; `/design`: the palette and every part, by level, in each of its variations, from made-up issues and the pages' own templates, so a change to how they look is checked in one place, in light and dark; experiments beside it for trying concepts; Live's colours from the first experiment on Today's rows: waiting, overdue and blocked marked, and every project given a clip colour when it is created | done |
 | `adopt-templ` | The pages' templates as templ components: parts with typed parameters the build checks, children for a part that wraps markup, a part chosen by value in Go; levels by file name in one package; the templ tool pinned in `go.mod`, its generated code committed and checked by `make check`; the pages unchanged | done |
 | `add-doing` | A `doing` status for work in hand: starting picks the issue for today and it stays picked until set to another status; time doing read from history, each stretch from a move into doing to the next move out, on `show` and an issue read alone; Today lists Doing, then Next, when anything is doing; `todos start`; `0005` rebuilds the issues table for the new status, keeping ids and the id sequence | done |
+| `add-backlog-and-someday` | Read-only Backlog (open, unsnoozed, unpicked) and Someday pages, shared navigation, GET filters and paging; someday as an uncommitted status across store, CLI, API and MCP; direct blocks targets remain visible; migration `0006` preserves data | done |
+| `add-application-shell` | Shared left menu and flexible issue-list area for Today, Backlog and Someday; labelled navigation above the list at narrow widths, stable spacing and keyboard skip navigation; read-only and server-rendered | done |
 | `add-web-list` | Pages served by `todos serve` with htmx, in Things' shape: Upcoming, Waiting by person, and a Logbook of what closed, by day; search through the view | planned |
-| `add-web-actions` | Quick add with pasted URLs; done, wait, drop inline; notes with tickable checkboxes | planned |
+| `add-web-actions` | Quick add with pasted URLs; done, wait, drop inline; notes with tickable checkboxes; confirmation and any dependent movement need their own design | next |
+
+The shell precedes browser actions. When finalizing the current changes, sync or
+archive `add-backlog-and-someday` before `add-application-shell` so their web
+contracts are applied in order.
 
 ## Later
 
 - Output schemas for the MCP tools, generated from the HTTP API's JSON types, once a program calls the tools through an MCP SDK and needs typed results; Claude reads the text block, so none needs them yet.
 - Full-text search with word matching and ranking, behind the view's `search`.
 - Feed the day's history into an end-of-day summary.
-- Someday, as an option: set an item aside with no date, out of the list until it is
-  brought back, as Things does. Left out of `add-today` to keep it to the pick.
 - Totals of time doing, to learn the owner's load: `add-doing` reads each issue's
   stretches from history, so time per day, in a Logbook, and picked against finished
   are reads over the same rows. Estimates are left out; the stretches measure what

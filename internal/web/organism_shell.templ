@@ -1,0 +1,21 @@
+package web
+
+templ shell(current string, page bool) {
+	if page {
+		<a class="shell__skip" href="#main-content">Skip to issues</a>
+	}
+	<div class="shell">
+		<div class={ "shell__grid", templ.KV("shell__grid--page",page) }>
+			@shellMenu(current)
+			if page {
+				<main class="shell__content" id="main-content" tabindex="-1">
+					{ children... }
+				</main>
+			} else {
+				<div class="shell__content">
+					{ children... }
+				</div>
+			}
+		</div>
+	</div>
+}

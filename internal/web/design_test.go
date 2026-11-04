@@ -112,7 +112,7 @@ func TestDesignPage(t *testing.T) {
 		}
 		noPriority := false
 		for _, row := range got {
-			noPriority = noPriority || !strings.Contains(row, `class="priority `)
+			noPriority = noPriority || strings.Contains(row, `class="priority priority--none" title="No priority"`)
 		}
 		bareBar, fullBar := false, false
 		for _, b := range bars {
@@ -224,7 +224,7 @@ func TestDesignPage(t *testing.T) {
 		if !strings.Contains(listed, `<a class="design__link" href="/design/experiments/try-out">Try out</a>`) {
 			t.Errorf("the experiment is not linked from the design page:\n%s", listed)
 		}
-		const want = "default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		const want = "default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		a := s.get("/design/experiments/try-out")
 		if a.status != http.StatusOK || !isHTML(a) || a.header.Get("Content-Security-Policy") != want ||
 			!strings.Contains(a.body, "<style>.try { margin: 0; }</style>") || !strings.Contains(a.body, `class="priority priority--urgent"`) ||

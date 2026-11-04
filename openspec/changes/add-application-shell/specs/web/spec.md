@@ -3,11 +3,17 @@
 ### Requirement: Application shell
 Successful Today, Backlog and Someday pages SHALL share an application shell comprising application identity, work-list navigation and the selected view's content. On desktop, navigation SHALL occupy a left menu and the issue list SHALL occupy the main area beside it. Each page SHALL identify the selected view with a visible heading and retain its existing counts and controls within that view. The shell SHALL provide one main content landmark and a keyboard-accessible skip link to it.
 
+The menu SHALL follow the design system's Ableton Live look: a header bar carrying the application name whose height matches a view's header bar, a section label, and compact, flat destination rows without boxes or separators, the current destination distinguished by weight and the view colour. The section label MAY be hidden when the menu reflows above the content.
+
 The menu SHALL offer Today, Backlog and Someday as ordinary links to their existing routes, with exactly one current destination identified, including when the URL has filters or a page number. The menu SHALL NOT display unimplemented destinations, capture or mutation controls, or counts requiring additional queries. Switching destinations SHALL open that destination's base URL; query state SHALL remain in the URL and browser history rather than being remembered independently by the shell.
 
 #### Scenario: Desktop shell
 - **WHEN** any work-list page is opened at a desktop width
 - **THEN** the left menu and main issue list appear beside each other, with the view heading, count and applicable controls in the main area
+
+#### Scenario: Menu in the design language
+- **WHEN** any work-list page is opened at a desktop width in light or dark
+- **THEN** the menu's header bar lines up with the view's header bar, destinations are dense flat rows, and the current destination is bold on the view colour, using only existing colour and size roles
 
 #### Scenario: Navigate from a filtered list
 - **WHEN** a filtered page of Someday is displayed and Backlog is selected in the menu

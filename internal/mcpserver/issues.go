@@ -60,7 +60,7 @@ func issueProps() map[string]any {
 	return map[string]any{
 		"title":    map[string]any{"type": "string", "description": "One line that says what to do."},
 		"notes":    map[string]any{"type": "string", "description": "Detail the title leaves out."},
-		"status":   map[string]any{"type": "string", "enum": store.Statuses(), "description": "doing picks it for today; waiting needs waiting_on; done and dropped close the issue."},
+		"status":   map[string]any{"type": "string", "enum": store.Statuses(), "description": "doing picks it for today; waiting needs waiting_on; someday sets it aside as a possibility; done and dropped close the issue."},
 		"priority": map[string]any{"type": "string", "enum": store.Priorities()},
 		"waiting_on": map[string]any{"type": "array", "items": personID,
 			"description": "The ids of the people the next move belongs to, from list_people; only on a waiting issue."},
@@ -82,7 +82,7 @@ var reasonProp = map[string]any{"type": "string", "description": "Why, in one li
 var addTodoTool = &mcp.Tool{
 	Name: "add_todo",
 	Description: "Add an issue to the owner's todo list, with its links, in one write. Look for an existing item by " +
-		"its link first, with list_todos filtering on link, status is_any [open, doing, waiting, done, dropped] and snoozed is_any [true, false]. Without project, a " +
+		"its link first, with list_todos filtering on link, status is_any [open, doing, waiting, someday, done, dropped] and snoozed is_any [true, false]. Without project, a " +
 		"sub-issue takes its parent's. " +
 		"Answers with the issue as get_todo reads it.",
 	InputSchema: addSchema(),
@@ -91,7 +91,7 @@ var addTodoTool = &mcp.Tool{
 
 func addSchema() json.RawMessage {
 	props := issueProps()
-	props["status"].(map[string]any)["description"] = "open, or waiting when waiting_on is given; doing picks it for today; done and dropped close the issue."
+	props["status"].(map[string]any)["description"] = "open, or waiting when waiting_on is given; doing picks it for today; someday is an uncommitted possibility; done and dropped close the issue."
 	props["source"] = map[string]any{"type": "string", "description": "Where it was captured: the session's repository or directory."}
 	props["links"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 		"description": "URLs or absolute paths it came from: pull requests, tickets, threads, files."}

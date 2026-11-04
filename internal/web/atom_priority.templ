@@ -3,15 +3,28 @@ package web
 import "todos/internal/store"
 
 templ priority(p store.Priority) {
-	<span class={ "priority priority--" + string(p) } title={ string(p) }>
-		@priorityIcon(p)
-		<span class="priority__name">{ string(p) }</span>
-	</span>
+	if p == "" {
+		@priority(store.PriorityNone)
+	} else {
+		<span class={ "priority priority--" + string(p) } title={ priorityName(p) }>
+			@priorityIcon(p)
+			<span class="priority__name">{ priorityName(p) }</span>
+		</span>
+	}
 }
 
-// priorityIcon marks urgent apart, and draws the same bars for every other
-// priority.
+func priorityName(p store.Priority) string {
+	if p == store.PriorityNone {
+		return "No priority"
+	}
+	return string(p)
+}
+
+// priorityIcon uses a dash for no priority, a mark for urgent and bars for the levels.
 func priorityIcon(p store.Priority) templ.Component {
+	if p == store.PriorityNone {
+		return iconMinus()
+	}
 	if p == store.PriorityUrgent {
 		return iconSquareExclamationPoint()
 	}

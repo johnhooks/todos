@@ -197,6 +197,9 @@ func TestDuplicates(t *testing.T) {
 		{name: "Marking a doing issue a duplicate", setup: func(s *Store) {
 			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusDoing)})
 		}, issue: 1, other: 2, wantStatus: StatusDropped},
+		{name: "Marking a someday duplicate", setup: func(s *Store) {
+			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusSomeday)})
+		}, issue: 1, other: 2, wantStatus: StatusDropped},
 		{name: "done issue stays done", setup: func(s *Store) {
 			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusDone)})
 		}, issue: 1, other: 2, wantStatus: StatusDone},
@@ -303,6 +306,10 @@ func TestBlockedIssues(t *testing.T) {
 			relate(t, s, 1, RelationBlocks, 2)
 			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusDoing)})
 		}, wantBlocked: []string{"2 [1]"}, wantFree: []string{"1 []", "3 []", "4 []"}},
+		{name: "Someday blocker", setup: func(s *Store) {
+			relate(t, s, 1, RelationBlocks, 2)
+			mustUpdate(t, s, 1, IssuePatch{Status: ptr(StatusSomeday)})
+		}, wantBlocked: []string{"2 [1]"}, wantFree: []string{"3 []", "4 []"}},
 		{name: "blocker waiting", setup: func(s *Store) {
 			relate(t, s, 1, RelationBlocks, 2)
 			mustRoster(t, s)

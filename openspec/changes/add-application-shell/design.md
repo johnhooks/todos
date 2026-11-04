@@ -34,11 +34,19 @@ Native full-page navigation and GET filters are sufficient. Cross-view menu link
 
 Alternative: adopt the workspace experiment's icon rail and mobile bottom tabs. Rejected for this first shell because three labelled destinations fit without extra controls or hidden labels.
 
-### 4. Keep previously approved row presentation
+### 4. Draw the menu as Live's browser
+
+The first menu was a padded card with a bold title and three loose, 32px text links, which read as a generic web menu next to the dense panels beside it. Draw it as the workspace experiment's browser instead, within the design system: a header bar with the name, as high as a view's bar so their lines meet; a section label ("Lists") in small capitals in the text colour, since muted text does not read on the surface; and one row-high link per destination, flush to the panel's edges, with the current one bold on the view colour. No separators, shadows or hover animation, in line with the flat look.
+
+At narrow widths the section label is hidden and the links wrap in a row below the header bar; the nav keeps its accessible name from its own label.
+
+Counts, glyphs and project or person sections from the experiment stay out. They need data and pages that do not exist yet, and the spec forbids counts that require additional queries. The restyle changes no behavior, routes or queries.
+
+### 5. Keep previously approved row presentation
 
 The new minus icon and neutral backgrounds are already implemented in the working tree, with an urgent amber override. Preserve them and update the stale Priority icons contract through this change's delta. Do not redesign issue rows or treat badges as buttons. The existing atom and row examples already exercise mixed priorities.
 
-### 5. Prototype and catalogue the actual shell
+### 6. Prototype and catalogue the actual shell
 
 Create a focused shell experiment using the existing workspace for visual reference and the made-up Today/work-list data for content. Validate desktop/narrow and light/dark before adoption, following docs/design-system.md. Promote only the frame/menu parts and their token-based rules. Render adopted shell examples in `/design`, including a short list, a long list, filtered/paged Someday, empty content and long names. No experiment feature becomes production scope merely because it exists in the reference.
 

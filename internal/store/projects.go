@@ -300,7 +300,7 @@ func projectExists(ctx context.Context, q queryer, id int64) error {
 }
 
 const projectColumns = `p.id, p.name, p.description, p.status, p.target_on, p.created_at, p.updated_at, p.closed_at, p.deleted_at, p.color,
-	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.deleted_at IS NULL AND i.status NOT IN ('done','dropped')),
+	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('open','doing','waiting')),
 	(SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.deleted_at IS NULL AND i.status IN ('done','dropped'))`
 
 func scanProject(sc interface{ Scan(...any) error }, extra ...any) (Project, error) {

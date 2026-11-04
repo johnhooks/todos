@@ -4,7 +4,8 @@ A personal list of follow-ups, modelled loosely on Linear: issues and
 sub-issues, projects, labels, links to pull requests, tickets and threads,
 comments, priority and snooze. One SQLite file, read and written through a
 single Go store, with a command line, an HTTP API and an MCP server for Claude
-sessions in front of it. A web page comes next; see `docs/roadmap.md`.
+sessions in front of it, plus read-only Today, Backlog and Someday pages.
+See `docs/roadmap.md` for what comes next.
 
 ```shell
 make build   # ./todos
@@ -26,6 +27,10 @@ todos person add "Sam Lee" --github @samlee --slack-id U0123ABCD
 todos add "Reply on ABC-123" --due tomorrow --owed-to "sam lee" -p high
 todos list                          # open, doing and waiting, not snoozed
 todos today                         # every issue picked for today
+todos add "Explore an idea" --status someday
+todos list --status someday         # uncommitted possibilities
+todos edit 4 --status someday       # set aside, clearing pick, snooze and waiting-on
+todos edit 4 --status open          # promote to unpicked work
 todos edit 4 --today                # pick it; --today=false unpicks it
 todos start 4                       # doing now, which picks it; reopen sets it back to open
 todos add "Send the notes" --today
@@ -55,8 +60,24 @@ todos person edit 3 --private-notes "Ready for a lead role"   # for you alone, n
 ```
 
 Today is what you picked, all of it on one page. A pick stays until the issue
-is unpicked, snoozed or closed, and shows the day it was made, so what keeps
+is unpicked, snoozed, set aside as someday, or closed, and shows the day it was made, so what keeps
 carrying over is plain. Picking and snoozing clear each other.
+
+The application shell has a left menu for `/today`, `/backlog` and `/someday`,
+with the issue list filling the area beside it. On narrow screens the labelled
+menu sits above the list. Keyboard users can skip directly to the issues. Backlog is live,
+open, unsnoozed work not picked for Today, including blocked work. Someday is
+uncommitted possibilities, with direct dependent issue IDs and titles shown.
+Both lists have GET search, project/person filters and 30 rows per page. All web
+controls are read-only; use the CLI, HTTP API or MCP to change records. Someday
+still blocks unfinished dependents; changing it never moves related issues.
+Default issue lists and project/label current-work counts exclude someday;
+`--all` and explicit status queries include it. No scheduling is introduced.
+
+Upgrading opens the existing database with migration `0006_someday.sql`, preserving
+its data and ID sequence. Restart every older `todos serve` and stdio MCP process
+before using the new binary against that database, then reconnect MCP clients so
+they receive the updated status schema and instructions. Do not recreate the database.
 
 Issues wait on and are owed to people, kept as records: add someone with
 `todos person add` before putting them on an issue. `--wait-on`, `--owed-to`,

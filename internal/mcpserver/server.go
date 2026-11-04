@@ -19,12 +19,12 @@ import (
 	"todos/internal/store"
 )
 
-const instructions = `This is the owner's todo list: follow-ups, commitments and loose ends from reviews and conversations. Issues can link to their sources, wait on people, and have sub-issues.
+const instructions = `This is the owner's todo list: follow-ups, commitments and loose ends from reviews and conversations. Someday holds uncommitted possibilities; set work aside only when the owner asks.
 
-Call list_todos to read the list. With no view it returns the open, doing and waiting issues that are not snoozed, most urgent first; a view filters, searches, sorts and pages it. Call get_todo with an issue's id for the issue with everything connected to it: its parent, sub-issues, links, comments and relations.
+Call list_todos to read the list. With no view it returns the open, doing and waiting issues that are not snoozed, most urgent first; a view filters, searches, sorts and pages it. Call get_todo with an issue's id for its details and connections.
 
 Call add_todo when the owner commits to a follow-up, or when the session leaves something the owner must do later:
-- First look for an existing item by its link, with list_todos filtering on link, status is_any [open, doing, waiting, done, dropped] and snoozed is_any [true, false], and change that one instead.
+- First look for an existing item by its link, with list_todos filtering on link, status is_any [open, doing, waiting, someday, done, dropped] and snoozed is_any [true, false], and change that one instead.
 - Link where it came from: the pull request, ticket, thread or file.
 - Give a one-line title that says what to do.
 - When the next move belongs to someone else, set status waiting and waiting_on to the people it belongs to.

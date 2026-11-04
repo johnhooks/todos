@@ -145,6 +145,7 @@ func TestListLabelsCounts(t *testing.T) {
 		{Title: "b", Status: StatusWaiting, WaitingOn: []int64{qa}},
 		{Title: "c", Status: StatusDone},
 		{Title: "e", Status: StatusDoing},
+		{Title: "possibility", Status: StatusSomeday},
 	} {
 		is := mustAdd(t, s, in)
 		if err := s.AddLabel(ctx, is.ID, "review"); err != nil {

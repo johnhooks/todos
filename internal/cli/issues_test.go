@@ -72,6 +72,7 @@ func TestAdd(t *testing.T) {
 		stdin string
 		want  issueOut
 	}{
+		{name: "Capture a possibility", argv: []string{"Maybe", "--status", "someday"}, want: issueOut{Title: "Maybe", Status: "someday"}},
 		{
 			name: "Add with flags",
 			argv: []string{"Reply on ABC-123", "-p", "high", "--due", "2026-10-20", "--owed-to", "Sam", "--source", "acme/repo"},
@@ -158,6 +159,7 @@ func TestList(t *testing.T) {
 	done := addJSON(t, "Done one")
 	snoozed := addJSON(t, "Snoozed one", "--snooze", "2099-01-01")
 	gone := addJSON(t, "Deleted one")
+	someday := addJSON(t, "Maybe", "--status", "someday")
 	mustRun(t, "done", itoa(done.ID))
 	withStore(t, func(ctx context.Context, s *store.Store) {
 		for _, l := range []string{"review", "billing"} {
@@ -181,9 +183,10 @@ func TestList(t *testing.T) {
 		{name: "default", want: []string{open.Title, waiting.Title}},
 		// --all, so issues that are not QA's are there to leave out.
 		{name: "Waiting on a person", argv: []string{"--all", "--person", "qa"}, want: []string{open.Title, waiting.Title}},
+		{name: "Find possibilities", argv: []string{"--status", "someday"}, want: []string{someday.Title}},
 		{name: "done today", argv: []string{"--status", "done", "--closed-since", "today"}, want: []string{done.Title}},
 		{name: "nothing closed since tomorrow", argv: []string{"--status", "done", "--closed-since", "tomorrow"}, want: nil},
-		{name: "everything live", argv: []string{"--all"}, want: []string{open.Title, waiting.Title, done.Title, snoozed.Title}},
+		{name: "everything live", argv: []string{"--all"}, want: []string{open.Title, waiting.Title, done.Title, snoozed.Title, someday.Title}},
 		{name: "snoozed included", argv: []string{"--snoozed"}, want: []string{open.Title, waiting.Title, snoozed.Title}},
 		{name: "labels all required", argv: []string{"--label", "review", "--label", "billing"}, want: []string{open.Title}},
 		{name: "deleted", argv: []string{"--deleted"}, want: []string{gone.Title}},
@@ -303,6 +306,11 @@ func TestEdit(t *testing.T) {
 		wantCode int
 		check    func(t *testing.T, got issueOut)
 	}{
+		{name: "Set aside from the command line", argv: []string{"--status", "someday"}, check: func(t *testing.T, got issueOut) {
+			if got.Status != "someday" {
+				t.Errorf("status = %s", got.Status)
+			}
+		}},
 		{name: "Owed to no one", add: []string{"--owed-to", "Sam Lee", "--owed-to", "Alex Kim"}, argv: []string{"--owed-to", ""}, check: func(t *testing.T, got issueOut) {
 			if len(got.OwedTo) != 0 || got.Priority != "high" || got.Title != "Edited" {
 				t.Errorf("got %+v, want owed to no one and the rest unchanged", got)

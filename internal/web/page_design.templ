@@ -117,6 +117,8 @@ templ designPage(d designData) {
 			</div>
 			<section class="design__section">
 				<h2 class="design__title">Organisms</h2>
+				<h3 class="design__label">Work lists</h3>
+				@workLists(d)
 				@stage("frame") {
 					@today(d.Picked)
 					@today(d.Doing)
@@ -134,6 +136,10 @@ templ designPage(d designData) {
 						<li class="design__use">None yet. Add one as an experiment_&lt;name&gt;.templ file in internal/web, listed in experiments in design.go.</li>
 					}
 				</ul>
+			</section>
+			<section class="design__section">
+				<h2 class="design__title">Application shell</h2>
+				@shellExamples(d)
 			</section>
 		</div>
 	}

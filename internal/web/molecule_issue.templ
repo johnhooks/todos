@@ -4,9 +4,7 @@ import "strconv"
 
 templ issue(row issueRow) {
 	<li class="issue">
-		if row.Priority != "" {
-			@priority(row.Priority)
-		}
+		@priority(row.Priority)
 		<span class="issue__id">{ strconv.FormatInt(row.ID, 10) }</span>
 		<span class="issue__title">{ row.Title }</span>
 		if len(row.Details) > 0 {

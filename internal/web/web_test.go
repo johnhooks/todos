@@ -116,7 +116,7 @@ func TestPageErrors(t *testing.T) {
 	t.Parallel()
 
 	t.Run("Path that is not a page", func(t *testing.T) {
-		if a := newSite(t).get("/nowhere"); !notFoundPage(a, "/nowhere") {
+		if a := newSite(t).get("/nowhere"); !notFoundPage(a, "/nowhere") || strings.Count(a.body, "<main") != 1 || strings.Contains(a.body, `class="shell-menu"`) {
 			t.Errorf("answered %d %q: %s", a.status, a.header.Get("Content-Type"), a.body)
 		}
 	})

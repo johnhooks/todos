@@ -1,7 +1,11 @@
 package web
 
 templ today(d todayData) {
-	<section class="today">
+	@todayPanel(d, false)
+}
+
+templ todayPanel(d todayData, wide bool) {
+	<section class={ "today", templ.KV("today--wide",wide) }>
 		@bar(d.Bar())
 		if doing := d.doing(); len(doing) > 0 {
 			@todayGroup("Doing", doing)

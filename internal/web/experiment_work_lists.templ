@@ -1,0 +1,12 @@
+package web
+
+// These controls are tried here before they become shared page parts.
+templ workListsHead() {
+}
+
+templ workLists(d designData) {
+	for _,list := range workExamples(d) {
+		@workNav(list.Path)
+		@workListPanel(list, false)
+	}
+}

@@ -34,12 +34,12 @@ func must[T any](v T, err error) T {
 // policy lets a page load only the server's own stylesheet. base-uri,
 // form-action and frame-ancestors do not fall back to default-src, so each
 // is named.
-const policy = "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const policy = "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // experimentPolicy is policy with inline styles allowed, for experiments only.
 // An experiment keeps its styles in its one file and shows no stored text,
 // which is what inline styles would put at risk on any other page.
-const experimentPolicy = "default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const experimentPolicy = "default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 var methods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
@@ -59,6 +59,8 @@ func New(svc store.Service, now func() time.Time) http.Handler {
 		http.Redirect(w, r, "/today", http.StatusFound)
 	})
 	p.mux.HandleFunc("GET /today", p.today)
+	p.mux.HandleFunc("GET /backlog", p.workList)
+	p.mux.HandleFunc("GET /someday", p.workList)
 	p.mux.HandleFunc("GET /design", p.design)
 	p.mux.HandleFunc("GET /design/experiments/{name}", p.experiment)
 	p.mux.HandleFunc("GET /assets/{name}", asset)

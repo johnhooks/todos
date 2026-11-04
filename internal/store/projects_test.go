@@ -235,6 +235,7 @@ func TestReadingProjects(t *testing.T) {
 		{Title: "open"},
 		{Title: "waiting", Status: StatusWaiting, WaitingOn: []int64{qa}},
 		{Title: "doing", Status: StatusDoing},
+		{Title: "possibility", Status: StatusSomeday},
 		{Title: "done", Status: StatusDone},
 		{Title: "dropped", Status: StatusDropped},
 	} {

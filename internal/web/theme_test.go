@@ -169,12 +169,14 @@ func TestReadableText(t *testing.T) {
 		{"Text on the view", "text", "view", 4.5},
 		{"Text on a control", "text", "control", 4.5},
 		{"Muted text", "muted", "view", 4.5},
+		{"Priority on a control", "muted", "control", 4.5},
 		{"Waiting on the view", "waiting", "view", 4.5},
 		{"Alert on the view", "alert", "view", 4.5},
 		{"Text on the canvas", "text", "canvas", 4.5},
 		{"Muted text on the canvas", "muted", "canvas", 4.5},
 		{"Text on the accent", "on-accent", "accent", 4.5},
 		{"Focus on a link", "focus", "view", 3},
+		{"Focus on the menu", "focus", "surface", 3},
 	}
 	for _, mode := range []struct {
 		name  string

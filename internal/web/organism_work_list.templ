@@ -1,0 +1,20 @@
+package web
+
+import "fmt"
+
+templ workListPanel(d workListData, wide bool) {
+	<section class={ "work-list", templ.KV("work-list--wide",wide) }>
+		@bar(barData{Name: d.Title, Count: fmt.Sprintf("%d found", d.Total)})
+		@workFilters(d)
+		if len(d.Issues)>0 {
+			<ol class="work-list__rows">
+				for _,row:=range d.Issues {
+					@issue(row)
+				}
+			</ol>
+		} else {
+			<p class="work-list__empty">No matching issues on this page.</p>
+		}
+		@workPaging(d)
+	</section>
+}
