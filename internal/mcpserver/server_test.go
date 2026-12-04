@@ -126,7 +126,7 @@ func (e *env) call(tool, args string) result {
 var toolsByName = map[string]*mcp.Tool{}
 
 func init() {
-	for _, t := range []*mcp.Tool{listTodosTool, getTodoTool, addTodoTool, updateTodoTool, addCommentTool, updateCommentTool, addLinkTool, removeLinkTool, listPeopleTool, addPersonTool, updatePersonTool} {
+	for _, t := range []*mcp.Tool{listTodosTool, getTodoTool, addTodoTool, updateTodoTool, addCommentTool, updateCommentTool, addLinkTool, removeLinkTool, listLabelsTool, addLabelTool, removeLabelTool, listPeopleTool, addPersonTool, updatePersonTool} {
 		toolsByName[t.Name] = t
 	}
 }
@@ -179,7 +179,7 @@ func TestServingScenarios(t *testing.T) {
 			names = append(names, tool.(map[string]any)["name"].(string))
 		}
 		slices.Sort(names)
-		want := []string{"add_comment", "add_link", "add_person", "add_todo", "get_todo", "list_people", "list_todos", "remove_link", "update_comment", "update_person", "update_todo"}
+		want := []string{"add_comment", "add_label", "add_link", "add_person", "add_todo", "get_todo", "list_labels", "list_people", "list_todos", "remove_label", "remove_link", "update_comment", "update_person", "update_todo"}
 		if !slices.Equal(names, want) {
 			t.Errorf("tools = %v", names)
 		}
@@ -228,8 +228,8 @@ func TestServingScenarios(t *testing.T) {
 			tool := tool.(map[string]any)
 			a, _ := tool["annotations"].(map[string]any)
 			name := tool["name"].(string)
-			readOnly := slices.Contains([]string{"list_todos", "get_todo", "list_people"}, name)
-			destructive := slices.Contains([]string{"update_todo", "update_comment", "remove_link", "update_person"}, name)
+			readOnly := slices.Contains([]string{"list_todos", "get_todo", "list_labels", "list_people"}, name)
+			destructive := slices.Contains([]string{"update_todo", "update_comment", "remove_link", "remove_label", "update_person"}, name)
 			ok := a["readOnlyHint"] == readOnly && a["openWorldHint"] == false
 			if !readOnly {
 				ok = ok && a["destructiveHint"] == destructive

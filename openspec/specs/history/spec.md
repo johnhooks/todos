@@ -36,6 +36,7 @@ Changes SHALL be recorded as follows. Who an issue waits on and who it is owed t
 | Label put on or taken off | `label_added`, `label_removed` | the issue | the label name |
 | Link added or removed | `link_added`, `link_removed` | the issue | the link's ref and URL |
 | Comment added, deleted or restored | `comment_added`, `comment_deleted`, `comment_restored` | the comment and its issue | none |
+| Comment edited | `comment_updated` | the comment and its issue | `body` |
 | Relation added or removed | `relation_added`, `relation_removed` | each of the two issues, naming the other | the relation as seen from that issue: `blocks`, `blocked_by`, `related`, `duplicate_of` or `duplicated_by` |
 | Project created or updated | `project_created`, `project_updated` | the project | as for issues |
 | Project deleted or restored | `project_deleted`, `project_restored` | the project | none |
@@ -75,6 +76,10 @@ Changes SHALL be recorded as follows. Who an issue waits on and who it is owed t
 #### Scenario: Closing a picked issue
 - **WHEN** issue 4, picked for today on 2026-10-23, is set to `done` that day
 - **THEN** one changeset holds an `issue_updated` change for issue 4 recording status from `open` to `done`, and `today_since` from `2026-10-23` to empty
+
+#### Scenario: Editing a comment
+- **WHEN** comment 12 on issue 4 is edited from `QA on Thursday` to `QA on Friday`
+- **THEN** one changeset with operation `update_comment` holds a `comment_updated` change for comment 12 and issue 4 recording `body` from `QA on Thursday` to `QA on Friday`
 
 ### Requirement: Entry point and reason
 A write SHALL accept an optional entry point naming where it came from, such as `cli`, `web` or `mcp` with the directory of the session, and an optional reason. Both SHALL be one line, trimmed, and stored on the write's changeset. A write without them SHALL record a changeset with both empty.

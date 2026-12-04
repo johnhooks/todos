@@ -221,16 +221,30 @@ write answers with the issue as `get_todo` reads it, or the person as
 ```text
 list_todos   the list, through an optional view, as --view takes one
 get_todo     one issue by id, with its parent, sub-issues, links, comments and relations; history true adds its trail
-add_todo     a new issue with its links, project by name, people by id; waiting_on alone makes it waiting
-update_todo  the fields given, null clearing one; needs if_revision; today picks or unpicks; comment explains the change
+add_todo     a new issue with its links and labels, project by name, people by id; waiting_on alone makes it waiting
+update_todo  the fields given, null clearing one; needs if_revision; today picks or unpicks; comment explains the change; add_labels and remove_labels change labels in the same write
 add_comment     a comment on an issue: an event, with its date and link; needs no if_revision
 update_comment  a comment's new text, to correct it; needs the issue's if_revision
 add_link     a URL or path on an issue
 remove_link  a link by URL, path or ref
+list_labels  every label with the number of open, doing and waiting issues carrying it
+add_label    a label on an issue; needs no if_revision
+remove_label a label off an issue; needs no if_revision
 list_people    people, through an optional view; find someone by email or id
 add_person     a new person with any ids known and shared notes
 update_person  name, ids or notes, null clearing one; ids and notes need if_revision
 ```
+
+Labels are created the first time one is added, so a misspelled name makes a new
+label: a session calls `list_labels` first and reuses what exists. Names equal
+ignoring case, in any script, are one label (É and é, not é and e) and the first spelling is kept. A name is one
+line of text with no control characters and no length limit. Adding a label an issue
+has, or removing one it does not carry, changes nothing; removing a label that does
+not exist is refused as `label_not_found`. `add_labels` and `remove_labels` on
+`update_todo` are applied in the same write as the other fields, under its
+`if_revision`: a bad name changes nothing, and a name in both lists is refused. There
+is no argument that replaces the whole set. Label changes show in the `history`
+trail, a write that only touched labels as a `labels` entry.
 
 A person's private notes never pass through MCP: no result carries them and no
 tool takes them. Their `notes` are what the owner shares with agents.

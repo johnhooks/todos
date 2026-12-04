@@ -3,6 +3,7 @@ package httpapi
 import (
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -215,6 +216,48 @@ func TestIssueScenarios(t *testing.T) {
 		id := a.add(`{"title":"a"}`)
 		r := a.do("PATCH", "/api/issues/"+itoa(id), `{"comment":null}`)
 		if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "comment" {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+	})
+
+	t.Run("Labels on add", func(t *testing.T) {
+		r := a.do("POST", "/api/issues", `{"title":"Review acme/repo#12","labels":["review"]}`)
+		if r.status != 201 || !reflect.DeepEqual(r.field("labels"), []any{"review"}) {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+	})
+
+	t.Run("Labels on patch", func(t *testing.T) {
+		id := a.add(`{"title":"a","labels":["review"]}`)
+		path := "/api/issues/" + itoa(id)
+		rev := a.do("GET", path, "").field("revision")
+		r := a.do("PATCH", path, `{"add_labels":["billing"],"remove_labels":["review"],"if_revision":`+strconv.Itoa(int(rev.(float64)))+`}`)
+		if r.status != 200 || !reflect.DeepEqual(r.field("labels"), []any{"billing"}) || r.field("revision") != rev.(float64)+1 {
+			t.Errorf("reply = %d %s, want billing only and the next revision", r.status, r.raw)
+		}
+	})
+
+	t.Run("Not an array", func(t *testing.T) {
+		for body, field := range map[string]string{
+			`{"title":"a","labels":"review"}`: "labels",
+			`{"title":"a","labels":null}`:     "labels",
+		} {
+			r := a.do("POST", "/api/issues", body)
+			if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != field {
+				t.Errorf("%s: reply = %d %s", body, r.status, r.raw)
+			}
+		}
+		id := a.add(`{"title":"a"}`)
+		r := a.do("PATCH", "/api/issues/"+itoa(id), `{"remove_labels":null}`)
+		if r.status != 400 || r.field("error.field") != "remove_labels" {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+	})
+
+	t.Run("Wrong route", func(t *testing.T) {
+		project := a.do("POST", "/api/projects", `{"name":"P"}`)
+		r := a.do("PATCH", "/api/projects/"+itoa(int64(project.field("id").(float64))), `{"add_labels":["review"]}`)
+		if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "add_labels" {
 			t.Errorf("reply = %d %s", r.status, r.raw)
 		}
 	})

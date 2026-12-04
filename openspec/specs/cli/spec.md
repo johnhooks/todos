@@ -7,7 +7,7 @@ The `todos` command line reads and changes the list from a terminal, for John an
 ## Requirements
 
 ### Requirement: Commands
-`todos` SHALL offer these commands. Issues use flat verbs: `add`, `list`, `show`, `edit`, `start`, `done`, `drop`, `reopen`, `wait`, `comment`, `label`, `unlabel`, `labels`, `relate`, `unrelate`, `link`, `unlink`, `rm`, `restore`, `purge` and `today`. Projects sit under `project`: `project add`, `project list`, `project show`, `project edit`, `project rm`, `project restore` and `project purge`. People sit under `person`: `person add`, `person list`, `person show`, `person edit`, `person rm`, `person restore` and `person purge`. `serve` runs the HTTP API that `http-api` describes, the MCP server that `mcp` describes, and the pages that `web` describes. `mcp` serves the same MCP server over standard input and output, for a client that launches it. `todos --help` and `todos <command> --help` SHALL describe the commands and their flags. `todos --version` SHALL print the version.
+`todos` SHALL offer these commands. Issues use flat verbs: `add`, `list`, `show`, `edit`, `start`, `done`, `drop`, `reopen`, `wait`, `comment`, `label`, `unlabel`, `labels`, `relate`, `unrelate`, `link`, `unlink`, `rm`, `restore`, `purge` and `today`. Changing a comment sits under `comment`: `comment edit`, `comment rm`, `comment restore` and `comment purge`, each taking the comment's id. Projects sit under `project`: `project add`, `project list`, `project show`, `project edit`, `project rm`, `project restore` and `project purge`. People sit under `person`: `person add`, `person list`, `person show`, `person edit`, `person rm`, `person restore` and `person purge`. `serve` runs the HTTP API that `http-api` describes, the MCP server that `mcp` describes, and the pages that `web` describes. `mcp` serves the same MCP server over standard input and output, for a client that launches it. `todos --help` and `todos <command> --help` SHALL describe the commands and their flags. `todos --version` SHALL print the version.
 
 #### Scenario: Help
 - **WHEN** `todos --help` is run
@@ -139,7 +139,7 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 - **THEN** the list requests someday issues and displays their status
 
 ### Requirement: Showing an issue
-`todos show <id>` SHALL print every field of the issue that is set, its parent, its project, its labels, its sub-issues, its links and its comments with their times, and, for an issue that has been doing, when its current stretch began and its time doing in all, in hours and minutes. A deleted issue SHALL be shown marked as deleted.
+`todos show <id>` SHALL print every field of the issue that is set, its parent, its project, its labels, its sub-issues, its links and its comments, each with its id, the time it was added, its entry point, the reason of the change it is attached to, if any, and a mark when it has been edited, and, for an issue that has been doing, when its current stretch began and its time doing in all, in hours and minutes. A deleted issue SHALL be shown marked as deleted.
 
 #### Scenario: Show
 - **WHEN** `todos show 4` is run and issue 4 has two sub-issues and a comment
@@ -152,6 +152,10 @@ Every command SHALL use the database named by `TODOS_DB`, or the default locatio
 #### Scenario: Time doing
 - **WHEN** issue 4 was `doing` for 30 minutes yesterday, is set to `doing` again at 09:00, and `todos show 4` is run at 10:00
 - **THEN** the output shows it doing since 09:00 today, and `1h 30m` doing in all
+
+#### Scenario: Comment details
+- **WHEN** `todos show 4` is run and issue 4's comment 12 was added through `mcp:~/Projects/acme` with a change whose reason is `shipped`, then edited
+- **THEN** the output shows comment 12 with its id, its time, `mcp:~/Projects/acme`, `shipped` and an edited mark
 
 ### Requirement: Changing status
 `todos start`, `todos done`, `todos drop` and `todos reopen` SHALL set each issue they are given to `doing`, `done`, `dropped` or `open`. `todos wait <id> --on <person>` SHALL set the issue to `waiting` on exactly the people given, `--on` being repeatable, in place of whoever it waited on, and SHALL be rejected without `--on`. Each command SHALL print the issue after the change. A command given several ids SHALL change each in its own write, report each failure, and exit 1 if any failed.
@@ -221,7 +225,7 @@ Date flags SHALL accept `YYYY-MM-DD`, `today` and `tomorrow`, judged by the loca
 - **THEN** it prints an error naming `--due`, exits 1, and nothing is added
 
 ### Requirement: Comments and labels
-`todos comment <id> <text>` SHALL add a comment to the issue; `-` as the text SHALL read it from standard input. `todos label <id> <name>...` SHALL add each label and `todos unlabel <id> <name>...` SHALL remove each. `todos labels` SHALL list every label with its number of open, doing and waiting issues.
+`todos comment <id> <text>` SHALL add a comment to the issue; `-` as the text SHALL read it from standard input. `todos comment edit <comment-id> <text>` SHALL replace a comment's body, with `-` reading it from standard input. `todos comment rm`, `todos comment restore` and `todos comment purge` SHALL each take one or more comment ids and delete, restore or purge each as the store does; `comment purge` SHALL refuse to run without `--yes`, as `purge` does, since it cannot be undone. `todos label <id> <name>...` SHALL add each label and `todos unlabel <id> <name>...` SHALL remove each. `todos labels` SHALL list every label with its number of open, doing and waiting issues.
 
 #### Scenario: Labelling
 - **WHEN** `todos label 4 review urgent-fix` is run
@@ -230,6 +234,14 @@ Date flags SHALL accept `YYYY-MM-DD`, `today` and `tomorrow`, judged by the loca
 #### Scenario: Label counts
 - **WHEN** `todos labels` is run and two open issues carry `review`
 - **THEN** `review` is listed with 2
+
+#### Scenario: Editing a comment from the command line
+- **WHEN** `todos comment edit 12 "QA on Friday"` is run
+- **THEN** comment 12 has that body and the command prints it
+
+#### Scenario: Deleting and restoring a comment
+- **WHEN** `todos comment rm 12` is run, then `todos comment restore 12`
+- **THEN** issue 4's comments leave out comment 12 after the first and include it again after the second
 
 ### Requirement: Deleting, restoring and purging issues
 `todos rm <id>` SHALL delete the issue with its sub-issues, `todos restore <id>` SHALL restore it, and `todos purge <id>` SHALL purge a deleted issue for good. `todos purge` without `--yes` SHALL change nothing and say that `--yes` is needed.
@@ -463,3 +475,14 @@ Issue and person objects in command-line JSON output SHALL include numeric `revi
 #### Scenario: Revision available to a script
 - **WHEN** a command returns an issue or person as JSON in local or remote mode
 - **THEN** its full record contains the stored revision as an integer
+
+### Requirement: A comment with a change
+`todos edit`, `todos start`, `todos done`, `todos drop`, `todos reopen` and `todos wait` SHALL take `--comment <text>`, with `-` reading it from standard input, and store it with each issue's change as the store stores an update's comment, attached when the change changed the issue's fields. Given more than one issue, each SHALL get the same comment. `--comment` SHALL count as something to change for `todos edit`, so `todos edit <id> --comment <text>` alone adds a free comment.
+
+#### Scenario: Done with context
+- **WHEN** `todos done 4 --reason shipped --comment "Released in 2.7.0"` is run
+- **THEN** issue 4 is done and its newest comment is `Released in 2.7.0`, attached to the change with reason `shipped`
+
+#### Scenario: Comment alone through edit
+- **WHEN** `todos edit 4 --comment "Pinged Dana"` is run
+- **THEN** issue 4 has that comment with no attached change, and no usage error is printed

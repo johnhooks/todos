@@ -146,6 +146,18 @@ func TestServicesAgree(t *testing.T) {
 		}},
 		{"refuse removing a missing label", errs.LabelNotFound, func(ctx context.Context, s store.Service) (any, error) { return ignore(s.RemoveLabel(ctx, 1, "nope")) }},
 		{"list labels", "", func(ctx context.Context, s store.Service) (any, error) { return s.ListLabels(ctx) }},
+		{"update with labels", "", func(ctx context.Context, s store.Service) (any, error) {
+			if _, err := s.UpdateIssue(ctx, 1, store.IssuePatch{AddLabels: []string{"Follow-Up", "review"}, RemoveLabels: []string{"team/backend"}}); err != nil {
+				return nil, err
+			}
+			return s.GetIssue(ctx, 1)
+		}},
+		{"refuse an unknown label to remove in an update", errs.LabelNotFound, func(ctx context.Context, s store.Service) (any, error) {
+			return s.UpdateIssue(ctx, 1, store.IssuePatch{Notes: ptr("not stored"), RemoveLabels: []string{"nowhere"}})
+		}},
+		{"refuse a bad label in an update", errs.Invalid, func(ctx context.Context, s store.Service) (any, error) {
+			return s.UpdateIssue(ctx, 1, store.IssuePatch{AddLabels: []string{"a\nb"}})
+		}},
 		{"add link", "", func(ctx context.Context, s store.Service) (any, error) {
 			return s.AddLink(ctx, 1, "https://linear.app/acme/issue/abc-9")
 		}},
@@ -287,6 +299,16 @@ func TestServicesAgree(t *testing.T) {
 		return outcome{value: v, view: view}
 	}
 	steps = append(steps,
+		step{"add an issue with labels", "", func(ctx context.Context, s store.Service) (any, error) {
+			is, err := s.AddIssue(ctx, store.NewIssue{Title: "Labelled", Labels: []string{"review", "REVIEW", "billing"}})
+			if err != nil {
+				return nil, err
+			}
+			return s.GetIssue(ctx, is.ID)
+		}},
+		step{"refuse a bad label when adding", errs.Invalid, func(ctx context.Context, s store.Service) (any, error) {
+			return s.AddIssue(ctx, store.NewIssue{Title: "Not stored", Labels: []string{"two\nlines"}})
+		}},
 		step{"Someday through the HTTP client", "", func(ctx context.Context, s store.Service) (any, error) {
 			is, err := s.AddIssue(ctx, store.NewIssue{Title: "Possibility", Status: store.StatusSomeday})
 			if err != nil {

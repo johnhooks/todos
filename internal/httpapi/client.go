@@ -218,6 +218,9 @@ func (c *Client) AddIssue(ctx context.Context, in store.NewIssue) (store.Issue, 
 		WaitingOn: in.WaitingOn, OwedTo: in.OwedTo, DueOn: in.DueOn, SnoozedUntil: in.SnoozedUntil,
 		Source: in.Source, ParentID: in.ParentID, Links: in.Links,
 	}
+	if in.Labels != nil {
+		body.Labels = some(in.Labels)
+	}
 	if in.Status != "" {
 		body.Status = some(string(in.Status))
 	}
@@ -256,6 +259,12 @@ func (c *Client) UpdateIssue(ctx context.Context, id int64, p store.IssuePatch) 
 		Priority: text(p.Priority), WaitingOn: given(p.WaitingOn), OwedTo: given(p.OwedTo),
 		DueOn: given(p.DueOn), SnoozedUntil: given(p.SnoozedUntil), Today: given(p.Today),
 		ParentID: given(p.ParentID), ProjectID: given(p.ProjectID), Comment: given(p.Comment),
+	}
+	if p.AddLabels != nil {
+		body.AddLabels = some(p.AddLabels)
+	}
+	if p.RemoveLabels != nil {
+		body.RemoveLabels = some(p.RemoveLabels)
 	}
 	if p.IfRevision != nil {
 		body.IfRevision = some(*p.IfRevision)

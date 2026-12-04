@@ -115,6 +115,7 @@ type NewIssue struct {
 	// nil takes the parent's project; a pointer to 0 means no project.
 	ProjectID *int64
 	Links     []string // URLs or paths, added in the same write
+	Labels    []string // names, created on first use, added in the same write
 }
 
 // IssuePatch changes only the fields that are set. A pointer to the zero value
@@ -136,6 +137,9 @@ type IssuePatch struct {
 	// Comment is added in the same write, attached to the change when the
 	// patch changes a field.
 	Comment *string
+	// AddLabels and RemoveLabels change labels in the same write, so a bad
+	// name leaves the fields and every label as they were.
+	AddLabels, RemoveLabels []string
 }
 
 // issueRow is the stored form of an issue, comparable so updates can diff it.
@@ -169,6 +173,10 @@ type explicit struct {
 func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 	var id int64
 	err := s.write(ctx, "add_issue", func(tx *sql.Tx, now string) (bool, error) {
+		labels, err := checkLabels("labels", in.Labels, "", nil)
+		if err != nil {
+			return false, err
+		}
 		row := issueRow{
 			ParentID:     in.ParentID,
 			Title:        in.Title,
@@ -248,6 +256,9 @@ func (s *Store) AddIssue(ctx context.Context, in NewIssue) (Issue, error) {
 				return false, err
 			}
 		}
+		if _, err := applyLabels(ctx, tx, id, labels, ""); err != nil {
+			return false, err
+		}
 		return true, nil
 	}, newID("issue", &id))
 	if err != nil {
@@ -277,6 +288,10 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 			if invisible(comment) {
 				return false, errs.Field("comment", "A comment cannot be empty.")
 			}
+		}
+		labels, err := checkLabels("add_labels", p.AddLabels, "remove_labels", p.RemoveLabels)
+		if err != nil {
+			return false, err
 		}
 		row := old
 		if p.Title != nil {
@@ -339,15 +354,24 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 		if err := peopleExist(ctx, tx, old, row); err != nil {
 			return false, err
 		}
+		if row != old {
+			if err := saveIssue(ctx, tx, id, old, row, now); err != nil {
+				return false, err
+			}
+		}
+		// After saveIssue, so issue_updated comes first in the changeset.
+		labelled, err := applyLabels(ctx, tx, id, labels, "remove_labels")
+		if err != nil {
+			return false, err
+		}
 		if row == old {
-			if p.Comment == nil {
+			if p.Comment == nil && !labelled {
 				return false, nil
 			}
+			// saveIssue advanced the revision otherwise; one step per write.
 			if err := touchIssue(ctx, tx, id, now); err != nil {
 				return false, err
 			}
-		} else if err := saveIssue(ctx, tx, id, old, row, now); err != nil {
-			return false, err
 		}
 		if p.Comment == nil {
 			return true, nil

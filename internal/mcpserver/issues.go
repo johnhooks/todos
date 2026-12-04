@@ -99,7 +99,7 @@ var addTodoTool = &mcp.Tool{
 	Name: "add_todo",
 	Description: "Add an issue to the owner's todo list, with its links, in one write. Look for an existing item by " +
 		"its link first, with list_todos filtering on link, status is_any [open, doing, waiting, someday, done, dropped] and snoozed is_any [true, false]. Without project, a " +
-		"sub-issue takes its parent's. " +
+		"sub-issue takes its parent's. labels puts labels on it in the same write. " + labelRules + " " +
 		"Answers with the issue as get_todo reads it.",
 	InputSchema: addSchema(),
 	Annotations: adds,
@@ -111,6 +111,8 @@ func addSchema() json.RawMessage {
 	props["source"] = map[string]any{"type": "string", "description": "Where it was captured: the session's repository or directory."}
 	props["links"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 		"description": "URLs or absolute paths it came from: pull requests, tickets, threads, files."}
+	props["labels"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+		"description": "Label names to put on it; created on first use, so call list_labels first."}
 	return objectSchema(props, "title")
 }
 
@@ -129,6 +131,7 @@ func (t tools) addTodo(ctx context.Context, args []byte) ([]byte, error) {
 		ParentID     int64          `json:"parent_id"`
 		Project      *string        `json:"project"`
 		Links        []string       `json:"links"`
+		Labels       []string       `json:"labels"`
 		Reason       *string        `json:"reason"`
 	}
 	if err := read(args, &in); err != nil {
@@ -142,7 +145,7 @@ func (t tools) addTodo(ctx context.Context, args []byte) ([]byte, error) {
 	is := store.NewIssue{
 		Title: in.Title, Notes: in.Notes, Status: in.Status, Priority: in.Priority,
 		WaitingOn: in.WaitingOn, OwedTo: in.OwedTo, DueOn: in.DueOn, SnoozedUntil: in.SnoozedUntil,
-		Today: in.Today, Source: in.Source, ParentID: in.ParentID, Links: in.Links,
+		Today: in.Today, Source: in.Source, ParentID: in.ParentID, Links: in.Links, Labels: in.Labels,
 	}
 	if in.Project != nil {
 		id, err := t.projectID(ctx, *in.Project)
@@ -168,6 +171,8 @@ var updateTodoTool = &mcp.Tool{
 	Description: "Change an issue on the todo list. Give only the fields to change; null clears " + either(cleared) +
 		", and a status other than waiting clears waiting_on. waiting_on and owed_to replace the whole list; an " +
 		"empty list clears either, as null does. " +
+		"add_labels and remove_labels add and remove labels without touching the issue's others, in the same write and " +
+		"under the same if_revision; a bad name changes nothing, and a name in both lists is refused. " + labelRules + " " +
 		"if_revision is the issue's revision as last read, from get_todo, list_todos or a write's answer; " +
 		"if the issue has changed since, the update is refused as issue_stale: reread and re-evaluate the edit before retrying. " +
 		"comment adds a comment in the same write, explaining the change; give the one-line why as reason and the detail as comment. " +
@@ -194,6 +199,10 @@ func updateSchema() json.RawMessage {
 	props["if_revision"] = map[string]any{"type": "integer", "minimum": 1, "maximum": store.MaxRevision,
 		"description": "The issue's revision as last read."}
 	props["comment"] = map[string]any{"type": "string", "description": "A comment, in markdown, added with the change and attached to it."}
+	props["add_labels"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+		"description": "Label names to put on the issue; created on first use, so call list_labels first."}
+	props["remove_labels"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+		"description": "Label names to take off the issue; an unknown label is refused."}
 	props["source"] = sourceProp
 	return objectSchema(props, "id", "if_revision")
 }
@@ -214,6 +223,8 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 		ParentID     optional[int64]          `json:"parent_id"`
 		Project      optional[string]         `json:"project"`
 		Comment      *string                  `json:"comment"`
+		AddLabels    []string                 `json:"add_labels"`
+		RemoveLabels []string                 `json:"remove_labels"`
 		Source       *string                  `json:"source"`
 		Reason       *string                  `json:"reason"`
 	}
@@ -237,6 +248,7 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 		WaitingOn: in.WaitingOn.orClear([]int64{}), OwedTo: in.OwedTo.orClear([]int64{}),
 		DueOn: in.DueOn.orClear(""), SnoozedUntil: in.SnoozedUntil.orClear(""), Today: in.Today,
 		ParentID: in.ParentID.orClear(0), IfRevision: &seen, Comment: in.Comment,
+		AddLabels: in.AddLabels, RemoveLabels: in.RemoveLabels,
 	}
 	if in.Project.Set {
 		var projectID int64

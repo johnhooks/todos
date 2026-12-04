@@ -21,6 +21,11 @@ func EncodeIssues(p query.Page[store.Issue]) ([]byte, error) {
 	return jsonv2.Marshal(toPage(p, toIssue), answerOptions)
 }
 
+// EncodeLabels writes the labels as GET /api/labels answers them, an array.
+func EncodeLabels(labels []store.LabelCount) ([]byte, error) {
+	return jsonv2.Marshal(each(labels, toLabel), answerOptions)
+}
+
 // EncodeError writes err in the error shape, without an internal error's
 // cause.
 func EncodeError(err error) []byte { return marshalError(errorBodyOf(err)) }

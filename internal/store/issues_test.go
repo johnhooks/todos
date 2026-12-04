@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -313,7 +314,7 @@ func TestPriorityPeopleAndDates(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err == nil && tt.patch != (IssuePatch{}) {
+			if err == nil && !reflect.DeepEqual(tt.patch, IssuePatch{}) {
 				got, err = s.UpdateIssue(ctx, got.ID, tt.patch)
 			}
 			if !errors.Is(err, tt.wantErr) || errs.FieldOf(err) != tt.wantField {

@@ -41,6 +41,7 @@ People are who items wait on or are owed to. waiting_on and owed_to take person 
 type Service interface {
 	store.Issues
 	store.Comments
+	store.Labels
 	store.Links
 	store.Projects
 	store.People
@@ -88,6 +89,9 @@ func newServer(svc Service, version string) *mcp.Server {
 	add(s, updateCommentTool, t.updateComment)
 	add(s, addLinkTool, t.addLink)
 	add(s, removeLinkTool, t.removeLink)
+	add(s, listLabelsTool, t.listLabels)
+	add(s, addLabelTool, t.addLabel)
+	add(s, removeLabelTool, t.removeLabel)
 	add(s, listPeopleTool, t.listPeople)
 	add(s, addPersonTool, t.addPerson)
 	add(s, updatePersonTool, t.updatePerson)

@@ -196,19 +196,20 @@ type meta struct {
 
 type newIssueBody struct {
 	meta         `json:",inline"`
-	Title        string           `json:"title"`
-	Notes        string           `json:"notes,omitzero"`
-	Status       optional[string] `json:"status,omitzero"`
-	Priority     string           `json:"priority,omitzero"`
-	WaitingOn    []int64          `json:"waiting_on,omitzero"`
-	OwedTo       []int64          `json:"owed_to,omitzero"`
-	DueOn        string           `json:"due_on,omitzero"`
-	SnoozedUntil string           `json:"snoozed_until,omitzero"`
-	Today        optional[bool]   `json:"today,omitzero"`
-	Source       string           `json:"source,omitzero"`
-	ParentID     int64            `json:"parent_id,omitzero"`
-	ProjectID    optional[int64]  `json:"project_id,omitzero"`
-	Links        []string         `json:"links,omitzero"`
+	Title        string             `json:"title"`
+	Notes        string             `json:"notes,omitzero"`
+	Status       optional[string]   `json:"status,omitzero"`
+	Priority     string             `json:"priority,omitzero"`
+	WaitingOn    []int64            `json:"waiting_on,omitzero"`
+	OwedTo       []int64            `json:"owed_to,omitzero"`
+	DueOn        string             `json:"due_on,omitzero"`
+	SnoozedUntil string             `json:"snoozed_until,omitzero"`
+	Today        optional[bool]     `json:"today,omitzero"`
+	Source       string             `json:"source,omitzero"`
+	ParentID     int64              `json:"parent_id,omitzero"`
+	ProjectID    optional[int64]    `json:"project_id,omitzero"`
+	Links        []string           `json:"links,omitzero"`
+	Labels       optional[[]string] `json:"labels,omitzero"`
 }
 
 // issue reads a new issue. Without project_id a sub-issue takes its
@@ -221,11 +222,15 @@ func (b newIssueBody) issue() (store.NewIssue, error) {
 	if err != nil {
 		return store.NewIssue{}, err
 	}
+	labels, err := labelList(b.Labels, "labels")
+	if err != nil {
+		return store.NewIssue{}, err
+	}
 	in := store.NewIssue{
 		Title: b.Title, Notes: b.Notes, Status: store.Status(b.Status.Value), Priority: store.Priority(b.Priority),
 		WaitingOn: b.WaitingOn, OwedTo: b.OwedTo, DueOn: b.DueOn, SnoozedUntil: b.SnoozedUntil,
 		Today:  today != nil && *today,
-		Source: b.Source, ParentID: b.ParentID, Links: b.Links,
+		Source: b.Source, ParentID: b.ParentID, Links: b.Links, Labels: labels,
 	}
 	in.ProjectID = b.ProjectID.orClear(0)
 	return in, nil
@@ -233,19 +238,31 @@ func (b newIssueBody) issue() (store.NewIssue, error) {
 
 type issuePatchBody struct {
 	meta         `json:",inline"`
-	Title        optional[string]  `json:"title,omitzero"`
-	Notes        optional[string]  `json:"notes,omitzero"`
-	Status       optional[string]  `json:"status,omitzero"`
-	Priority     optional[string]  `json:"priority,omitzero"`
-	WaitingOn    optional[[]int64] `json:"waiting_on,omitzero"`
-	OwedTo       optional[[]int64] `json:"owed_to,omitzero"`
-	DueOn        optional[string]  `json:"due_on,omitzero"`
-	SnoozedUntil optional[string]  `json:"snoozed_until,omitzero"`
-	Today        optional[bool]    `json:"today,omitzero"`
-	ParentID     optional[int64]   `json:"parent_id,omitzero"`
-	ProjectID    optional[int64]   `json:"project_id,omitzero"`
-	IfRevision   optional[int64]   `json:"if_revision,omitzero"`
-	Comment      optional[string]  `json:"comment,omitzero"`
+	Title        optional[string]   `json:"title,omitzero"`
+	Notes        optional[string]   `json:"notes,omitzero"`
+	Status       optional[string]   `json:"status,omitzero"`
+	Priority     optional[string]   `json:"priority,omitzero"`
+	WaitingOn    optional[[]int64]  `json:"waiting_on,omitzero"`
+	OwedTo       optional[[]int64]  `json:"owed_to,omitzero"`
+	DueOn        optional[string]   `json:"due_on,omitzero"`
+	SnoozedUntil optional[string]   `json:"snoozed_until,omitzero"`
+	Today        optional[bool]     `json:"today,omitzero"`
+	ParentID     optional[int64]    `json:"parent_id,omitzero"`
+	ProjectID    optional[int64]    `json:"project_id,omitzero"`
+	IfRevision   optional[int64]    `json:"if_revision,omitzero"`
+	Comment      optional[string]   `json:"comment,omitzero"`
+	AddLabels    optional[[]string] `json:"add_labels,omitzero"`
+	RemoveLabels optional[[]string] `json:"remove_labels,omitzero"`
+}
+
+// labelList reads a list of label names, which can be empty but not null:
+// there is nothing to clear, so null is a mistake worth naming.
+func labelList(o optional[[]string], key string) ([]string, error) {
+	v, err := required(o, key)
+	if err != nil || v == nil {
+		return nil, err
+	}
+	return *v, nil
 }
 
 func (b issuePatchBody) patch() (store.IssuePatch, error) {
@@ -265,7 +282,16 @@ func (b issuePatchBody) patch() (store.IssuePatch, error) {
 	if err != nil {
 		return store.IssuePatch{}, err
 	}
+	add, err := labelList(b.AddLabels, "add_labels")
+	if err != nil {
+		return store.IssuePatch{}, err
+	}
+	remove, err := labelList(b.RemoveLabels, "remove_labels")
+	if err != nil {
+		return store.IssuePatch{}, err
+	}
 	p := store.IssuePatch{
+		AddLabels: add, RemoveLabels: remove,
 		Title: title, Notes: b.Notes.orClear(""), Comment: comment,
 		WaitingOn: b.WaitingOn.orClear([]int64{}), OwedTo: b.OwedTo.orClear([]int64{}),
 		DueOn: b.DueOn.orClear(""), SnoozedUntil: b.SnoozedUntil.orClear(""), Today: today,

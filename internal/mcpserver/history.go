@@ -24,7 +24,19 @@ type trailEntry struct {
 	Comment *trailComment     `json:"comment,omitzero"`
 	Ref     string            `json:"ref,omitzero"`
 	URL     string            `json:"url,omitzero"`
+	Labels  *trailLabels      `json:"labels,omitzero"`
 }
+
+// trailLabels are the label names a write put on and took off.
+type trailLabels struct {
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
+}
+
+// kindLabels is the entry for a write whose only effect on the issue was
+// labels; a write that also changed the issue keeps that kind and carries
+// the labels beside it.
+const kindLabels = "labels"
 
 // trailComment's Body is the text as it now reads, or [old, new] for an edit.
 type trailComment struct {
@@ -68,8 +80,8 @@ func (t tools) withHistory(ctx context.Context, d store.IssueDetail, body []byte
 }
 
 // trail maps each of the issue's changesets to one entry, oldest first. A
-// changeset that only touched labels, relations or a comment that is now
-// deleted has none.
+// changeset that only touched relations or a comment that is now deleted has
+// none.
 func (t tools) trail(ctx context.Context, d store.IssueDetail) ([]trailEntry, error) {
 	page, err := t.svc.History(ctx, query.View{Filters: []query.Filter{query.Is("issue_id", d.ID)}, PerPage: query.EveryMatch})
 	if err != nil {
@@ -108,8 +120,19 @@ func (t tools) trail(ctx context.Context, d store.IssueDetail) ([]trailEntry, er
 	entries := []trailEntry{}
 	for _, cs := range page.Items {
 		byKind := map[store.ChangeKind]store.Change{}
+		labels := trailLabels{Added: []string{}, Removed: []string{}}
 		for _, c := range cs.Changes {
 			if c.IssueID != d.ID {
+				continue
+			}
+			// Several labels can change in one write, so they are gathered
+			// apart from byKind, which keeps one change of each kind.
+			switch label := c.Fields["label"]; c.Kind {
+			case store.LabelAdded:
+				labels.Added = append(labels.Added, asString(label.New))
+				continue
+			case store.LabelRemoved:
+				labels.Removed = append(labels.Removed, asString(label.Old))
 				continue
 			}
 			if (c.Kind == store.CommentAdded || c.Kind == store.CommentUpdated) && !hasKey(bodies, c.CommentID) {
@@ -117,12 +140,21 @@ func (t tools) trail(ctx context.Context, d store.IssueDetail) ([]trailEntry, er
 			}
 			byKind[c.Kind] = c
 		}
+		changedLabels := len(labels.Added)+len(labels.Removed) > 0
 		i := slices.IndexFunc(trailKinds, func(k store.ChangeKind) bool { _, ok := byKind[k]; return ok })
+		if i < 0 && !changedLabels {
+			continue
+		}
+		e := trailEntry{At: cs.At.UTC(), Via: cs.Via, Reason: cs.Reason, Kind: kindLabels}
+		if changedLabels {
+			e.Labels = &labels
+		}
 		if i < 0 {
+			entries = append(entries, e)
 			continue
 		}
 		kind := trailKinds[i]
-		e := trailEntry{At: cs.At.UTC(), Via: cs.Via, Reason: cs.Reason, Kind: trailNames[kind]}
+		e.Kind = trailNames[kind]
 		c := byKind[kind]
 		switch kind {
 		case store.IssueCreated, store.IssueUpdated:
