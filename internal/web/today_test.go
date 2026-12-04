@@ -24,7 +24,7 @@ func TestServingThePages(t *testing.T) {
 
 	t.Run("Nothing from elsewhere", func(t *testing.T) {
 		a := s.get("/today")
-		const want = "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		const want = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		if a.status != http.StatusOK || !isHTML(a) || a.header.Get("Content-Security-Policy") != want {
 			t.Errorf("answered %d %q, policy %q", a.status, a.header.Get("Content-Type"), a.header.Get("Content-Security-Policy"))
 		}
@@ -133,7 +133,8 @@ func TestToday(t *testing.T) {
 		s := newSite(t)
 		id := s.pick(store.NewIssue{Title: "plan", Links: []string{"/srv/notes/plan.md"}})
 		row := rows(s.get("/today").body)[id]
-		if !strings.Contains(row, `<span class="issue__link issue__link--file">/srv/notes/plan.md</span>`) || strings.Contains(row, "href") {
+		_, links, _ := strings.Cut(row, `<ul class="issue__links">`)
+		if !strings.Contains(links, `<span class="issue__link issue__link--file">/srv/notes/plan.md</span>`) || strings.Contains(links, "href") {
 			t.Errorf("row:\n%s", row)
 		}
 	})
@@ -167,7 +168,8 @@ func TestToday(t *testing.T) {
 		none := s.pick(store.NewIssue{Title: "none"})
 		got := rows(s.get("/today").body)
 		for p, icon := range icons {
-			row := got[ids[p]]
+			// The priority is what comes before the id; the row's actions hold icons too.
+			row, _, _ := strings.Cut(got[ids[p]], `<span class="issue__id">`)
 			if strings.Count(row, "<svg") != 1 || !strings.Contains(row, `<svg class="icon icon--`+icon+`" `) || !strings.Contains(row, `aria-hidden="true"`) ||
 				!strings.Contains(row, `<span class="priority__name">`+string(p)+`</span>`) ||
 				!strings.Contains(row, `<span class="priority priority--`+string(p)+`" title="`+string(p)+`">`) {
@@ -182,7 +184,8 @@ func TestToday(t *testing.T) {
 	t.Run("Markup in a title", func(t *testing.T) {
 		s := newSite(t)
 		s.pick(store.NewIssue{Title: "<img src=x onerror=alert(1)>", Notes: "<script>alert(1)</script>"})
-		body := s.get("/today").body
+		// The page's own script is the one <script> it may hold.
+		body := strings.Replace(s.get("/today").body, `<script src="/assets/copy.js" defer></script>`, "", 1)
 		if strings.Contains(body, "<img") || strings.Contains(body, "<script") ||
 			!strings.Contains(body, "&lt;img src=x onerror=alert(1)&gt;") || !strings.Contains(body, "&lt;script&gt;alert(1)&lt;/script&gt;") {
 			t.Errorf("page:\n%s", body)

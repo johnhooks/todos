@@ -149,7 +149,8 @@ internal/web/
   people waited on are in the waiting colour; an overdue due date and what blocks
   the issue are in the alert colour; the project carries its colour. A doing
   issue's details start with since when it has been doing, in plain text, as the
-  Doing heading already says what it is. Notes, text a
+  Doing heading already says what it is. The row ends its first line with an
+  actions area (see Actions below). Notes, text a
   person wrote, are plain on the row and keep their line breaks; no box or
   background, which would make a card inside the row.
 - **Shell menu** (`shellMenu`): the application's navigation, modelled on Live's
@@ -182,7 +183,7 @@ for Lucide's names, such as `iconSquareExclamationPoint` for
 `square-exclamation-point`, with Lucide's licence in a Go comment that never reaches
 a page. `icons` maps each Lucide name to its component, and the design page draws
 every icon in it, so a new icon is a component and a line there. A page draws them
-inline, so they load nothing, and the policy needs no change.
+inline, so they load nothing and the policy needs no change.
 
 - Copy an icon as Lucide draws it, adding only `class="icon icon--<name>"` and
   `aria-hidden="true"`. The stylesheet draws every icon at a stroke of 3, 2 px at
@@ -195,6 +196,29 @@ inline, so they load nothing, and the policy needs no change.
   those above the level faint: one solid for low, two for medium, three for high.
   Urgent is the lit square holding the mark of `square-exclamation-point`, whose own
   square is hidden, since the lit square stands in for it.
+
+## Actions
+
+A row's actions are icon-only links or buttons in `issue__actions`, at the end of the
+row's first line. An action is a flat button a control high: a thin line outline, the
+row's own background (no fill), and an icon at three quarters of `--icon-size`. Its
+touch area is a row tall, reached by an invisible extension past the outline, so the
+row does not grow. It is muted, and the text colour with a stronger outline on hover
+and keyboard focus; it is always drawn, never revealed by hover, so touch and narrow
+screens lose nothing. Its name is visually hidden text beside the
+icon, and a `title`, as the icon rule requires.
+
+The one action is copy context, a link to `/issues/<id>/context`, the issue as
+plain text for a thread with an agent. With script it copies that text and shows
+Lucide's `check` for a moment, saying "Copied" through a status region; without
+script it is the link.
+
+**The script.** The pages run one script, `/assets/copy.js`, from the server. It
+only upgrades a link, so every action works without it. The policy allows scripts
+and `fetch` from the server itself and nothing else; no page holds inline code or an
+event-handler attribute, and an experiment's page allows no script at all, so its
+actions are plain links. Anything more than a link's upgrade is a reason to
+revisit how the pages are built.
 
 ## The design page
 
@@ -221,7 +245,8 @@ design page by its title.
 
 - Its file holds a head component, an inline `<style>`, and its content, which
   takes the design page's made-up data; the line gives its name, its title and
-  both. Its page alone allows inline styles; it still runs no script.
+  both. Its page alone allows inline styles; it runs no script, so the actions on
+  its rows are plain links.
 - It may break any rule here: hard-coded colours, light and dark side by side, values
   no role has. The tests read only `site.css`, so they never check it.
 - It can draw any part, and an atom with a literal, as `@priority("urgent")`. The
@@ -289,7 +314,8 @@ and person; submitting has no page input, so a changed selection starts at page 
 `workPaging` keeps the filters in its links and offers a route to the first page.
 These molecules use text on surface, controls on control, and the existing focus
 ring. They wrap on narrow screens and require no script. Same-origin GET forms
-are allowed by the page policy; scripts and framing remain forbidden.
+are allowed by the page policy; framing remains forbidden, and the only script is
+the one in Actions above.
 
 The `workListPanel` organism uses the existing issue row, including plain-text
 notes and links. Someday adds direct live blocks target IDs and titles as alert

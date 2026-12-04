@@ -329,6 +329,70 @@ body {
   min-width: 0;
 }
 
+/* The actions end the first line. Each is a flat button a control high, outlined
+   by a thin line and on the row's own background, so it reads as a control
+   without a fill. Its touch area is a row tall, reached past the outline by an
+   invisible extension, so the row does not grow. */
+.issue__actions {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.issue__action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-muted);
+}
+
+.issue__action::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--control-height) - var(--row-height)) / 2);
+}
+
+.issue__action:hover,
+.issue__action:focus-visible {
+  border-color: var(--color-muted);
+  color: var(--color-text);
+}
+
+.issue__action .icon {
+  width: calc(var(--icon-size) * 0.75);
+  height: calc(var(--icon-size) * 0.75);
+}
+
+.issue__action-icon {
+  display: flex;
+}
+
+.issue__action-icon--check,
+.issue__action--copied .issue__action-icon--copy {
+  display: none;
+}
+
+.issue__action--copied .issue__action-icon--check {
+  display: flex;
+}
+
+/* Read out, since the icons are hidden from a screen reader. */
+.issue__action-name,
+.issue__action-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .issue__details,
 .issue__links {
   display: flex;

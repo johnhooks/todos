@@ -47,7 +47,7 @@ func experimentPage(e experiment, d designData) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = layout(e.Title, e.head).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = layout(e.Title, e.head, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

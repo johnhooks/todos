@@ -7,6 +7,18 @@ templ issue(row issueRow) {
 		@priority(row.Priority)
 		<span class="issue__id">{ strconv.FormatInt(row.ID, 10) }</span>
 		<span class="issue__title">{ row.Title }</span>
+		<span class="issue__actions">
+			<a class="issue__action" href={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/context") } title="Copy context" data-copy data-copied="Copied">
+				<span class="issue__action-icon issue__action-icon--copy">
+					@iconCopy()
+				</span>
+				<span class="issue__action-icon issue__action-icon--check">
+					@iconCheck()
+				</span>
+				<span class="issue__action-name">Copy context</span>
+			</a>
+			<span class="issue__action-status" role="status"></span>
+		</span>
 		if len(row.Details) > 0 {
 			<ul class="issue__details">
 				for _, d := range row.Details {

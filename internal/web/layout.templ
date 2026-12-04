@@ -1,7 +1,8 @@
 package web
 
 // document owns metadata and assets; each layout supplies its body landmarks.
-templ document(title string, head templ.Component) {
+// A page that draws issues loads the one script, which only upgrades a link.
+templ document(title string, head templ.Component, script bool) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -13,6 +14,9 @@ templ document(title string, head templ.Component) {
 			if head != nil {
 				@head
 			}
+			if script {
+				<script src="/assets/copy.js" defer></script>
+			}
 		</head>
 		<body>
 			{ children... }
@@ -21,8 +25,8 @@ templ document(title string, head templ.Component) {
 }
 
 // layout keeps standalone pages under their one main landmark.
-templ layout(title string, head templ.Component) {
-	@document(title, head) {
+templ layout(title string, head templ.Component, script bool) {
+	@document(title, head, script) {
 		<main>
 			{ children... }
 		</main>
@@ -31,7 +35,7 @@ templ layout(title string, head templ.Component) {
 
 // applicationLayout puts the shared menu outside the view's main landmark.
 templ applicationLayout(title, current string) {
-	@document(title, nil) {
+	@document(title, nil, true) {
 		@shell(current, true) {
 			{ children... }
 		}
