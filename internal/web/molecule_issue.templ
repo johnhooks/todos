@@ -8,6 +8,12 @@ templ issue(row issueRow) {
 		<span class="issue__id">{ strconv.FormatInt(row.ID, 10) }</span>
 		<span class="issue__title">{ row.Title }</span>
 		<span class="issue__actions">
+			if row.Pickable {
+				@issueMove(row, "pick", "Pick for today", iconCalendarPlus())
+			}
+			if row.Unpickable {
+				@issueMove(row, "unpick", "Unpick", iconCalendarMinus())
+			}
 			<a class="issue__action" href={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/context") } title="Copy context" data-copy data-copied="Copied">
 				<span class="issue__action-icon issue__action-icon--copy">
 					@iconCopy()
@@ -49,6 +55,30 @@ templ issue(row issueRow) {
 			</details>
 		}
 	</li>
+}
+
+// issueMove is a pick or unpick action: a form post that sends the browser
+// back to the page it came from. A made-up issue's is a disabled button in no
+// form, so it cannot write.
+templ issueMove(row issueRow, verb, name string, icon templ.Component) {
+	if row.Inert {
+		<button class="issue__action" type="button" title={ name } disabled>
+			<span class="issue__action-icon">
+				@icon
+			</span>
+			<span class="issue__action-name">{ name }</span>
+		</button>
+	} else {
+		<form class="issue__form" method="post" action={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/" + verb) }>
+			<input type="hidden" name="next" value={ row.Return }/>
+			<button class="issue__action" type="submit" title={ name }>
+				<span class="issue__action-icon">
+					@icon
+				</span>
+				<span class="issue__action-name">{ name }</span>
+			</button>
+		</form>
+	}
 }
 
 // text is s as a part of its own. templ puts a space between a part and text

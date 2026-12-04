@@ -44,6 +44,14 @@ type issueRow struct {
 	Details  []detail
 	Links    []linkRow
 	Notes    string
+	// Pickable and Unpickable say which pick action the row offers, mirroring
+	// what the store accepts so a button is not offered only to be refused.
+	Pickable   bool
+	Unpickable bool
+	// Return is the page's own path and query, where an action sends the
+	// browser back. Inert draws the actions disabled, for made-up issues.
+	Return string
+	Inert  bool
 }
 
 // detail is one of a row's details. Kind marks it waiting or alert, and a
@@ -94,6 +102,9 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Issues = append(data.Issues, newIssueRow(d, now, colors[d.ProjectID]))
 	}
+	for i := range data.Issues {
+		data.Issues[i].Return = r.URL.RequestURI()
+	}
 	render(w, r, http.StatusOK, todayPage(data))
 }
 
@@ -108,6 +119,8 @@ func newIssueRow(d store.IssueDetail, now time.Time, color store.ProjectColor) i
 	if d.Priority != store.PriorityNone {
 		row.Priority = d.Priority
 	}
+	row.Pickable = d.TodaySince == "" && (d.Status == store.StatusOpen || d.Status == store.StatusWaiting)
+	row.Unpickable = d.TodaySince != "" && d.Status != store.StatusDoing
 	for _, l := range d.Links {
 		lr := linkRow{Ref: l.Ref}
 		if l.Kind != links.File {

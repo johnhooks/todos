@@ -175,6 +175,7 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		row.Return = r.URL.RequestURI()
 		d.Issues = append(d.Issues, row)
 	}
 	render(w, r, http.StatusOK, workListPage(d))

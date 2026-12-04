@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -19,9 +18,8 @@ const textPolicy = "default-src 'none'"
 // an agent. A deleted issue is as gone as one that never was, since no page
 // lists it.
 func (p *pages) issueContext(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id < 1 {
-		render(w, r, http.StatusBadRequest, errorPage(problemData{Title: "Invalid issue", Message: "id: must be a positive whole number"}))
+	id, ok := issueID(w, r)
+	if !ok {
 		return
 	}
 	d, err := p.svc.GetIssue(r.Context(), id)

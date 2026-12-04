@@ -170,6 +170,12 @@ func (p *pages) designData() designData {
 		data.Doing.Issues = append(data.Doing.Issues, newIssueRow(d, now, projectColors[d.ProjectName]))
 	}
 	data.Bars = []barData{{Name: "Today"}, data.Picked.Bar()}
+	// The made-up ids can equal real ones, so no action here may write.
+	for _, rows := range [][]issueRow{data.Rows, data.Picked.Issues, data.Doing.Issues} {
+		for i := range rows {
+			rows[i].Inert = true
+		}
+	}
 	return data
 }
 

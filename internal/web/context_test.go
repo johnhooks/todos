@@ -209,7 +209,7 @@ func TestIssueActions(t *testing.T) {
 			a := s.get(tt.path)
 			row, ok := rows(a.body)[tt.id]
 			href := `href="/issues/` + strconv.FormatInt(tt.id, 10) + `/context"`
-			if !ok || !strings.Contains(row, `<span class="issue__actions"><a class="issue__action" `+href) ||
+			if !ok || !strings.Contains(row, `<span class="issue__actions">`) || !strings.Contains(row, `<a class="issue__action" `+href) ||
 				!strings.Contains(row, `<span class="issue__action-name">Copy context</span>`) || !strings.Contains(row, `title="Copy context"`) {
 				t.Errorf("%s: the row holds no copy-context action: %s", tt.path, row)
 			}

@@ -72,8 +72,14 @@ with the issue list filling the area beside it. On narrow screens the labelled
 menu sits above the list. Keyboard users can skip directly to the issues. Backlog is live,
 open, unsnoozed work not picked for Today, including blocked work. Someday is
 uncommitted possibilities, with direct dependent issue IDs and titles shown.
-Both lists have GET search, project/person filters and 30 rows per page. All web
-controls are read-only; use the CLI, HTTP API or MCP to change records. Someday
+Both lists have GET search, project/person filters and 30 rows per page. Each row
+ends with small icon actions: copy context puts the issue, with its notes, links,
+relations and comments, on the clipboard as markdown to start a thread about it
+with an agent (`/issues/{id}/context` serves the same text); a Backlog row also
+offers pick, which moves it into Today, and a Today row offers unpick unless it is
+doing. Pick and unpick are form posts that work without script and record the
+entry point `web`. Every other web control is read-only; use the CLI, HTTP API or
+MCP to change records. Someday
 still blocks unfinished dependents; changing it never moves related issues.
 Default issue lists and project/label current-work counts exclude someday;
 `--all` and explicit status queries include it. No scheduling is introduced.
@@ -132,7 +138,7 @@ this machine and refuses any other address. An interrupt stops it after the
 requests in flight finish.
 
 It also serves the Today page at `/today`, where `/` sends a browser: every
-issue picked for today with its details, its links and its notes, read only.
+issue picked for today with its details, its links and its notes.
 The pages follow the system's light or dark setting. `/design` shows the palette
 and every part of the pages in each of its variations, from made-up issues, for
 checking a change to how they look, and links to experiments: concepts tried out

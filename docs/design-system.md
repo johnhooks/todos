@@ -208,10 +208,20 @@ and keyboard focus; it is always drawn, never revealed by hover, so touch and na
 screens lose nothing. Its name is visually hidden text beside the
 icon, and a `title`, as the icon rule requires.
 
-The one action is copy context, a link to `/issues/<id>/context`, the issue as
-plain text for a thread with an agent. With script it copies that text and shows
-Lucide's `check` for a moment, saying "Copied" through a status region; without
-script it is the link.
+Copy context is a link to `/issues/<id>/context`, the issue as plain text for a
+thread with an agent. With script it copies that text and shows Lucide's `check`
+for a moment, saying "Copied" through a status region; without script it is the
+link.
+
+Pick and unpick are the pages' first writes. Each is a form (`issue__form`) holding
+one action button, posting to `/issues/<id>/pick` or `/unpick` with a hidden `next`
+naming the page, and answered by a redirect back, so it needs no script. Pick
+(Lucide's `calendar-plus`) is on an open or waiting issue not picked, as on Backlog;
+unpick (`calendar-minus`) is on a picked issue that is not doing, as on Today; a
+someday or doing row has neither, since the store refuses both. They come before copy
+context. A row of the design page or an experiment draws them as a disabled button
+in no form, with a dashed outline, because its ids are made up and can equal real
+ones: a part that writes must never be live there.
 
 **The script.** The pages run one script, `/assets/copy.js`, from the server. It
 only upgrades a link, so every action works without it. The policy allows scripts

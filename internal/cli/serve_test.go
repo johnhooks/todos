@@ -128,6 +128,21 @@ func TestServeStopsOnASignal(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("today = %d", resp.StatusCode)
 	}
+	// A page's write sits behind the same protection as the API's: refused
+	// before the page runs, so even an id with no issue answers 403, not 404.
+	cross, err := http.NewRequest("POST", base+"/issues/1/pick", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cross.Header.Set("Sec-Fetch-Site", "cross-site")
+	resp, err = http.DefaultClient.Do(cross)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site pick = %d, want 403", resp.StatusCode)
+	}
 	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`
 	req, err := http.NewRequest("POST", base+"/mcp", strings.NewReader(initialize))
 	if err != nil {
