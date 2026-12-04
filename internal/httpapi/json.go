@@ -36,6 +36,7 @@ type issueJSON struct {
 	BlockedBy           []int64         `json:"blocked_by"`
 	SubIssueCount       int             `json:"sub_issue_count"`
 	SubIssueClosedCount int             `json:"sub_issue_closed_count"`
+	CommentCount        int             `json:"comment_count"`
 	CreatedAt           time.Time       `json:"created_at"`
 	UpdatedAt           time.Time       `json:"updated_at"`
 	ClosedAt            *time.Time      `json:"closed_at"`
@@ -72,10 +73,18 @@ type linkJSON struct {
 }
 
 type commentJSON struct {
-	ID        int64     `json:"id"`
-	IssueID   int64     `json:"issue_id"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        int64              `json:"id"`
+	IssueID   int64              `json:"issue_id"`
+	Body      string             `json:"body"`
+	CreatedAt time.Time          `json:"created_at"`
+	EditedAt  *time.Time         `json:"edited_at"`
+	Via       string             `json:"via"`
+	Change    *commentChangeJSON `json:"change"`
+}
+
+type commentChangeJSON struct {
+	Reason string               `json:"reason"`
+	Fields map[string]fieldPair `json:"fields"`
 }
 
 type relationJSON struct {
@@ -209,7 +218,7 @@ func toIssue(is store.Issue) issueJSON {
 		WaitingOn: each(is.WaitingOn, toPersonRef), OwedTo: each(is.OwedTo, toPersonRef), DueOn: is.DueOn, SnoozedUntil: is.SnoozedUntil,
 		TodaySince: is.TodaySince,
 		Source:     is.Source, Labels: list(is.Labels), BlockedBy: list(is.BlockedBy),
-		SubIssueCount: is.SubIssueCount, SubIssueClosedCount: is.SubIssueClosedCount,
+		SubIssueCount: is.SubIssueCount, SubIssueClosedCount: is.SubIssueClosedCount, CommentCount: is.CommentCount,
 		CreatedAt: is.CreatedAt.UTC(), UpdatedAt: is.UpdatedAt.UTC(),
 		ClosedAt: when(is.ClosedAt), DeletedAt: when(is.DeletedAt),
 	}
@@ -222,7 +231,7 @@ func (j issueJSON) store() store.Issue {
 		WaitingOn: nonEmpty(each(j.WaitingOn, personRefJSON.store)), OwedTo: nonEmpty(each(j.OwedTo, personRefJSON.store)),
 		DueOn: j.DueOn, SnoozedUntil: j.SnoozedUntil, TodaySince: j.TodaySince,
 		Source: j.Source, Labels: nonEmpty(j.Labels), BlockedBy: nonEmpty(j.BlockedBy),
-		SubIssueCount: j.SubIssueCount, SubIssueClosedCount: j.SubIssueClosedCount,
+		SubIssueCount: j.SubIssueCount, SubIssueClosedCount: j.SubIssueClosedCount, CommentCount: j.CommentCount,
 		CreatedAt: j.CreatedAt.UTC(), UpdatedAt: j.UpdatedAt.UTC(),
 		ClosedAt: fromWhen(j.ClosedAt), DeletedAt: fromWhen(j.DeletedAt),
 	}
@@ -284,11 +293,19 @@ func (j linkJSON) store() store.Link {
 }
 
 func toComment(c store.Comment) commentJSON {
-	return commentJSON{ID: c.ID, IssueID: c.IssueID, Body: c.Body, CreatedAt: c.CreatedAt.UTC()}
+	j := commentJSON{ID: c.ID, IssueID: c.IssueID, Body: c.Body, CreatedAt: c.CreatedAt.UTC(), EditedAt: when(c.EditedAt), Via: c.Via}
+	if c.Change != nil {
+		j.Change = &commentChangeJSON{Reason: c.Change.Reason, Fields: toFieldPairs(c.Change.Fields)}
+	}
+	return j
 }
 
 func (j commentJSON) store() store.Comment {
-	return store.Comment{ID: j.ID, IssueID: j.IssueID, Body: j.Body, CreatedAt: j.CreatedAt.UTC()}
+	c := store.Comment{ID: j.ID, IssueID: j.IssueID, Body: j.Body, CreatedAt: j.CreatedAt.UTC(), EditedAt: fromWhen(j.EditedAt), Via: j.Via}
+	if j.Change != nil {
+		c.Change = &store.CommentChange{Reason: j.Change.Reason, Fields: fromFieldPairs(j.Change.Fields)}
+	}
+	return c
 }
 
 func toRelation(r store.Relation) relationJSON {
@@ -347,25 +364,33 @@ func (j changesetJSON) store() store.Changeset {
 }
 
 func toChange(c store.Change) changeJSON {
-	fields := make(map[string]fieldPair, len(c.Fields))
-	for k, d := range c.Fields {
-		fields[k] = fieldPair{d.Old, d.New}
-	}
 	return changeJSON{
 		ID: c.ID, Kind: string(c.Kind), IssueID: nullID(c.IssueID), ProjectID: nullID(c.ProjectID), PersonID: nullID(c.PersonID),
-		CommentID: nullID(c.CommentID), RelatedID: nullID(c.RelatedID), Fields: fields,
+		CommentID: nullID(c.CommentID), RelatedID: nullID(c.RelatedID), Fields: toFieldPairs(c.Fields),
 	}
 }
 
 func (j changeJSON) store() store.Change {
-	fields := make(map[string]store.FieldDiff, len(j.Fields))
-	for k, p := range j.Fields {
-		fields[k] = store.FieldDiff{Old: p[0], New: p[1]}
-	}
 	return store.Change{
 		ID: j.ID, Kind: store.ChangeKind(j.Kind), IssueID: fromID(j.IssueID), ProjectID: fromID(j.ProjectID), PersonID: fromID(j.PersonID),
-		CommentID: fromID(j.CommentID), RelatedID: fromID(j.RelatedID), Fields: fields,
+		CommentID: fromID(j.CommentID), RelatedID: fromID(j.RelatedID), Fields: fromFieldPairs(j.Fields),
 	}
+}
+
+func toFieldPairs(diffs map[string]store.FieldDiff) map[string]fieldPair {
+	out := make(map[string]fieldPair, len(diffs))
+	for k, d := range diffs {
+		out[k] = fieldPair{d.Old, d.New}
+	}
+	return out
+}
+
+func fromFieldPairs(pairs map[string]fieldPair) map[string]store.FieldDiff {
+	out := make(map[string]store.FieldDiff, len(pairs))
+	for k, p := range pairs {
+		out[k] = store.FieldDiff{Old: p[0], New: p[1]}
+	}
+	return out
 }
 
 func toPage[T, J any](p query.Page[T], f func(T) J) pageJSON[J] {

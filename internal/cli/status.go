@@ -13,7 +13,8 @@ import (
 // statusCmd builds start, done, drop and reopen: each id is its own write, so
 // one failure does not stop the rest.
 func (a *app) statusCmd(name, short string, status store.Status) *cobra.Command {
-	return &cobra.Command{
+	var comment string
+	cmd := &cobra.Command{
 		Use:   name + " <id>...",
 		Short: short,
 		Args:  args(cobra.MinimumNArgs(1)),
@@ -22,16 +23,40 @@ func (a *app) statusCmd(name, short string, status store.Status) *cobra.Command 
 			if err != nil {
 				return err
 			}
+			c, err := a.commentFlag(cmd, comment)
+			if err != nil {
+				return err
+			}
 			return a.eachIssue(cmd.Context(), ids, func(s store.Issues, id int64) (store.Issue, error) {
 				st := status
-				return s.UpdateIssue(cmd.Context(), id, store.IssuePatch{Status: &st})
+				return s.UpdateIssue(cmd.Context(), id, store.IssuePatch{Status: &st, Comment: c})
 			})
 		},
 	}
+	addCommentFlag(cmd, &comment)
+	return cmd
+}
+
+// addCommentFlag and commentFlag give a change its comment, read once so
+// standard input serves every issue named.
+func addCommentFlag(cmd *cobra.Command, v *string) {
+	cmd.Flags().StringVar(v, "comment", "", "a comment added with the change; - reads it from standard input")
+}
+
+func (a *app) commentFlag(cmd *cobra.Command, v string) (*string, error) {
+	if !cmd.Flags().Changed("comment") {
+		return nil, nil
+	}
+	text, err := a.text(v)
+	if err != nil {
+		return nil, err
+	}
+	return &text, nil
 }
 
 func (a *app) waitCmd() *cobra.Command {
 	var on []string
+	var comment string
 	cmd := &cobra.Command{
 		Use:   "wait <id> --on <person>",
 		Short: "Mark an issue as waiting on someone",
@@ -55,8 +80,12 @@ func (a *app) waitCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			c, err := a.commentFlag(cmd, comment)
+			if err != nil {
+				return err
+			}
 			st := store.StatusWaiting
-			is, err := s.UpdateIssue(ctx, id, store.IssuePatch{Status: &st, WaitingOn: &people})
+			is, err := s.UpdateIssue(ctx, id, store.IssuePatch{Status: &st, WaitingOn: &people, Comment: c})
 			if err != nil {
 				return err
 			}
@@ -64,6 +93,7 @@ func (a *app) waitCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringArrayVar(&on, "on", nil, "a person it waits on, by id or name (repeatable)")
+	addCommentFlag(cmd, &comment)
 	return cmd
 }
 

@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,7 +22,7 @@ import (
 
 const instructions = `This is the owner's todo list: follow-ups, commitments and loose ends from reviews and conversations. Someday holds uncommitted possibilities; set work aside only when the owner asks.
 
-Call list_todos to read the list. With no view it returns the open, doing and waiting issues that are not snoozed, most urgent first; a view filters, searches, sorts and pages it. Call get_todo with an issue's id for its details and connections.
+Call list_todos to read the list. With no view it returns the open, doing and waiting issues that are not snoozed, most urgent first; a view filters, searches, sorts and pages it. Call get_todo with an issue's id for its details and connections, and history true for its trail.
 
 Call add_todo when the owner commits to a follow-up, or when the session leaves something the owner must do later:
 - First look for an existing item by its link, with list_todos filtering on link, status is_any [open, doing, waiting, someday, done, dropped] and snoozed is_any [true, false], and change that one instead.
@@ -32,14 +33,18 @@ Call add_todo when the owner commits to a follow-up, or when the session leaves 
 
 When changing an item with update_todo, pass the revision last read as if_revision; on issue_stale, reread and re-evaluate the edit, never blindly retry. Never close an item unless the owner says so, or its linked work is verifiably finished and the item asked for nothing more. Pick an item for today with today, or set it doing, only when the owner asks.
 
+Record events with add_comment, or as comment on update_todo if it changes; not in notes. update_comment only corrects.
+
 People are who items wait on or are owed to. waiting_on and owed_to take person ids, so find each person with list_people first, by email or another id, and add them with add_person only when no one matches. When a session learns someone's GitHub login, Linear id or Slack id, add it with update_person, giving that service's whole list with the new id in it. To change a person's notes or ids, pass their revision as if_revision; on person_stale, reread and re-evaluate the edit, never blindly retry.`
 
 // Service is what the tools use of the list.
 type Service interface {
 	store.Issues
+	store.Comments
 	store.Links
 	store.Projects
 	store.People
+	store.History
 }
 
 // New returns the MCP endpoint over svc. It is stateless, each request
@@ -79,6 +84,8 @@ func newServer(svc Service, version string) *mcp.Server {
 	add(s, getTodoTool, t.getTodo)
 	add(s, addTodoTool, t.addTodo)
 	add(s, updateTodoTool, t.updateTodo)
+	add(s, addCommentTool, t.addComment)
+	add(s, updateCommentTool, t.updateComment)
 	add(s, addLinkTool, t.addLink)
 	add(s, removeLinkTool, t.removeLink)
 	add(s, listPeopleTool, t.listPeople)
@@ -135,6 +142,23 @@ func writing(ctx context.Context, reason *string) context.Context {
 		ctx = store.WithReason(ctx, *reason)
 	}
 	return ctx
+}
+
+// sourced records the session's repository or directory in the write's entry
+// point, mcp:<source>, so its changes and comments show which session made
+// them. It runs after writing, whose plain mcp it replaces.
+func sourced(ctx context.Context, source *string) (context.Context, error) {
+	if source == nil {
+		return ctx, nil
+	}
+	v := strings.TrimSpace(*source)
+	if v == "" {
+		return ctx, nil
+	}
+	if err := store.CheckVia("mcp:" + v); err != nil {
+		return ctx, errs.Field("source", "source must be one line of plain text.")
+	}
+	return store.WithVia(ctx, "mcp:"+v), nil
 }
 
 // objectSchema is a tool's input schema: an object of props, refusing any

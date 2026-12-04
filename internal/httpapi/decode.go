@@ -245,6 +245,7 @@ type issuePatchBody struct {
 	ParentID     optional[int64]   `json:"parent_id,omitzero"`
 	ProjectID    optional[int64]   `json:"project_id,omitzero"`
 	IfRevision   optional[int64]   `json:"if_revision,omitzero"`
+	Comment      optional[string]  `json:"comment,omitzero"`
 }
 
 func (b issuePatchBody) patch() (store.IssuePatch, error) {
@@ -260,8 +261,12 @@ func (b issuePatchBody) patch() (store.IssuePatch, error) {
 	if err != nil {
 		return store.IssuePatch{}, err
 	}
+	comment, err := required(b.Comment, "comment")
+	if err != nil {
+		return store.IssuePatch{}, err
+	}
 	p := store.IssuePatch{
-		Title: title, Notes: b.Notes.orClear(""),
+		Title: title, Notes: b.Notes.orClear(""), Comment: comment,
 		WaitingOn: b.WaitingOn.orClear([]int64{}), OwedTo: b.OwedTo.orClear([]int64{}),
 		DueOn: b.DueOn.orClear(""), SnoozedUntil: b.SnoozedUntil.orClear(""), Today: today,
 		ParentID: b.ParentID.orClear(0), ProjectID: b.ProjectID.orClear(0),
@@ -379,6 +384,30 @@ func (b personPatchBody) patch() (store.PersonPatch, error) {
 type commentBody struct {
 	meta `json:",inline"`
 	Body optional[string] `json:"body,omitzero"`
+}
+
+type commentPatchBody struct {
+	meta       `json:",inline"`
+	Body       optional[string] `json:"body,omitzero"`
+	IfRevision optional[int64]  `json:"if_revision,omitzero"`
+}
+
+func (b commentPatchBody) patch() (store.CommentPatch, error) {
+	body, err := present(b.Body, "body")
+	if err != nil {
+		return store.CommentPatch{}, err
+	}
+	p := store.CommentPatch{Body: body}
+	if b.IfRevision.Set {
+		if b.IfRevision.Null {
+			return store.CommentPatch{}, errs.Field("if_revision", "if_revision must be a positive integer.")
+		}
+		if err := store.CheckRevision(b.IfRevision.Value); err != nil {
+			return store.CommentPatch{}, err
+		}
+		p.IfRevision = &b.IfRevision.Value
+	}
+	return p, nil
 }
 
 type addLinkBody struct {

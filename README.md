@@ -42,6 +42,10 @@ todos wait 4 --on QA --on 3         # waits on these people, in place of whoever
 todos edit 4 --owed-to ""           # owed to no one
 todos done 4 7 --reason "merged in acme/repo#12"
 todos comment 4 -                   # the comment from standard input
+todos done 4 --reason shipped --comment "Released in 2.7.0"   # a comment attached to the change
+todos edit 4 --comment "Pinged Sam"  # a comment alone
+todos comment edit 12 "QA on Friday" # by the comment's id; history keeps the old text
+todos comment rm 12                 # restore brings it back; purge --yes removes it for good
 todos label 4 review
 todos link 4 https://github.com/acme/repo/pull/12 https://linear.app/acme/issue/ABC-123
 todos unlink 4 acme/repo#12         # by URL, path or ref
@@ -79,6 +83,10 @@ its data and ID sequence. Restart every older `todos serve` and stdio MCP proces
 before using the new binary against that database, then reconnect MCP clients so
 they receive the updated status schema and instructions. Do not recreate the database.
 
+Comments need no migration. After upgrading, restart `todos serve` and stdio MCP
+processes and reconnect MCP clients so they see `add_comment`, `update_comment`
+and the new `update_todo` and `get_todo` arguments.
+
 Issues wait on and are owed to people, kept as records: add someone with
 `todos person add` before putting them on an issue. `--wait-on`, `--owed-to`,
 `--on` and `--person` take a person's id or name, and the first three repeat.
@@ -111,6 +119,11 @@ another file. The log, `todos.log`, is JSON lines in the same directory;
 `TODOS_LOG_LEVEL` sets its level (`debug`, `info`, `warn`, `error`; default
 `info`).
 
+`make backup` copies the database to `~/Documents/backups/todos-<date>/todos.db`
+(set `BACKUP_DIR` for another folder) with SQLite's online backup, so it is safe
+while `todos serve` runs. Copying `todos.db` by hand is not: the file can disagree
+with its `-wal` file.
+
 ## Serving the API
 
 `todos serve` serves the database over a JSON HTTP API, on `127.0.0.1:8090`
@@ -138,10 +151,11 @@ Every write takes an optional `reason`, and `via` to name where it came from
 GET  /healthz                                          ok and the schema version
 GET  /api/issues  /api/projects  /api/people  /api/history   lists, through ?view=
 POST /api/issues                                       title, ..., waiting_on and owed_to as person ids, source, links
-GET  PATCH DELETE /api/issues/{id}                     null in a PATCH clears a field
+GET  PATCH DELETE /api/issues/{id}                     null in a PATCH clears a field; comment adds one with the change
 POST /api/issues/{id}/restore  /api/issues/{id}/purge
 GET  /api/issues/{id}/history                          ?view=
 POST /api/issues/{id}/comments                         body
+PATCH /api/comments/{id}                               body, optional if_revision (the issue's)
 DELETE /api/comments/{id}
 POST /api/comments/{id}/restore  /api/comments/{id}/purge
 PUT  DELETE /api/issues/{id}/labels/{name}
@@ -166,7 +180,8 @@ same SQLite write transaction as the edit. A mismatch returns 409 with code
 or history. Reread the record and re-evaluate the edit before retrying.
 
 Revisions advance for effective changes to the record and its owned data,
-including an issue's comments, labels, links and relations, and delete/restore.
+including an issue's comments (added, edited, deleted, restored or purged),
+labels, links and relations, and delete/restore.
 They do not version the entire linked graph. No-ops keep their revision;
 compound changes may advance it more than once. Timestamps keep second precision.
 The old `if_updated_at` field is rejected: upgrade clients and server together
@@ -205,9 +220,11 @@ write answers with the issue as `get_todo` reads it, or the person as
 
 ```text
 list_todos   the list, through an optional view, as --view takes one
-get_todo     one issue by id, with its parent, sub-issues, links, comments and relations
+get_todo     one issue by id, with its parent, sub-issues, links, comments and relations; history true adds its trail
 add_todo     a new issue with its links, project by name, people by id; waiting_on alone makes it waiting
-update_todo  the fields given, null clearing one; needs if_revision; today picks or unpicks
+update_todo  the fields given, null clearing one; needs if_revision; today picks or unpicks; comment explains the change
+add_comment     a comment on an issue: an event, with its date and link; needs no if_revision
+update_comment  a comment's new text, to correct it; needs the issue's if_revision
 add_link     a URL or path on an issue
 remove_link  a link by URL, path or ref
 list_people    people, through an optional view; find someone by email or id
@@ -218,7 +235,10 @@ update_person  name, ids or notes, null clearing one; ids and notes need if_revi
 A person's private notes never pass through MCP: no result carries them and no
 tool takes them. Their `notes` are what the owner shares with agents.
 
-Writes record entry point `mcp` and take an optional `reason`. `update_todo`
+Writes record entry point `mcp`, or `mcp:<source>` when `add_todo`, `update_todo`,
+`add_comment` or `update_comment` is given the session's directory as `source`,
+and take an optional `reason`. MCP never deletes a comment; the command line and
+the HTTP API do. `update_todo`
 requires the `revision` the agent last read, so a change made since, from any
 entry point, is never silently replaced; the agent rereads the issue and
 re-evaluates its intended edit.

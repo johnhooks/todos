@@ -187,9 +187,13 @@ PR does not promise that its state is synchronized or establish completion rules
 **Relation**: a connection between issues: blocks, related, or duplicate-of.
 Use this term for issue-to-issue relationships, distinct from external links.
 
-**Notes**: editable context on a record. **Comments** are separate timestamped
-entries on an issue. **History** records application mutations and their origin;
-it is not an external PR activity feed.
+**Notes**: editable context on a record, the owner's description of it.
+**Comments** are separate timestamped entries on an issue: what happened, such as
+a pull request merging. A comment added with an update is **attached** to that
+change and explains it; any other is **free**. Comments can be edited, and history
+keeps the old text. **History** records application mutations and their origin;
+it is not an external PR activity feed. An issue's **trail** is its history read
+as one list, with its comments.
 
 ## 7. Where definitions become behavior
 

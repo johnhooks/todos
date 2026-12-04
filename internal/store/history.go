@@ -28,6 +28,7 @@ const (
 	LinkAdded       ChangeKind = "link_added"
 	LinkRemoved     ChangeKind = "link_removed"
 	CommentAdded    ChangeKind = "comment_added"
+	CommentUpdated  ChangeKind = "comment_updated"
 	CommentDeleted  ChangeKind = "comment_deleted"
 	CommentRestored ChangeKind = "comment_restored"
 	ProjectCreated  ChangeKind = "project_created"
@@ -86,6 +87,13 @@ func WithVia(ctx context.Context, via string) context.Context {
 // caller that takes one reason for several writes and wants to reject it once.
 func CheckReason(reason string) error {
 	_, err := singleLine("reason", "Reason", reason, false)
+	return err
+}
+
+// CheckVia applies the rule every write applies to its entry point, for a
+// caller that builds one from its own argument and names that argument.
+func CheckVia(via string) error {
+	_, err := singleLine("via", "Entry point", via, false)
 	return err
 }
 

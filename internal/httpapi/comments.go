@@ -27,6 +27,26 @@ func (s *Server) addComment(r *http.Request) (int, any, error) {
 	return http.StatusCreated, toComment(c), nil
 }
 
+func (s *Server) editComment(r *http.Request) (int, any, error) {
+	commentID, err := id(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	var b commentPatchBody
+	if err := decodeBody(r, &b, false); err != nil {
+		return 0, nil, err
+	}
+	p, err := b.patch()
+	if err != nil {
+		return 0, nil, err
+	}
+	c, err := s.svc.EditComment(withMeta(r, b.meta), commentID, p)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, toComment(c), nil
+}
+
 func (s *Server) commentWrite(op func(context.Context, int64) (store.Comment, error)) handler {
 	return func(r *http.Request) (int, any, error) {
 		commentID, err := id(r)

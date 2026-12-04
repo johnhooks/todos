@@ -25,7 +25,7 @@ func fullIssue(id int64) store.Issue {
 		Notes: "- [ ] read", Status: store.StatusDone, Priority: store.PriorityHigh,
 		WaitingOn: []store.PersonRef{{ID: 4, Name: "Sam Lee"}}, OwedTo: []store.PersonRef{{ID: 5, Name: "Ana"}, {ID: 6, Name: "Bo"}}, DueOn: "2026-10-20", SnoozedUntil: "2026-10-16", TodaySince: "2026-10-15", Source: "acme/repo#12",
 		CreatedAt: t0, UpdatedAt: t1, ClosedAt: t1, DeletedAt: t1, Labels: []string{"review", "q4"},
-		BlockedBy: []int64{7, 9}, SubIssueCount: 3, SubIssueClosedCount: 1,
+		BlockedBy: []int64{7, 9}, SubIssueCount: 3, SubIssueClosedCount: 1, CommentCount: 2,
 	}
 }
 
@@ -73,8 +73,16 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 	parent := fullIssue(2)
 	detail := store.IssueDetail{
 		Issue: fullIssue(1), Parent: &parent, SubIssues: []store.Issue{fullIssue(4)},
-		Links:      []store.Link{fullLink()},
-		Comments:   []store.Comment{{ID: 6, IssueID: 1, Body: "PM wants the existing flow", CreatedAt: t0}},
+		Links: []store.Link{fullLink()},
+		Comments: []store.Comment{
+			{ID: 6, IssueID: 1, Body: "PM wants the existing flow", CreatedAt: t0, EditedAt: t1, Via: "mcp:~/Projects/acme",
+				Change: &store.CommentChange{Reason: "shipped", Fields: map[string]store.FieldDiff{
+					"status":     {Old: "open", New: "waiting"},
+					"waiting_on": {Old: nil, New: []any{int64(3)}},
+				}}},
+			// A free comment, never edited: change and edited_at are null.
+			{ID: 8, IssueID: 1, Body: "Pinged Sam", CreatedAt: t1, Via: "cli"},
+		},
 		Relations:  []store.Relation{{Kind: store.RelationBlockedBy, IssueID: 7, Title: "Deploy", Status: store.StatusWaiting}},
 		DoingSince: t1, DoingTime: 90 * time.Minute,
 	}
@@ -130,7 +138,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 	// A client that does not share these types reads records by these keys,
 	// and the round trip survives a renamed one.
 	issueKeys := "id parent_id project_id project title notes status priority waiting_on owed_to due_on snoozed_until today_since " +
-		"revision source labels blocked_by sub_issue_count sub_issue_closed_count created_at updated_at closed_at deleted_at"
+		"revision source labels blocked_by sub_issue_count sub_issue_closed_count comment_count created_at updated_at closed_at deleted_at"
 	for name, tt := range map[string]struct {
 		v    any
 		keys string
@@ -138,7 +146,7 @@ func TestRecordsSurviveTheirJSON(t *testing.T) {
 		"issue and its detail": {toDetail(detail), issueKeys + " parent sub_issues links comments relations doing_since doing_seconds"},
 		"project":              {toProject(project), "id name description status target_on color open_issues closed_issues created_at updated_at closed_at deleted_at"},
 		"person":               {toPerson(person), "revision id name email github linear_id slack_id notes private_notes created_at updated_at deleted_at"},
-		"comment":              {toComment(detail.Comments[0]), "id issue_id body created_at"},
+		"comment":              {toComment(detail.Comments[0]), "id issue_id body created_at edited_at via change"},
 		"link":                 {toLink(detail.Links[0]), "id issue_id kind ref url title state detail checked_at created_at"},
 		"relation":             {toRelation(detail.Relations[0]), "kind issue_id title status"},
 		"changeset":            {toChangeset(changeset), "id at op via reason changes"},

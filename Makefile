@@ -7,7 +7,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 # another. Naming a command that does not exist keeps it off everywhere.
 TEMPL_FMT := go tool templ fmt -log-level warn -prettier-command no-prettier
 
-.PHONY: build dev generate test fmt check fuzz clean
+.PHONY: build dev generate test fmt check fuzz backup clean
 
 build: generate
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) ./cmd/todos
@@ -53,6 +53,11 @@ fuzz:
 	go test ./internal/links -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME)
 	go test ./internal/store -run '^$$' -fuzz '^FuzzViews$$' -fuzztime $(FUZZTIME)
 	go test ./internal/store -run '^$$' -fuzz '^FuzzViewParts$$' -fuzztime $(FUZZTIME)
+
+# backup copies the database TODOS_DB names, or the default one, to
+# BACKUP_DIR (~/Documents/backups unless set); see scripts/backup.sh.
+backup:
+	scripts/backup.sh
 
 clean:
 	rm -f $(BINARY)

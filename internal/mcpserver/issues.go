@@ -20,10 +20,14 @@ var getTodoTool = &mcp.Tool{
 	Name: "get_todo",
 	Description: "Read one issue on the todo list by its id, with everything connected to it: its parent, sub-issues, " +
 		"links (pull requests, tickets, threads and files, with their last known state), comments, and relations " +
-		"to other issues (blocks, blocked_by, related, duplicate_of).",
+		"to other issues (blocks, blocked_by, related, duplicate_of). With history true it adds the issue's trail: every " +
+		"write to it, oldest first, with who made it, why, the fields it changed and its comment.",
 	InputSchema: json.RawMessage(`{
 		"type": "object",
-		"properties": {"id": {"type": "integer", "minimum": 1, "description": "The issue's id."}},
+		"properties": {
+			"id": {"type": "integer", "minimum": 1, "description": "The issue's id."},
+			"history": {"type": "boolean", "description": "true adds the issue's trail as history."}
+		},
 		"required": ["id"],
 		"additionalProperties": false
 	}`),
@@ -32,7 +36,8 @@ var getTodoTool = &mcp.Tool{
 
 func (t tools) getTodo(ctx context.Context, args []byte) ([]byte, error) {
 	var in struct {
-		ID *int64 `json:"id"`
+		ID      *int64 `json:"id"`
+		History bool   `json:"history"`
 	}
 	if err := read(args, &in); err != nil {
 		return nil, err
@@ -41,7 +46,18 @@ func (t tools) getTodo(ctx context.Context, args []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return t.issue(ctx, id)
+	if !in.History {
+		return t.issue(ctx, id)
+	}
+	d, err := t.svc.GetIssue(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	body, err := encoded(httpapi.EncodeIssue(d))
+	if err != nil {
+		return nil, err
+	}
+	return t.withHistory(ctx, d, body)
 }
 
 // issue answers with an issue as get_todo reads it. Every write answers with
@@ -119,6 +135,10 @@ func (t tools) addTodo(ctx context.Context, args []byte) ([]byte, error) {
 		return nil, err
 	}
 	ctx = writing(ctx, in.Reason)
+	ctx, err := sourced(ctx, &in.Source)
+	if err != nil {
+		return nil, err
+	}
 	is := store.NewIssue{
 		Title: in.Title, Notes: in.Notes, Status: in.Status, Priority: in.Priority,
 		WaitingOn: in.WaitingOn, OwedTo: in.OwedTo, DueOn: in.DueOn, SnoozedUntil: in.SnoozedUntil,
@@ -150,6 +170,7 @@ var updateTodoTool = &mcp.Tool{
 		"empty list clears either, as null does. " +
 		"if_revision is the issue's revision as last read, from get_todo, list_todos or a write's answer; " +
 		"if the issue has changed since, the update is refused as issue_stale: reread and re-evaluate the edit before retrying. " +
+		"comment adds a comment in the same write, explaining the change; give the one-line why as reason and the detail as comment. " +
 		"Close an issue, done or dropped, only when the owner says so. Answers with the issue as get_todo reads it.",
 	InputSchema: updateSchema(),
 	Annotations: destructive,
@@ -172,6 +193,8 @@ func updateSchema() json.RawMessage {
 	props["id"] = map[string]any{"type": "integer", "minimum": 1, "description": "The issue's id."}
 	props["if_revision"] = map[string]any{"type": "integer", "minimum": 1, "maximum": store.MaxRevision,
 		"description": "The issue's revision as last read."}
+	props["comment"] = map[string]any{"type": "string", "description": "A comment, in markdown, added with the change and attached to it."}
+	props["source"] = sourceProp
 	return objectSchema(props, "id", "if_revision")
 }
 
@@ -190,6 +213,8 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 		Today        *bool                    `json:"today"`
 		ParentID     optional[int64]          `json:"parent_id"`
 		Project      optional[string]         `json:"project"`
+		Comment      *string                  `json:"comment"`
+		Source       *string                  `json:"source"`
 		Reason       *string                  `json:"reason"`
 	}
 	if err := read(args, &in); err != nil {
@@ -204,11 +229,14 @@ func (t tools) updateTodo(ctx context.Context, args []byte) ([]byte, error) {
 		return nil, err
 	}
 	ctx = writing(ctx, in.Reason)
+	if ctx, err = sourced(ctx, in.Source); err != nil {
+		return nil, err
+	}
 	p := store.IssuePatch{
 		Title: in.Title, Status: in.Status, Notes: in.Notes.orClear(""), Priority: in.Priority.orClear(store.PriorityNone),
 		WaitingOn: in.WaitingOn.orClear([]int64{}), OwedTo: in.OwedTo.orClear([]int64{}),
 		DueOn: in.DueOn.orClear(""), SnoozedUntil: in.SnoozedUntil.orClear(""), Today: in.Today,
-		ParentID: in.ParentID.orClear(0), IfRevision: &seen,
+		ParentID: in.ParentID.orClear(0), IfRevision: &seen, Comment: in.Comment,
 	}
 	if in.Project.Set {
 		var projectID int64

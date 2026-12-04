@@ -35,6 +35,10 @@ func TestIssueRevisions(t *testing.T) {
 		{"comment add", func() (err error) { comment, err = s.AddComment(ctx, a.ID, "note"); return }, []int64{a.ID}},
 		{"comment delete", func() error { _, err := s.DeleteComment(ctx, comment.ID); return err }, []int64{a.ID}},
 		{"comment restore", func() error { _, err := s.RestoreComment(ctx, comment.ID); return err }, []int64{a.ID}},
+		{"Comment edit covered", func() error {
+			_, err := s.EditComment(ctx, comment.ID, CommentPatch{Body: "edited"})
+			return err
+		}, []int64{a.ID}},
 		{"label add", func() error { return s.AddLabel(ctx, a.ID, "review") }, []int64{a.ID}},
 		{"label remove", func() error { return s.RemoveLabel(ctx, a.ID, "review") }, []int64{a.ID}},
 		{"link add", func() error { _, err := s.AddLink(ctx, a.ID, "https://example.com/new"); return err }, []int64{a.ID}},

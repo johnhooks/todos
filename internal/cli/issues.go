@@ -227,7 +227,7 @@ func (a *app) showCmd() *cobra.Command {
 }
 
 func (a *app) editCmd() *cobra.Command {
-	var title, notes, priority, status, due, snooze, project string
+	var title, notes, priority, status, due, snooze, project, comment string
 	var waitOn, owedTo []string
 	var parent int64
 	var today bool
@@ -240,7 +240,7 @@ func (a *app) editCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !anyChanged(cmd, "title", "notes", "priority", "status", "wait-on", "owed-to", "due", "snooze", "today", "parent", "project") {
+			if !anyChanged(cmd, "title", "notes", "priority", "status", "wait-on", "owed-to", "due", "snooze", "today", "parent", "project", "comment") {
 				return usagef("edit needs at least one field to change")
 			}
 			ctx := cmd.Context()
@@ -306,6 +306,9 @@ func (a *app) editCmd() *cobra.Command {
 				}
 				p.ProjectID = &pid
 			}
+			if p.Comment, err = a.commentFlag(cmd, comment); err != nil {
+				return err
+			}
 			is, err := s.UpdateIssue(ctx, id, p)
 			if err != nil {
 				return err
@@ -325,6 +328,7 @@ func (a *app) editCmd() *cobra.Command {
 	f.BoolVar(&today, "today", false, "pick it for today; --today=false unpicks it")
 	f.Int64Var(&parent, "parent", 0, "parent issue id; 0 makes it top level")
 	f.StringVar(&project, "project", "", "project id or name; empty removes it")
+	addCommentFlag(cmd, &comment)
 	return cmd
 }
 

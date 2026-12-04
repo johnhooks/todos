@@ -54,7 +54,7 @@ Both issues SHALL exist and be live: a missing one SHALL fail with `issue_not_fo
 - **THEN** the addition succeeds
 
 ### Requirement: Duplicates
-Marking an issue a duplicate of another SHALL, in the same write, set it to `dropped` if it is `open`, `doing` or `waiting`. An issue SHALL be a duplicate of at most one issue. Duplicates SHALL NOT chain: an issue that is already a duplicate SHALL NOT be the original of another duplicate, the rejection naming the issue it duplicates, and an issue that has duplicates SHALL NOT itself be marked a duplicate. Removing a duplicate relation SHALL NOT change either issue's status.
+Marking an issue a duplicate of another SHALL, in the same write, set it to `dropped` if it is `open`, `doing`, `waiting` or `someday`. An issue SHALL be a duplicate of at most one issue. Duplicates SHALL NOT chain: an issue that is already a duplicate SHALL NOT be the original of another duplicate, the rejection naming the issue it duplicates, and an issue that has duplicates SHALL NOT itself be marked a duplicate. Removing a duplicate relation SHALL NOT change either issue's status.
 
 #### Scenario: Marking a duplicate
 - **WHEN** open issue 4 is marked a duplicate of issue 7
@@ -72,6 +72,10 @@ Marking an issue a duplicate of another SHALL, in the same write, set it to `dro
 - **WHEN** doing issue 4 is marked a duplicate of issue 7
 - **THEN** issue 4 is `dropped` and no longer picked for today
 
+#### Scenario: Marking a someday duplicate
+- **WHEN** a someday issue is marked a duplicate of another issue
+- **THEN** the someday issue becomes dropped with a closed time in the same write
+
 ### Requirement: Removing a relation
 Removing the relation between two issues SHALL delete it whatever its kind, given the issues in either order, and SHALL mark both issues updated. Removing a relation that does not exist SHALL fail with a not-found error.
 
@@ -80,7 +84,7 @@ Removing the relation between two issues SHALL delete it whatever its kind, give
 - **THEN** neither issue has a relation
 
 ### Requirement: Blocked issues
-An issue SHALL be blocked while at least one live issue that blocks it is `open`, `doing` or `waiting`. Blocked SHALL NOT be a status; closing, deleting or removing the blocker SHALL unblock it with no change to the blocked issue. Every listed issue SHALL carry the ids of the issues currently blocking it. Listing SHALL accept a `blocked` field taking `is` true, for blocked issues only, or false, for the rest.
+An issue SHALL be blocked while at least one live issue that blocks it is `open`, `doing`, `waiting` or `someday`. Blocked SHALL NOT be a status; closing, deleting or removing the blocker SHALL unblock it with no change to the blocked issue. Every listed issue SHALL carry the ids of the issues currently blocking it. Listing SHALL accept a `blocked` field taking `is` true, for blocked issues only, or false, for the rest.
 
 #### Scenario: Blocker closed
 - **WHEN** issue 4 blocks issue 7 and issue 4 is set to `done`
@@ -93,6 +97,10 @@ An issue SHALL be blocked while at least one live issue that blocks it is `open`
 #### Scenario: Doing blocker
 - **WHEN** issue 4 blocks issue 7 and issue 4 is set to `doing`
 - **THEN** issue 7 is still blocked by 4
+
+#### Scenario: Someday blocker
+- **WHEN** issue 4 blocks issue 7 and issue 4 is moved to someday
+- **THEN** issue 7 stays blocked by 4 with its status unchanged; explicit blocked queries still report the dependency
 
 ### Requirement: Reading relations
 An issue's detail SHALL list its relations from its own side as `blocks`, `blocked_by`, `related`, `duplicate_of` or `duplicated_by`, each with the other issue's id, title and status. Relations to deleted issues SHALL be left out while those issues are deleted and SHALL return when they are restored.

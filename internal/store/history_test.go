@@ -311,6 +311,18 @@ func TestAttachmentChanges(t *testing.T) {
 			},
 			want: Change{Kind: CommentAdded, CommentID: 1, Fields: map[string]FieldDiff{}},
 		},
+		{
+			name: "editing a comment",
+			run: func(s *Store, is Issue) error {
+				c, err := s.AddComment(ctx, is.ID, "QA on Thursday")
+				if err != nil {
+					return err
+				}
+				_, err = s.EditComment(ctx, c.ID, CommentPatch{Body: "QA on Friday"})
+				return err
+			},
+			want: Change{Kind: CommentUpdated, CommentID: 1, Fields: map[string]FieldDiff{"body": {"QA on Thursday", "QA on Friday"}}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

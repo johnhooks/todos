@@ -148,6 +148,7 @@ func (s *Server) routes() {
 	s.handle("GET /api/issues/{id}/history", s.issueHistory)
 
 	s.handle("POST /api/issues/{id}/comments", s.addComment)
+	s.handle("PATCH /api/comments/{id}", s.editComment)
 	s.handle("DELETE /api/comments/{id}", s.commentWrite(s.svc.DeleteComment))
 	s.handle("POST /api/comments/{id}/restore", s.commentWrite(s.svc.RestoreComment))
 	s.handle("POST /api/comments/{id}/purge", s.purge(s.svc.PurgeComment))

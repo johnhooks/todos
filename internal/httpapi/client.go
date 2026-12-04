@@ -255,7 +255,7 @@ func (c *Client) UpdateIssue(ctx context.Context, id int64, p store.IssuePatch) 
 		meta: metaOf(ctx), Title: given(p.Title), Notes: given(p.Notes), Status: text(p.Status),
 		Priority: text(p.Priority), WaitingOn: given(p.WaitingOn), OwedTo: given(p.OwedTo),
 		DueOn: given(p.DueOn), SnoozedUntil: given(p.SnoozedUntil), Today: given(p.Today),
-		ParentID: given(p.ParentID), ProjectID: given(p.ProjectID),
+		ParentID: given(p.ParentID), ProjectID: given(p.ProjectID), Comment: given(p.Comment),
 	}
 	if p.IfRevision != nil {
 		body.IfRevision = some(*p.IfRevision)
@@ -281,6 +281,16 @@ func (c *Client) AddComment(ctx context.Context, issueID int64, body string) (st
 	var j commentJSON
 	err := c.do(ctx, "add_comment", http.MethodPost, issuePath(issueID)+"/comments", nil,
 		commentBody{meta: metaOf(ctx), Body: some(body)}, &j)
+	return j.store(), err
+}
+
+func (c *Client) EditComment(ctx context.Context, id int64, p store.CommentPatch) (store.Comment, error) {
+	body := commentPatchBody{meta: metaOf(ctx), Body: some(p.Body)}
+	if p.IfRevision != nil {
+		body.IfRevision = some(*p.IfRevision)
+	}
+	var j commentJSON
+	err := c.do(ctx, "update_comment", http.MethodPatch, commentPath(id), nil, body, &j)
 	return j.store(), err
 }
 

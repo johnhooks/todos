@@ -18,6 +18,7 @@ type Issues interface {
 
 type Comments interface {
 	AddComment(ctx context.Context, issueID int64, body string) (Comment, error)
+	EditComment(ctx context.Context, id int64, p CommentPatch) (Comment, error)
 	DeleteComment(ctx context.Context, id int64) (Comment, error)
 	RestoreComment(ctx context.Context, id int64) (Comment, error)
 	PurgeComment(ctx context.Context, id int64) error

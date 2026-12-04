@@ -56,7 +56,9 @@ An issue SHALL have a title that is a single non-empty line. Leading and trailin
 - **THEN** the stored issue's source is `acme/repo`
 
 ### Requirement: Statuses
-An issue's status SHALL be one of `open`, `doing`, `waiting`, `done` or `dropped`. Any other value SHALL be rejected. An issue being worked on SHALL be `doing`, as Doing describes. An issue that no longer matters SHALL be `dropped`; deleting is for issues that should not have existed, and is covered by Deleting an issue.
+An issue's status SHALL be one of `open`, `doing`, `waiting`, `someday`, `done` or `dropped`. Any other value SHALL be rejected. An issue being worked on SHALL be `doing`, as Doing describes. An issue that no longer matters SHALL be `dropped`; deleting is for issues that should not have existed, and is covered by Deleting an issue.
+
+Someday SHALL mean a possibility without a current commitment, as Someday describes. It SHALL be unfinished, not closed.
 
 #### Scenario: Unknown status
 - **WHEN** an issue is added or updated with status `blocked`
@@ -120,7 +122,7 @@ An issue MAY be owed to a set of people, given by their ids and replaced as a wh
 - **THEN** it is owed to no one
 
 ### Requirement: Closing and reopening
-Setting an issue to `done` or `dropped` SHALL record when it was closed and SHALL clear any snooze and any pick for today. Setting a closed issue back to `open`, `doing` or `waiting` SHALL clear the closed time, and SHALL NOT bring back its earlier pick; setting it to `doing` picks it anew, as Doing describes. Moving between `done` and `dropped` SHALL keep the original closed time.
+Setting an issue to `done` or `dropped` SHALL record when it was closed and SHALL clear any snooze and any pick for today. Setting a closed issue back to `open`, `doing`, `waiting` or `someday` SHALL clear the closed time, and SHALL NOT bring back its earlier pick; setting it to `doing` picks it anew, as Doing describes. Moving between `done` and `dropped` SHALL keep the original closed time.
 
 #### Scenario: Done
 - **WHEN** an open issue is set to `done`
@@ -151,6 +153,8 @@ Due dates and snooze dates SHALL be calendar dates in `YYYY-MM-DD` form, with no
 
 ### Requirement: Snoozing
 An open or waiting issue MAY be snoozed until a date. A snoozed issue SHALL be left out of lists until that date, judged by the local calendar date of the machine, unless the list asks for snoozed issues. On or after that date it SHALL be listed again without any change to the issue. Snoozing a closed issue SHALL be rejected, and snoozing a doing issue SHALL be rejected as Doing describes.
+
+Snoozing an issue whose resulting status is `someday` SHALL be rejected as `invalid` naming `snoozed_until`.
 
 #### Scenario: Hidden while snoozed
 - **WHEN** an issue is snoozed until tomorrow and issues are listed today
@@ -228,7 +232,7 @@ Listing SHALL take a view (see `list-query`) and return a page of issues. `searc
 
 | Field | Operators | Value |
 |---|---|---|
-| `status` | `is`, `is_not`, `is_any`, `is_none` | `open`, `doing`, `waiting`, `done`, `dropped` |
+| `status` | `is`, `is_not`, `is_any`, `is_none` | `open`, `doing`, `waiting`, `someday`, `done`, `dropped` |
 | `priority` | `is`, `is_not`, `is_any`, `is_none` | `urgent`, `high`, `medium`, `low`, `none` |
 | `project_id` | `is`, `is_not`, `is_any`, `is_none` | a project id; null with `is` or `is_not` |
 | `parent_id` | `is`, `is_not`, `is_any`, `is_none` | an issue id, matching its direct sub-issues; null with `is` or `is_not` |
@@ -244,6 +248,8 @@ Listing SHALL take a view (see `list-query`) and return a page of issues. `searc
 The defaults SHALL be `status` `is_any` `open`, `doing` and `waiting`, `snoozed` `is` false and `deleted` `is` false, except that a view with `deleted` `is` true SHALL get no status or snoozed default. Issues SHALL be sortable by `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` (ignoring case) and `id`. The default sort SHALL be `priority` `asc`: `urgent` first and no priority last, then by due date with undated issues after dated ones, then oldest first.
 
 Every returned issue SHALL carry its parent id, its project, its labels, who it waits on, who it is owed to, the day it was picked for today when it is, and the number of its direct sub-issues, in total and closed.
+
+Someday SHALL be excluded from default lists, including lists filtered only by project, person or link. Explicit status filters and all-status reads SHALL support someday. Deleted-only listings SHALL include deleted someday issues unless another filter excludes them. Someday sub-issues SHALL remain visible in full parent reads and total sub-issue counts, but SHALL NOT count as closed.
 
 #### Scenario: Default list
 - **WHEN** issues are listed with an empty view
@@ -316,6 +322,10 @@ Every returned issue SHALL carry its parent id, its project, its labels, who it 
 #### Scenario: Recently changed
 - **WHEN** issue 7 is edited after issue 4 and issues are listed sorted by `updated_at` `desc`
 - **THEN** issue 7 is listed before issue 4
+
+#### Scenario: Someday requires an explicit status selection
+- **WHEN** a live someday issue and an open issue exist and issues are listed first with defaults, then with status `is` `someday`
+- **THEN** only the open issue is in the default list and only the someday issue is in the explicit someday list
 
 ### Requirement: Errors
 Every failed operation SHALL report a code from `errors` and a message safe to show a user. An error about one input SHALL name it in `field`. An `internal` error's message SHALL NOT include database details, SQL, file paths or values; those SHALL be available to the caller for logging only.
@@ -508,7 +518,9 @@ Who an issue waits on and who it is owed to SHALL each be a set of person ids. A
 - **THEN** it is owed to person 3 once
 
 ### Requirement: Today
-An open, doing or waiting issue MAY be picked for today, and a doing issue SHALL be, as Doing describes. Picking SHALL record the local calendar date of the machine as the day it was picked, and picking an issue already picked SHALL keep the day it was first picked. A pick SHALL stay, from one day to the next, until the issue is unpicked, snoozed or closed; a doing issue SHALL NOT be unpicked or snoozed. Picking and snoozing SHALL each clear the other, and a write that does both SHALL be rejected as `invalid` naming `today` before anything changes. Picking a closed issue SHALL be rejected as `invalid` naming `today`. An issue SHALL be in Today when it is picked, and in no other way: a due date or a snooze SHALL NOT put it there.
+An open, doing or waiting issue MAY be picked for today, and a doing issue SHALL be, as Doing describes. Picking SHALL record the local calendar date of the machine as the day it was picked, and picking an issue already picked SHALL keep the day it was first picked. A pick SHALL stay, from one day to the next, until the issue is unpicked, snoozed, closed or moved to someday; a doing issue SHALL NOT be unpicked or snoozed. Picking and snoozing SHALL each clear the other, and a write that does both SHALL be rejected as `invalid` naming `today` before anything changes. Picking a closed issue SHALL be rejected as `invalid` naming `today`. An issue SHALL be in Today when it is picked, and in no other way: a due date or a snooze SHALL NOT put it there.
+
+Picking an issue whose resulting status is `someday` SHALL be rejected as `invalid` naming `today`; promoting it to `open` and picking it in the same write SHALL be allowed.
 
 #### Scenario: Picking an issue
 - **WHEN** open issue 4 is picked for today on 2026-10-23
@@ -624,3 +636,40 @@ The store SHALL read an issue's time doing from history. A stretch SHALL run whi
 #### Scenario: Never doing
 - **WHEN** an issue that has never been `doing` is read
 - **THEN** it carries no current stretch and no time doing
+
+### Requirement: Someday
+Adding or updating an issue SHALL accept status `someday`. Entering someday SHALL clear any existing Today pick, snooze and waiting-on set, clear any closed time, and preserve other fields unless explicitly changed, including due date, priority, owed-to people, project, links and relations. Supplying a nonempty waiting-on set for a resulting someday issue SHALL fail under the existing waiting rules. Supplying `today: true` or a nonempty snooze for that resulting status SHALL fail atomically as `invalid` naming the conflicting field. A false Today value or cleared snooze SHALL be allowed. A no-op SHALL not advance revision or write history; effective changes SHALL follow the existing revision and history rules.
+
+Promoting someday to open SHALL leave it unpicked and unsnoozed. Explicit transitions from someday to doing or waiting SHALL apply those statuses' rules; doing selects Today and waiting requires people. Closing someday SHALL use the existing done/dropped rules. Moving doing to someday SHALL end its time-doing stretch. A status change SHALL NOT move parents, sub-issues, or dependent issues. No bulk movement or confirmation model SHALL be introduced.
+
+#### Scenario: Set work aside
+- **WHEN** a picked waiting issue with owed-to people and a due date is changed to someday
+- **THEN** it is someday, unpicked and not waiting on anyone, retains its owed-to people and due date, and records one effective status transition with its associated field changes
+
+#### Scenario: Set snoozed work aside
+- **WHEN** a snoozed open issue is changed to someday without explicitly setting a snooze
+- **THEN** its old snooze is cleared
+
+#### Scenario: Conflicting someday input
+- **WHEN** an add or update sets the resulting status to someday together with a Today pick, a nonempty snooze or nonempty waiting-on people
+- **THEN** the operation is rejected with `invalid` naming the conflicting field and no data or history changes
+
+#### Scenario: Promote a possibility
+- **WHEN** a someday issue is changed to open
+- **THEN** it becomes eligible for Backlog, without being picked for Today
+
+#### Scenario: Start a possibility
+- **WHEN** a someday issue is changed to doing
+- **THEN** it is picked for Today and begins a doing stretch
+
+#### Scenario: End a doing stretch by setting aside
+- **WHEN** a doing issue is changed to someday
+- **THEN** its current doing stretch ends and its Today pick is cleared
+
+#### Scenario: No cascading status change
+- **WHEN** an issue with a parent, sub-issues and dependents is moved to someday
+- **THEN** those other issues keep their statuses and picks
+
+#### Scenario: Reconsider closed work
+- **WHEN** a done or dropped issue is changed to someday
+- **THEN** its closed time is cleared and it remains unpicked

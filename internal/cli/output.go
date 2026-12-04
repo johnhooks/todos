@@ -80,10 +80,16 @@ type linkOut struct {
 }
 
 type commentOut struct {
-	ID        int64     `json:"id"`
-	IssueID   int64     `json:"issue_id"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        int64      `json:"id"`
+	IssueID   int64      `json:"issue_id"`
+	Body      string     `json:"body"`
+	CreatedAt time.Time  `json:"created_at"`
+	EditedAt  *time.Time `json:"edited_at,omitempty"`
+	Via       string     `json:"via,omitempty"`
+	// Attached is true for a comment added with a change, which Reason
+	// explains when the change gave one.
+	Attached bool   `json:"attached,omitempty"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 func timePtr(t time.Time) *time.Time {
@@ -163,7 +169,11 @@ func toLinks(ls []store.Link) []linkOut {
 }
 
 func toComment(c store.Comment) commentOut {
-	return commentOut{ID: c.ID, IssueID: c.IssueID, Body: c.Body, CreatedAt: c.CreatedAt.UTC()}
+	o := commentOut{ID: c.ID, IssueID: c.IssueID, Body: c.Body, CreatedAt: c.CreatedAt.UTC(), EditedAt: timePtr(c.EditedAt), Via: c.Via}
+	if c.Change != nil {
+		o.Attached, o.Reason = true, c.Change.Reason
+	}
+	return o
 }
 
 // asBefore keeps the command line's JSON byte for byte as scripts have read
@@ -366,7 +376,22 @@ func (a *app) printDetail(d store.IssueDetail) error {
 	if len(d.Comments) > 0 {
 		fmt.Fprintln(w, "\nComments:")
 		for _, c := range d.Comments {
-			fmt.Fprintf(w, "  %s (comment %d)\n%s\n", localTime(c.CreatedAt), c.ID, indent(indent(cleanText(c.Body))))
+			head := fmt.Sprintf("comment %d", c.ID)
+			if c.Via != "" {
+				head += ", " + clean(c.Via)
+			}
+			if !c.EditedAt.IsZero() {
+				head += ", edited"
+			}
+			fmt.Fprintf(w, "  %s (%s)\n", localTime(c.CreatedAt), head)
+			if c.Change != nil {
+				reason := "with a change"
+				if c.Change.Reason != "" {
+					reason = "with the change: " + clean(c.Change.Reason)
+				}
+				fmt.Fprintf(w, "    %s\n", reason)
+			}
+			fmt.Fprintf(w, "%s\n", indent(indent(cleanText(c.Body))))
 		}
 	}
 	return nil

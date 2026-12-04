@@ -91,6 +91,7 @@ type Issue struct {
 	BlockedBy           []int64 // live issues not done or dropped that block it
 	SubIssueCount       int     // live sub-issues
 	SubIssueClosedCount int
+	CommentCount        int // live comments
 }
 
 // PersonRef is a person on an issue.
@@ -132,6 +133,9 @@ type IssuePatch struct {
 	ParentID     *int64
 	ProjectID    *int64
 	IfRevision   *int64
+	// Comment is added in the same write, attached to the change when the
+	// patch changes a field.
+	Comment *string
 }
 
 // issueRow is the stored form of an issue, comparable so updates can diff it.
@@ -265,6 +269,15 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 				return false, err
 			}
 		}
+		var comment string
+		if p.Comment != nil {
+			if comment, err = multiLine("comment", "Comment", *p.Comment, false); err != nil {
+				return false, err
+			}
+			if invisible(comment) {
+				return false, errs.Field("comment", "A comment cannot be empty.")
+			}
+		}
 		row := old
 		if p.Title != nil {
 			row.Title = *p.Title
@@ -327,9 +340,29 @@ func (s *Store) UpdateIssue(ctx context.Context, id int64, p IssuePatch) (Issue,
 			return false, err
 		}
 		if row == old {
-			return false, nil
+			if p.Comment == nil {
+				return false, nil
+			}
+			if err := touchIssue(ctx, tx, id, now); err != nil {
+				return false, err
+			}
+		} else if err := saveIssue(ctx, tx, id, old, row, now); err != nil {
+			return false, err
 		}
-		return true, saveIssue(ctx, tx, id, old, row, now)
+		if p.Comment == nil {
+			return true, nil
+		}
+		// Recorded after saveIssue's change, in the same changeset, which is
+		// what attaches the comment to it.
+		res, err := tx.ExecContext(ctx, `INSERT INTO comments (issue_id, body, created_at) VALUES (?, ?, ?)`, id, comment, now)
+		if err != nil {
+			return false, fmt.Errorf("could not insert comment, %w", err)
+		}
+		commentID, err := res.LastInsertId()
+		if err != nil {
+			return false, err
+		}
+		return true, record(ctx, tx, changeRow{kind: CommentAdded, issueID: id, commentID: commentID})
 	}, slog.Int64("issue", id))
 	if err != nil {
 		return Issue{}, err

@@ -311,6 +311,23 @@ func TestUpdateTodoScenarios(t *testing.T) {
 		}
 	})
 
+	t.Run("Change with its context", func(t *testing.T) {
+		dana := e.person(store.NewPerson{Name: "Dana Cole"})
+		id := e.add(store.NewIssue{Title: "Release 2.7.0"})
+		at := e.call("get_todo", `{"id":`+itoa(id)+`}`).get("revision").(float64)
+		r := update(id, at, `"status":"waiting","waiting_on":[`+itoa(dana)+`],"reason":"PR merged; waiting on QA",`+
+			`"comment":"Merged acme/repo#12. QA runs the test plan before release.","source":"~/Projects/acme"`)
+		cs := comments(r)
+		if r.isError || r.get("status") != "waiting" || len(cs) != 1 {
+			t.Fatalf("answered %s, want it waiting with the comment", r.text)
+		}
+		c := result{structured: cs[0]}
+		if c.get("body") != "Merged acme/repo#12. QA runs the test plan before release." || c.get("via") != "mcp:~/Projects/acme" ||
+			c.get("change.reason") != "PR merged; waiting on QA" || !reflect.DeepEqual(c.get("change.fields.status"), []any{"open", "waiting"}) {
+			t.Errorf("comment = %v, want it attached to the status change", cs[0])
+		}
+	})
+
 	t.Run("read time missing", func(t *testing.T) {
 		id := e.add(store.NewIssue{Title: "Reply on ABC-123"})
 		refused(t, e.call("update_todo", `{"id":`+itoa(id)+`,"status":"done"}`), errs.Invalid, "if_revision")

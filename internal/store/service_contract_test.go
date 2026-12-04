@@ -116,12 +116,24 @@ func TestServicesAgree(t *testing.T) {
 		{"delete comment", "", func(ctx context.Context, s store.Service) (any, error) { return s.DeleteComment(ctx, 1) }},
 		{"refuse deleting it twice", errs.CommentDeleted, func(ctx context.Context, s store.Service) (any, error) { return s.DeleteComment(ctx, 1) }},
 		{"restore comment", "", func(ctx context.Context, s store.Service) (any, error) { return s.RestoreComment(ctx, 1) }},
+		{"edit comment", "", func(ctx context.Context, s store.Service) (any, error) {
+			return s.EditComment(ctx, 1, store.CommentPatch{Body: "edited"})
+		}},
+		{"refuse a stale comment edit", errs.IssueStale, func(ctx context.Context, s store.Service) (any, error) {
+			return s.EditComment(ctx, 1, store.CommentPatch{Body: "stale", IfRevision: ptr(int64(9000))})
+		}},
 		{"refuse purging a live comment", errs.CommentNotDeleted, func(ctx context.Context, s store.Service) (any, error) { return ignore(s.PurgeComment(ctx, 1)) }},
 		{"delete and purge comment", "", func(ctx context.Context, s store.Service) (any, error) {
 			if _, err := s.DeleteComment(ctx, 1); err != nil {
 				return nil, err
 			}
 			return ignore(s.PurgeComment(ctx, 1))
+		}},
+		{"update with a comment", "", func(ctx context.Context, s store.Service) (any, error) {
+			if _, err := s.UpdateIssue(ctx, 1, store.IssuePatch{Notes: ptr("with context"), Comment: ptr("why")}); err != nil {
+				return nil, err
+			}
+			return s.GetIssue(ctx, 1)
 		}},
 		{"add labels", "", func(ctx context.Context, s store.Service) (any, error) {
 			if err := s.AddLabel(ctx, 1, "team/backend"); err != nil {

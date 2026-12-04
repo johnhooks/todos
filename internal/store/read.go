@@ -32,7 +32,8 @@ const (
 	issueColumns = `i.revision, i.id, i.parent_id, i.project_id, COALESCE(p.name, ''), i.title, i.notes, i.status,
 	i.priority, i.due_on, i.snoozed_until, i.today_since, i.source, i.created_at, i.updated_at, i.closed_at, i.deleted_at,
 	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL),
-	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND c.status IN ('done','dropped'))`
+	(SELECT COUNT(*) FROM issues c WHERE c.parent_id = i.id AND c.deleted_at IS NULL AND c.status IN ('done','dropped')),
+	(SELECT COUNT(*) FROM comments cm WHERE cm.issue_id = i.id AND cm.deleted_at IS NULL)`
 	issueFrom   = ` FROM issues i LEFT JOIN projects p ON p.id = i.project_id`
 	issueSelect = `SELECT ` + issueColumns + issueFrom
 )
@@ -45,7 +46,7 @@ func scanIssue(sc interface{ Scan(...any) error }, extra ...any) (Issue, error) 
 	var priority int
 	var due, snooze, today, closed, deleted sql.NullString
 	err := sc.Scan(append([]any{&is.Revision, &is.ID, &parent, &project, &is.ProjectName, &is.Title, &is.Notes, &status, &priority,
-		&due, &snooze, &today, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssueCount, &is.SubIssueClosedCount}, extra...)...)
+		&due, &snooze, &today, &is.Source, &created, &updated, &closed, &deleted, &is.SubIssueCount, &is.SubIssueClosedCount, &is.CommentCount}, extra...)...)
 	if err != nil {
 		return is, err
 	}
@@ -300,19 +301,17 @@ func (s *Store) peopleBatch(ctx context.Context, ids []int64, out map[int64]issu
 }
 
 func (s *Store) comments(ctx context.Context, issueID int64) ([]Comment, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, issue_id, body, created_at FROM comments WHERE issue_id = ? AND deleted_at IS NULL ORDER BY id`, issueID)
+	rows, err := s.db.QueryContext(ctx, commentSelect+` WHERE c.issue_id = ? AND c.deleted_at IS NULL ORDER BY c.id`, issueID)
 	if err != nil {
 		return nil, fmt.Errorf("could not list comments, %w", err)
 	}
 	defer rows.Close()
 	var out []Comment
 	for rows.Next() {
-		var c Comment
-		var created string
-		if err := rows.Scan(&c.ID, &c.IssueID, &c.Body, &created); err != nil {
+		c, _, err := scanComment(rows)
+		if err != nil {
 			return nil, fmt.Errorf("could not read comment, %w", err)
 		}
-		c.CreatedAt = parseTime(created)
 		out = append(out, c)
 	}
 	return out, rows.Err()

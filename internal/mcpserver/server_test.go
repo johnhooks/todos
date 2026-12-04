@@ -126,7 +126,7 @@ func (e *env) call(tool, args string) result {
 var toolsByName = map[string]*mcp.Tool{}
 
 func init() {
-	for _, t := range []*mcp.Tool{listTodosTool, getTodoTool, addTodoTool, updateTodoTool, addLinkTool, removeLinkTool, listPeopleTool, addPersonTool, updatePersonTool} {
+	for _, t := range []*mcp.Tool{listTodosTool, getTodoTool, addTodoTool, updateTodoTool, addCommentTool, updateCommentTool, addLinkTool, removeLinkTool, listPeopleTool, addPersonTool, updatePersonTool} {
 		toolsByName[t.Name] = t
 	}
 }
@@ -179,7 +179,7 @@ func TestServingScenarios(t *testing.T) {
 			names = append(names, tool.(map[string]any)["name"].(string))
 		}
 		slices.Sort(names)
-		want := []string{"add_link", "add_person", "add_todo", "get_todo", "list_people", "list_todos", "remove_link", "update_person", "update_todo"}
+		want := []string{"add_comment", "add_link", "add_person", "add_todo", "get_todo", "list_people", "list_todos", "remove_link", "update_comment", "update_person", "update_todo"}
 		if !slices.Equal(names, want) {
 			t.Errorf("tools = %v", names)
 		}
@@ -229,7 +229,7 @@ func TestServingScenarios(t *testing.T) {
 			a, _ := tool["annotations"].(map[string]any)
 			name := tool["name"].(string)
 			readOnly := slices.Contains([]string{"list_todos", "get_todo", "list_people"}, name)
-			destructive := slices.Contains([]string{"update_todo", "remove_link", "update_person"}, name)
+			destructive := slices.Contains([]string{"update_todo", "update_comment", "remove_link", "update_person"}, name)
 			ok := a["readOnlyHint"] == readOnly && a["openWorldHint"] == false
 			if !readOnly {
 				ok = ok && a["destructiveHint"] == destructive
@@ -245,6 +245,16 @@ func TestServingScenarios(t *testing.T) {
 		text, _ := res["instructions"].(string)
 		if !strings.Contains(text, "list_todos") || !strings.Contains(text, "get_todo") {
 			t.Errorf("instructions = %q", text)
+		}
+	})
+
+	t.Run("Comment rule sent", func(t *testing.T) {
+		res, _ := e.initialize()
+		text, _ := res["instructions"].(string)
+		for _, word := range []string{"add_comment", "update_comment", "comment on update_todo", "not in notes", "history true"} {
+			if !strings.Contains(text, word) {
+				t.Errorf("the instructions do not name %s", word)
+			}
 		}
 	})
 

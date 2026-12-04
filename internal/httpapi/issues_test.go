@@ -60,6 +60,9 @@ func TestIssueScenarios(t *testing.T) {
 				t.Errorf("%s = %v, want an empty array", key, r.field(key))
 			}
 		}
+		if r.field("comment_count") != float64(0) {
+			t.Errorf("comment_count = %v, want 0", r.field("comment_count"))
+		}
 		if r.field("today_since") != "" {
 			t.Errorf("today_since = %v, want an empty string", r.field("today_since"))
 		}
@@ -184,6 +187,37 @@ func TestIssueScenarios(t *testing.T) {
 		}
 	})
 
+	t.Run("Patch with a comment", func(t *testing.T) {
+		id := a.add(`{"title":"release"}`)
+		r := a.do("PATCH", "/api/issues/"+itoa(id), `{"status":"done","comment":"Shipped in 2.7.0","reason":"released"}`)
+		comments, _ := r.field("comments").([]any)
+		if r.status != 200 || r.field("status") != "done" || len(comments) != 1 {
+			t.Fatalf("reply = %d %s", r.status, r.raw)
+		}
+		c := reply{body: comments[0].(map[string]any)}
+		if c.field("body") != "Shipped in 2.7.0" || c.field("change.reason") != "released" || c.field("via") != "api" {
+			t.Errorf("comment = %v, want the body with a change whose reason is released", comments[0])
+		}
+	})
+
+	t.Run("Comment when adding", func(t *testing.T) {
+		before := a.do("GET", "/api/issues", "").field("total")
+		r := a.do("POST", "/api/issues", `{"title":"a","comment":"b"}`)
+		if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "comment" {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+		if after := a.do("GET", "/api/issues", "").field("total"); after != before {
+			t.Errorf("issues %v -> %v, want nothing added", before, after)
+		}
+	})
+
+	t.Run("null comment", func(t *testing.T) {
+		id := a.add(`{"title":"a"}`)
+		r := a.do("PATCH", "/api/issues/"+itoa(id), `{"comment":null}`)
+		if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "comment" {
+			t.Errorf("reply = %d %s", r.status, r.raw)
+		}
+	})
 }
 
 // spanDays lists the local dates from before to now: one, or two when the
@@ -203,9 +237,15 @@ func TestRevisionArguments(t *testing.T) {
 	a := newAPI(t)
 	id := a.add(`{"title":"issue"}`)
 	person := a.do("POST", "/api/people", `{"name":"Sam Lee"}`)
-	for _, path := range []string{"/api/issues/" + itoa(id), "/api/people/" + itoa(int64(person.field("id").(float64)))} {
+	comment := a.do("POST", "/api/issues/"+itoa(id)+"/comments", `{"body":"note"}`)
+	// A comment patch needs its body, so the precondition is the field refused.
+	for path, rest := range map[string]string{
+		"/api/issues/" + itoa(id):                                     "",
+		"/api/people/" + itoa(int64(person.field("id").(float64))):    "",
+		"/api/comments/" + itoa(int64(comment.field("id").(float64))): `"body":"edited",`,
+	} {
 		for _, v := range []string{`"1"`, `null`, `true`, `1.5`, `0`, `-1`, `9007199254740992`, `9223372036854775808`} {
-			r := a.do("PATCH", path, `{"if_revision":`+v+`}`)
+			r := a.do("PATCH", path, `{`+rest+`"if_revision":`+v+`}`)
 			if r.status != 400 || r.field("error.code") != "invalid" || r.field("error.field") != "if_revision" {
 				t.Errorf("%s %s: %d %s", path, v, r.status, r.raw)
 			}

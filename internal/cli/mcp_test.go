@@ -91,7 +91,7 @@ func TestMCPOverStdio(t *testing.T) {
 		names = append(names, tool.(map[string]any)["name"].(string))
 	}
 	slices.Sort(names)
-	want := []string{"add_link", "add_person", "add_todo", "get_todo", "list_people", "list_todos", "remove_link", "update_person", "update_todo"}
+	want := []string{"add_comment", "add_link", "add_person", "add_todo", "get_todo", "list_people", "list_todos", "remove_link", "update_comment", "update_person", "update_todo"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
