@@ -109,19 +109,25 @@ func TestWorkLists(t *testing.T) {
 	if !strings.Contains(s.get("/issues").body, "<h1") || !strings.Contains(between(s.get("/issues").body, "<h1", "</h1>"), "Issues") {
 		t.Error("Issues has no Issues heading")
 	}
-	row := rows(s.get("/backlog").body)[backlog.ID]
-	for _, text := range []string{fmt.Sprintf("blocked by %d", someday.ID), "due 2020-01-01", "https://example.com/review", "&lt;script&gt;notes&lt;/script&gt;"} {
-		if !strings.Contains(row, text) {
-			t.Errorf("row lacks %s", text)
+	opened := s.get(fmt.Sprintf("/backlog?issue=%d", backlog.ID)).body
+	if !strings.Contains(rows(opened)[backlog.ID], "due 2020-01-01") {
+		t.Errorf("row lacks its due date")
+	}
+	// The panel raw, so the notes are seen escaped.
+	_, panel, _ := strings.Cut(opened, `<aside class="issue-panel"`)
+	for _, text := range []string{`<span class="issue-panel__relation">Blocked by</span>`, fmt.Sprintf(`<span class="issue-panel__issue-id">%d</span>`, someday.ID), "https://example.com/review", "&lt;script&gt;notes&lt;/script&gt;"} {
+		if !strings.Contains(panel, text) {
+			t.Errorf("panel lacks %s", text)
 		}
 	}
-	row = rows(s.get("/someday?q=maybe").body)[someday.ID]
-	for _, text := range []string{fmt.Sprintf("blocks %d: review draft", backlog.ID), fmt.Sprintf("blocks %d: later", later.ID)} {
-		if !strings.Contains(row, text) {
-			t.Errorf("dependency missing: %s", text)
+	panel = issuePanelOf(s.get(fmt.Sprintf("/someday?q=maybe&issue=%d", someday.ID)).body)
+	for _, id := range []int64{backlog.ID, later.ID} {
+		title := must(s.st.GetIssue(ctx, id)).Title
+		if !strings.Contains(panel, fmt.Sprintf(`<span class="issue-panel__issue-id">%d</span> <span class="issue-panel__issue-title">%s</span>`, id, title)) {
+			t.Errorf("dependency missing: blocks %d: %s", id, title)
 		}
 	}
-	if strings.Contains(row, "review other") {
+	if strings.Contains(panel, "review other") {
 		t.Fatal("deleted target shown")
 	}
 	for _, path := range []string{"/today", "/backlog", "/someday", "/issues", "/someday?q=maybe&page=1", "/backlog?person=1", "/issues?q=review&page=1"} {

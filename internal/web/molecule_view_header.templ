@@ -47,6 +47,14 @@ templ viewHeader(h headerData, oob bool) {
 			<div class="view-header__actions">
 				@filterButton(h)
 				@displayButton(h)
+				if h.Inert {
+					<button class="tool" type="button" title={ h.Panel.name() } disabled>
+						@iconPanelRight()
+						<span class="tool__name">{ h.Panel.name() }</span>
+					</button>
+				} else {
+					@panelToggleForm(h.Panel, panelToolClass(h.Panel), "")
+				}
 				@filterMenu(h)
 				@displayMenu(h)
 			</div>

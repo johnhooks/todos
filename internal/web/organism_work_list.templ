@@ -5,6 +5,9 @@ templ workListPanel(d workListData, wide, fragment bool) {
 		if d.Live {
 			id="list"
 		}
+		if d.OOB {
+			hx-swap-oob="true"
+		}
 		class={ "work-list", templ.KV("work-list--wide",wide) }
 		tabindex="-1"
 		autofocus?={ fragment }
@@ -27,6 +30,7 @@ templ workListPanel(d workListData, wide, fragment bool) {
 templ workListFragment(d workListData) {
 	@workListPanel(d, true, true)
 	@viewHeader(d.Header, true)
+	@issuePanel(outOfBand(d.Panel))
 	@swapStatus(d.Bar().announcement())
 	@clearModal()
 }

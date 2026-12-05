@@ -3,7 +3,7 @@ package web
 import "strconv"
 
 templ issue(row issueRow) {
-	<li class="issue">
+	<li class={ "issue", templ.KV("issue--opened", row.Opened) }>
 		if row.Inert {
 			if !row.HidePriority {
 				@priority(row.Priority)
@@ -24,7 +24,18 @@ templ issue(row issueRow) {
 		if !row.HideID {
 			<span class="issue__id">{ strconv.FormatInt(row.ID, 10) }</span>
 		}
-		<span class="issue__title">{ row.Title }</span>
+		if row.Open != "" && !row.Inert {
+			<a
+				class="issue__title"
+				href={ templ.SafeURL(row.Open) }
+				if row.Opened {
+					aria-current="true"
+				}
+				{ panelLink()... }
+			>{ row.Title }</a>
+		} else {
+			<span class="issue__title">{ row.Title }</span>
+		}
 		<span class="issue__actions">
 			if row.Pickable {
 				@issueMove(row, "pick", "Pick for today", iconCalendarPlus())
@@ -87,7 +98,7 @@ templ issueMove(row issueRow, verb, name string, icon templ.Component) {
 			<span class="issue__action-name">{ name }</span>
 		</button>
 	} else {
-		<form class="issue__form" method="post" action={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/" + verb) } hx-boost="true" hx-target="closest section" hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button" hx-sync="closest section:replace">
+		<form class="issue__form" method="post" action={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/" + verb) } hx-boost="true" hx-target={ row.target() } hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button" hx-sync={ row.target() + ":replace" }>
 			<input type="hidden" name="next" value={ row.Return }/>
 			<button class="issue__action" type="submit" title={ name }>
 				<span class="issue__action-icon">

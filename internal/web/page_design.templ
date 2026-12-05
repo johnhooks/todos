@@ -143,6 +143,14 @@ templ designPage(d designData) {
 					@notice(d.Notice)
 					@confirm(d.Confirm)
 				}
+				<h3 class="design__label">Issue panel</h3>
+				<p class="design__use">One issue whole, as it sits beside a list: with every section filled, and with nothing but its title and status. Neither links nor acts.</p>
+				@stage("frame") {
+					<div class="design__panels">
+						@issuePanel(d.Panel)
+						@issuePanel(d.EmptyPanel)
+					</div>
+				}
 				<h3 class="design__label">Confirm from the server</h3>
 				<p class="design__use">The button loads a made-up confirm into the page's modal dock and opens it as a modal. It writes nothing.</p>
 				<button class="design__button" type="button" hx-get="/design/confirm" hx-target="#modal" hx-swap="modal">Open a confirm</button>

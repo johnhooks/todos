@@ -37,7 +37,7 @@ func priorityMenuID(id int64) string { return "priority-menu-" + strconv.FormatI
 // priorityButton is the badge of a live row: the button that opens its menu.
 // The menu is the row's own, so the id is the issue's.
 templ priorityButton(row issueRow) {
-	<button class={ "priority priority--" + string(priorityKind(row.Priority)) + " priority--button" } type="button" popovertarget={ priorityMenuID(row.ID) } title={ "Priority: " + priorityName(priorityKind(row.Priority)) + ", change" }>
+	<button class={ "priority priority--" + string(priorityKind(row.Priority)) + " priority--button" } type="button" popovertarget={ row.priorityMenuID() } title={ "Priority: " + priorityName(priorityKind(row.Priority)) + ", change" }>
 		@priorityIcon(priorityKind(row.Priority))
 		<span class="priority__name">{ "Priority: " + priorityName(priorityKind(row.Priority)) + ", change" }</span>
 	</button>
@@ -51,7 +51,7 @@ templ priorityMenu(row issueRow, static bool) {
 		class={ "priority-menu", templ.KV("priority-menu--static", static) }
 		popover?={ !static }
 		if !static {
-			id={ priorityMenuID(row.ID) }
+			id={ row.priorityMenuID() }
 		}
 	>
 		<ul class="priority-menu__choices">
@@ -69,7 +69,7 @@ templ priorityMenu(row issueRow, static bool) {
 							@priorityChoiceBody(c)
 						</button>
 					} else {
-						<form class="issue__form" method="post" action={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/priority") } hx-boost="true" hx-target="closest section" hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button" hx-sync="closest section:replace">
+						<form class="issue__form" method="post" action={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/priority") } hx-boost="true" hx-target={ row.target() } hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button" hx-sync={ row.target() + ":replace" }>
 							<input type="hidden" name="next" value={ row.Return }/>
 							<button
 								class="priority-menu__choice"

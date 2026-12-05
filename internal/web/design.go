@@ -30,12 +30,15 @@ type designData struct {
 	// a missing project.
 	Filters headerData
 	// Display is a header ordered by due date with its Display popover open.
-	Display     headerData
-	Empty       todayData
-	Problem     problemData
-	Notice      noticeData
-	Confirm     confirmData
-	Experiments []experiment
+	Display headerData
+	Empty   todayData
+	// Panel is an issue panel with every section filled, and EmptyPanel one
+	// with nothing but its title and status.
+	Panel, EmptyPanel panelData
+	Problem           problemData
+	Notice            noticeData
+	Confirm           confirmData
+	Experiments       []experiment
 }
 
 // experiment is a concept tried out before it becomes a part, with its styles
@@ -75,6 +78,7 @@ var palette = []role{
 	{"surface", "the panel and the header bar"},
 	{"view", "the list, where things are read"},
 	{"control", "displays"},
+	{"selected", "the row whose issue the issue panel holds"},
 	{"line", "one-pixel borders and separators"},
 	{"text", "text"},
 	{"muted", "secondary text"},
@@ -139,6 +143,7 @@ var tokens = []tokenGroup{
 		{"menu-width", "208px", "the desktop application menu", "span", ""},
 		{"page-width", "720px", "the widest a panel gets", "span", ""},
 		{"column-width", "400px", "the narrowest a column of panels gets", "span", ""},
+		{"panel-width", "340px", "the issue panel beside a list", "span", ""},
 	}},
 	{"Borders", []token{
 		{"radius-control", "2px", "a control's corners", "box", ""},
@@ -176,12 +181,13 @@ func (p *pages) designData() designData {
 		Confirm:     madeUpConfirm(true),
 		Experiments: p.experiments,
 	}
-	// The made-up rows show Today's default properties, as Today draws them.
+	// The variations draw every state a row can be in, so they show every
+	// property; the day's list shows Today's defaults, as Today draws it.
+	for _, d := range variations(now) {
+		data.Rows = append(data.Rows, newIssueRow(d, now, projectColors[d.ProjectName], func(string) bool { return true }))
+	}
 	todayView, _ := viewAt("/today")
 	shows := must(parseFilters("", todayView)).Shows
-	for _, d := range variations(now) {
-		data.Rows = append(data.Rows, newIssueRow(d, now, projectColors[d.ProjectName], shows))
-	}
 	for i, d := range picks(now) {
 		data.Picked.Issues = append(data.Picked.Issues, newIssueRow(d, now, projectColors[d.ProjectName], shows))
 		// The same day with its first pick in hand.
@@ -194,6 +200,7 @@ func (p *pages) designData() designData {
 	data.Doing.Closed = []closedRow{{ID: 31, Title: "Send the invoice reminders", Status: store.StatusDone}, {ID: 32, Title: "Drop the old export script", Status: store.StatusDropped}}
 	data.Doing.FoldOpen = true
 	data.Bars = []barData{{Name: "Today"}, data.Picked.Bar()}
+	data.Panel, data.EmptyPanel = madeUpPanels(now)
 	// Its own row, so the menu's current choice does not depend on the rows'.
 	data.Menu = issueRow{ID: 1, Priority: store.PriorityMedium, Status: store.StatusDoing, Inert: true}
 	// The made-up ids can equal real ones, so no action here may write.
@@ -203,6 +210,33 @@ func (p *pages) designData() designData {
 		}
 	}
 	return data
+}
+
+// madeUpPanels are a full issue panel and an empty one, drawn inert from
+// made-up issues by the real builder.
+func madeUpPanels(now time.Time) (full, empty panelData) {
+	backlog, _ := viewAt("/backlog")
+	f := must(parseFilters("", backlog))
+	day := func(days int) string { return now.AddDate(0, 0, days).Format(time.DateOnly) }
+	d := store.IssueDetail{
+		Issue: store.Issue{ID: 7, Title: "Draft the migration plan for moving every project's history", Status: store.StatusWaiting,
+			Priority: store.PriorityMedium, ProjectName: "Launch", Labels: []string{"review"}, DueOn: day(-1), TodaySince: day(0),
+			WaitingOn: []store.PersonRef{{ID: 1, Name: "Sam Lee"}}, OwedTo: []store.PersonRef{{ID: 2, Name: "Alex Kim"}},
+			Source: "the weekly review", Notes: "Rollback steps per stage.\nSign-off: Sam for billing, Alex for the rest.",
+			CreatedAt: at(now, -9, 10, 4), UpdatedAt: at(now, 0, 9, 12), BlockedBy: []int64{38}},
+		Parent:    &store.Issue{ID: 3, Title: "Move to the new store", Status: store.StatusOpen},
+		SubIssues: []store.Issue{{ID: 8, Title: "List every table that holds history", Status: store.StatusDone}, {ID: 9, Title: "Write the rollback for each stage", Status: store.StatusOpen}, {ID: 10, Title: "Book the sign-off", Status: store.StatusDropped}},
+		Links:     []store.Link{link("https://github.com/acme/repo/pull/12"), link("/srv/notes/migration.md")},
+		Comments:  []store.Comment{{Body: "Sam wants the billing stage first.", CreatedAt: at(now, -2, 16, 40)}},
+		Relations: []store.Relation{{Kind: store.RelationBlocks, IssueID: 11, Title: "Switch the export over", Status: store.StatusOpen}, {Kind: store.RelationBlockedBy, IssueID: 38, Title: "Answer the pricing question", Status: store.StatusWaiting}},
+		DoingTime: 2*time.Hour + 5*time.Minute,
+	}
+	full = newPanel(d, now, projectColors["Launch"], f, "")
+	empty = newPanel(store.IssueDetail{Issue: store.Issue{ID: 9, Title: "Write the rollback for each stage", Status: store.StatusOpen, CreatedAt: at(now, -3, 11, 0), UpdatedAt: at(now, -3, 11, 0)}}, now, "", f, "")
+	for _, p := range []*panelData{&full, &empty} {
+		p.Live, p.Inert, p.Row.Inert = false, true, true
+	}
+	return full, empty
 }
 
 // madeUpConfirm is the confirm the design page draws and serves, inert so that

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"net/http"
 	"regexp"
@@ -45,7 +46,7 @@ func TestDisplayProperties(t *testing.T) {
 
 	t.Run("A property turned off", func(t *testing.T) {
 		body := s.get("/backlog?props=" + defaultsBut("due")).body
-		if row := rows(body)[due.ID]; row == "" || strings.Contains(row, "due 2026-12-10") || !strings.Contains(row, "labels review") {
+		if row := rows(body)[due.ID]; row == "" || strings.Contains(row, "due 2026-12-10") || !strings.Contains(row, `class="priority`) {
 			t.Errorf("row: %s", row)
 		}
 		if c := chipLinks(body)["Due date"]; c[1] != ", hidden" {
@@ -66,7 +67,7 @@ func TestDisplayProperties(t *testing.T) {
 	t.Run("Parts turned off", func(t *testing.T) {
 		// rows finds a row by its id, so the id stays on here.
 		row := rows(s.get("/backlog?props=id,due").body)[due.ID]
-		if strings.Contains(row, `class="priority`) || strings.Contains(row, `class="status`) || strings.Contains(row, "labels review") || !strings.Contains(row, "due 2026-12-10") {
+		if strings.Contains(row, `class="priority`) || strings.Contains(row, `class="status`) || !strings.Contains(row, "due 2026-12-10") {
 			t.Errorf("row: %s", row)
 		}
 		if strings.Contains(s.get("/backlog?props=due").body, `<span class="issue__id">`) {
@@ -74,15 +75,55 @@ func TestDisplayProperties(t *testing.T) {
 		}
 	})
 
-	t.Run("Defaults draw rows as before", func(t *testing.T) {
-		chips := chipLinks(s.get("/issues").body)
-		for _, name := range []string{"Created", "Updated", "Closed", "Source", "Snoozed until", "Sub-issues", "Comments"} {
-			if chips[name][1] != ", hidden" {
-				t.Errorf("%s chip %v", name, chips[name])
+	// An issue with every detail rows used to show by default.
+	sam := must(s.st.CreatePerson(ctx, store.NewPerson{Name: "Sam Lee"}))
+	launch := must(s.st.CreateProject(ctx, store.NewProject{Name: "Launch"}))
+	blocker := addWork(t, s, store.NewIssue{Title: "blocker"})
+	full := addWork(t, s, store.NewIssue{Title: "full", DueOn: "2026-12-10", WaitingOn: []int64{sam.ID}, OwedTo: []int64{sam.ID}, ProjectID: &launch.ID,
+		Labels: []string{"review"}, Notes: "a note", Links: []string{"https://example.com/plan"}})
+	if err := s.st.AddRelation(ctx, blocker.ID, store.RelationBlocks, full.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.raw("UPDATE issues SET today_since = ? WHERE id = ?", "2026-10-20", full.ID)
+	slimmed := []string{"owed to Sam Lee", "picked 2026-10-20", "labels review", fmt.Sprintf("blocked by %d", blocker.ID), `class="issue__links"`, `class="issue__notes"`}
+
+	t.Run("Slimmer defaults", func(t *testing.T) {
+		// Issues, as it lists a picked issue that waits; Backlog shares its
+		// defaults.
+		for _, path := range []string{"/issues"} {
+			body := s.get(path).body
+			row := rows(body)[full.ID]
+			for _, want := range []string{`class="priority`, `class="status`, "due 2026-12-10", "waiting on Sam Lee", "project Launch"} {
+				if !strings.Contains(row, want) {
+					t.Errorf("%s: the row lacks %q: %s", path, want, row)
+				}
+			}
+			for _, gone := range slimmed {
+				if strings.Contains(row, gone) {
+					t.Errorf("%s: the row shows %q by default: %s", path, gone, row)
+				}
+			}
+			chips := chipLinks(body)
+			for _, name := range []string{"Owed to", "Picked", "Doing since", "Labels", "Blocked by", "Blocks", "Links", "Notes", "Created", "Updated", "Source", "Snoozed until", "Sub-issues", "Comments"} {
+				if chips[name][1] != ", hidden" {
+					t.Errorf("%s: %s chip %v", path, name, chips[name])
+				}
 			}
 		}
-		if row := rows(s.get("/backlog").body)[parent.ID]; strings.Contains(row, "sub-issues") || strings.Contains(row, "created") {
-			t.Errorf("a default row shows a new detail: %s", row)
+		if c := chipLinks(s.get("/today").body)["Doing since"]; c[1] != ", shown" {
+			t.Errorf("Today's Doing since chip %v", c)
+		}
+	})
+
+	t.Run("Defaults draw rows as before", func(t *testing.T) {
+		row := rows(s.get("/issues?props=id,status,priority,due,waiting,owed,picked,doing,project,labels,blockers,links,notes").body)[full.ID]
+		last := 0
+		for _, want := range append([]string{"due 2026-12-10", "waiting on Sam Lee"}, slimmed...) {
+			i := strings.Index(row, want)
+			if i < last {
+				t.Errorf("the row lacks %q after what came before: %s", want, row)
+			}
+			last = max(last, i)
 		}
 	})
 
@@ -100,19 +141,21 @@ func TestDisplayProperties(t *testing.T) {
 			addWork(t, s, store.NewIssue{Title: "high", Priority: store.PriorityHigh})
 		}
 		chips := chipLinks(s.get("/backlog?priority=high&page=2").body)
-		if c := chips["Labels"]; c[1] != ", shown" || c[0] != "/backlog?priority=high&props="+defaultsBut("labels") {
+		if c := chips["Due date"]; c[1] != ", shown" || c[0] != "/backlog?priority=high&props="+defaultsBut("due") {
+			t.Errorf("Due date chip %v", c)
+		}
+		// A chip turned on takes its place in the table's order.
+		if c := chips["Labels"]; c[1] != ", hidden" || c[0] != "/backlog?priority=high&props=id,status,priority,due,waiting,project,labels" {
 			t.Errorf("Labels chip %v", c)
 		}
-		at, _ := viewAt("/backlog")
-		withCreated := slices.Insert(defaultProps(at), slices.Index(defaultProps(at), "notes")+1, "created")
-		if c := chips["Created"]; c[0] != "/backlog?priority=high&props="+strings.Join(withCreated, ",") {
-			t.Errorf("Created chip %v", c)
+		if c := chips["Owed to"]; c[0] != "/backlog?priority=high&props=id,status,priority,due,waiting,owed,project" {
+			t.Errorf("Owed to chip %v", c)
 		}
 	})
 
 	t.Run("Back to the defaults", func(t *testing.T) {
-		if c := chipLinks(s.get("/backlog?props=" + defaultsBut("labels")).body)["Labels"]; c[0] != "/backlog" {
-			t.Errorf("Labels chip %v", c)
+		if c := chipLinks(s.get("/backlog?props=" + defaultsBut("due")).body)["Due date"]; c[0] != "/backlog" {
+			t.Errorf("Due date chip %v", c)
 		}
 		if c := chipLinks(s.get("/backlog?props=id").body)["ID"]; c[0] != "/backlog?props=none" {
 			t.Errorf("the last chip off links %v", c)

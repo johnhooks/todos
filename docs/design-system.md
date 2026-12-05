@@ -37,6 +37,7 @@ reassigns every role to another primitive.
 | `--color-surface` | the panel and the header bar | `--grey-165` | `--grey-54` | SurfaceBackground |
 | `--color-view` | the list, where things are read | `--grey-198` | `--grey-62` | DetailViewBackground |
 | `--color-control` | displays | `--grey-207` | `--grey-30` | ControlBackground |
+| `--color-selected` | the row whose issue the issue panel holds | `--grey-223` | `--grey-36` | none |
 | `--color-line` | one-pixel borders and separators | `--grey-79` | `--grey-17` | ControlContrastFrame |
 | `--color-text` | text | `--grey-18` | `--grey-216` | ControlForeground |
 | `--color-muted` | secondary text | `--grey-79` | `--grey-170` | none, see below |
@@ -84,7 +85,9 @@ Sizes are in pixels, as Live's interface is drawn; browser zoom still scales the
 - `--radius-control` 2 px and `--radius-panel` 4 px.
 - `--line` 1 px and `--focus-width` 2 px.
 - `--page-width` 720 px for standalone panels, and `--column-width` 400 px, the
-  narrowest a catalogue column gets. `--menu-width` 208 px sizes the desktop menu.
+  narrowest a catalogue column gets, and the narrowest the list gets beside the
+  issue panel. `--menu-width` 208 px sizes the desktop menu, and `--panel-width`
+  340 px the issue panel.
 
 ## Parts, by level
 
@@ -155,9 +158,16 @@ internal/web/
   line a control high, so they sit level even when the title wraps. A row with no
   priority shows a muted dash in the same square, so the ids stay aligned. A row's state is said in
   its details, never by changing the row's own background or edges, which reads as
-  a pressed button, or by boxing a detail, which clutters the line. Waiting and the
+  a pressed button, or by boxing a detail, which clutters the line. The one
+  exception is the row whose issue the issue panel holds, filled with the selected
+  colour, as a selected row in Linear is: it is a selection, not a state of the issue, and a
+  fill moves nothing, where bold would widen the title and rewrap it. Waiting and the
   people waited on are in the waiting colour; an overdue due date and what blocks
-  the issue are in the alert colour; the project carries its colour. A doing
+  the issue are in the alert colour; the project carries its colour. The title is a
+  link that opens the issue in the issue panel; the opened issue's row takes the
+  selected colour (`issue--opened`, see above) and its title carries `aria-current`. A row shows only the
+  properties in effect, short by default (see Display); everything else about the
+  issue is in its panel. A doing
   issue's details start with since when it has been doing, in plain text, as the
   Doing heading already says what it is. The row ends its first line with an
   actions area (see Actions below). Notes, text a
@@ -184,6 +194,29 @@ internal/web/
   `details`) headed "Done and dropped" and its count, folded when drawn: one line an
   issue, its status glyph as a mark, its id and its title, muted on the view, with
   nothing to act on. It is a record of the day, not a list to work from.
+
+- **Issue panel** (`issuePanel`): one issue whole, an `<aside>` named by its heading,
+  under the view header on the list's right, level with the list's top. It is always
+  there unless hidden: it holds the issue the address names, else the list's first
+  issue (`issue-panel--auto`, its row marked), else says there is no issue to show. It
+  is flat: the view's background, a thin line, panel
+  corners, no shadow and no transition. A bar on the surface holds Close, which hides
+  the panel as the header's toggle does; then a head
+  with the priority and status buttons, the id in bold and the title as the heading;
+  the row's actions; the properties as a list of muted labels and values, every one in
+  a fixed order whatever the row shows, a value the issue lacks saying so in muted text
+  ("No project", "Not snoozed"), and never status, priority or the pick, which the
+  head and the actions already say (a pick carried over from an earlier day says its
+  day beside unpick); then boxes, each under a small-capitals heading, for
+  links, notes in full, the parent, the sub-issues and how many are closed, the
+  relations (a blocker in the alert colour) and the comments. Parent, sub-issues and
+  relations are links opening that issue in the panel. The boxes are `div`s, so the
+  list panel stays the page's one `section`. The actions' menus have ids of their own
+  (`priority-menu-7-panel`), so they never share one with the row's, and their forms
+  swap `#list`, as no section holds them. Hidden, the page draws an empty, `hidden`
+  slot, so an opening has a target. A missing or deleted issue's panel
+  says so and shows nothing else. Made-up panels draw their actions disabled and their
+  issues and links as text.
 
 **Pages** fill the layout with a title and their content, drawing organisms.
 
@@ -306,11 +339,25 @@ preference. A page load of the view's bare path redirects to that state, so a vi
 the way it was last left, while any address with a query shows exactly what it names
 and saves nothing, nor does an action's redirect back to the view.
 
+A row's title and the issue panel's issue links push their address too, but target
+the panel (`hx-target="#issue-panel"`, `hx-push-url="true"`,
+`hx-sync="#issue-panel:replace"`) and carry no `Todos-View-Choice`: the opened issue is
+`issue` in the address, kept by every link the view draws, but never saved as the view's
+state. Choosing an issue is a place, so Back returns to the one before.
+
+The issue panel's toggle, in the header beside Filter and Display and as the panel's
+Close, is a form (`panel-toggle`) posting `state` and `next` to `POST /panel`, as
+an action does, since it writes: hidden or shown is one preference for every view. It
+swaps `#list` and the answer brings the header and the panel out of band. Hiding
+returns to the view without `issue`, pushing that address, since an issue the address
+names is shown even while the panel is hidden. The toggle is marked (`tool--on`, the
+outline and icon in full) while the panel shows, and named by what it does.
+
 **Fragments.** A list panel is one component (`todayPanel`, `workListPanel`), a single
 `section` that the page embeds, with `tabindex="-1"` so it can take focus. A request
 with `HX-Request` to `/today`, `/backlog` or `/someday` is answered with that panel
 alone, and an error to such a request with the `problem` section alone, with the same
-status; every answer carries `Vary: HX-Request`. Keep a panel one `section`: the swap
+status; every answer carries `Vary: HX-Request, HX-Target`. Keep a panel one `section`: the swap
 replaces the form's closest one. Paging past the last page redirects to the last, so a
 pick that empties it lands on the page before.
 
@@ -401,7 +448,10 @@ displays and bars on the surface; whole panels on the frame. Its swatches follow
 mode, so switch the system's light or dark setting to see the other. Check a change
 to a template or the stylesheet there, in light and in dark. Its organisms include an
 open inert confirm and a button that loads one from the server into the modal dock,
-so the mechanism can be tried; both write nothing.
+so the mechanism can be tried; both write nothing. They also include a full issue
+panel and an empty one, side by side at `--panel-width`, unstuck so each shows whole.
+The Row group's variations show every property, so every state a row can be in is
+drawn; Today's made-up list shows Today's defaults.
 
 ## Experiments
 
@@ -510,6 +560,16 @@ unescaped before it is split, since a form sends a comma escaped, so a label who
 name holds a comma cannot be filtered on. Made-up headers draw their controls disabled
 and their values and chips as text, never links.
 
+**The issue panel's answer.** A request whose `HX-Target` is `issue-panel` (an
+issue chosen) is answered with the panel, its heading carrying `autofocus`,
+then the list panel and the view header with `hx-swap-oob="true"` and no focus, then
+the status text ("Issue 7, Draft the plan"). The list and header
+are drawn again because their links and the actions' `next` were drawn before the
+opening and name the issue opened then; a pick from a stale row would close the
+panel. The list's height does not change, so the page keeps its scroll. Every list
+fragment carries the panel out of band as well, so a pick, a status or priority
+change or a filter refreshes it with the list.
+
 **Display.** The Display button opens a popover of labelled rows, the label muted
 on the left and its controls on the right, in sections divided by a thin line:
 Ordering, the toggles, and Display properties; grouping would be another section, not a
@@ -530,7 +590,9 @@ left out at the view's default. Display properties is a chip per row property in
 `display.go`'s table: a shown one has a solid edge, a hidden one a dashed edge and muted
 text, and its visually hidden name says which ("Labels, shown"). A chip links to the
 properties in effect with its own added or taken out, as `props` in the table's order,
-`none` for the empty set, left out at the view's defaults. A row draws only the
+`none` for the empty set, left out at the view's defaults. The defaults are short:
+ID, Status, Priority, Due date, Waiting on and Project on every view, and Doing since
+on Today as well; the rest is in the issue panel and a chip away. A row draws only the
 properties in effect (`newIssueRow` takes them); the details rows have always shown keep
 their order and the others follow. The title and the actions always show.
 
@@ -545,9 +607,9 @@ ring. They wrap on narrow screens and require no script. Same-origin GET forms
 are allowed by the page policy; framing remains forbidden, and the only scripts are
 the three in Actions above.
 
-The `workListPanel` organism uses the existing issue row, including plain-text
-notes and links. Someday adds direct live blocks target IDs and titles as alert
-details; it offers no mutation or cascade controls. Backlog membership is live,
+The `workListPanel` organism uses the existing issue row. Notes, links and what an
+issue blocks are in its issue panel, and on its row while their properties are shown;
+Someday offers no mutation or cascade controls. Backlog membership is live,
 open, unsnoozed and unpicked. The pages show 30 matches at a time; Today still
 shows every pick with Doing and Next grouping.
 
@@ -570,7 +632,16 @@ The shell owns outer spacing, a stable document scrollbar gutter and a 208px men
 drawn as Live's browser: a header bar with the name, a "Views" label and dense,
 flat rows (see Shell menu above). The menu shows no counts: actions swap only the
 list panel, so a count beside a view would go stale until the next full load.
-The `today--wide` and `work-list--wide` variants fill its main area. Standalone
+The `today--wide` and `work-list--wide` variants fill its main area. A view's page
+puts its header, the issue panel and its list panel in a `view` grid: the header across
+it, then the list and, while the panel shows, a second column `--panel-width` wide
+holding the panel level with the list's top, sticky so it stays in sight as the list
+scrolls and scrolling on its own when taller than the window. The list keeps
+`--column-width` at least. At shell widths of 1000px or less a chosen issue's panel
+takes the width between the header and the list, Close first, and scrolls with the
+page; the list's first issue (`issue-panel--auto`) is not drawn there, so the list
+stays at the top, and neither is the header's toggle, which would have nothing to
+hide. Standalone
 panel specimens retain the 720px cap. At container widths of 768px or less, the
 same labelled menu wraps above the list, with its section label hidden. There is one document scrollbar, no
 hidden menu toggle, client state or script. Base-route menu links switch lists;

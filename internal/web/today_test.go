@@ -63,12 +63,11 @@ func TestToday(t *testing.T) {
 		carried, fresh := s.pick(store.NewIssue{Title: "carried"}), s.pick(store.NewIssue{Title: "fresh"})
 		s.raw(`UPDATE issues SET today_since = ? WHERE id = ?`, "2026-10-23", carried)
 		s.raw(`UPDATE issues SET today_since = ? WHERE id = ?`, day.Format("2006-01-02"), fresh)
-		got := rows(s.get("/today").body)
-		if row := got[carried]; !strings.Contains(row, `<li class="issue__detail">picked 2026-10-23</li>`) {
-			t.Errorf("carried row:\n%s", row)
+		if panel := issuePanelOf(s.get(fmt.Sprintf("/today?issue=%d", carried)).body); !strings.Contains(panel, `<span class="issue-panel__since">Picked 2026-10-23</span>`) {
+			t.Errorf("carried panel:\n%s", panel)
 		}
-		if row := got[fresh]; row == "" || strings.Contains(row, "picked") {
-			t.Errorf("fresh row:\n%s", row)
+		if panel := issuePanelOf(s.get(fmt.Sprintf("/today?issue=%d", fresh)).body); panel == "" || strings.Contains(panel, "Picked") {
+			t.Errorf("fresh panel:\n%s", panel)
 		}
 	})
 
@@ -90,12 +89,13 @@ func TestToday(t *testing.T) {
 		if err := s.st.AddRelation(context.Background(), blocked, store.RelationBlockedBy, blocker); err != nil {
 			t.Fatal(err)
 		}
-		got := rows(s.get("/today").body)
-		if row := got[blocked]; !strings.Contains(row, `<li class="issue__detail issue__detail--alert">blocked by `+strconv.FormatInt(blocker, 10)+`</li>`) {
-			t.Errorf("blocked row:\n%s", row)
+		panel := issuePanelOf(s.get(fmt.Sprintf("/today?issue=%d", blocked)).body)
+		if !strings.Contains(panel, `issue-panel__issue--alert`) || !strings.Contains(panel, `<span class="issue-panel__relation">Blocked by</span>`) ||
+			!strings.Contains(panel, `<span class="issue-panel__issue-id">`+strconv.FormatInt(blocker, 10)+`</span>`) {
+			t.Errorf("blocked panel:\n%s", panel)
 		}
-		if row := got[blocker]; row == "" || strings.Contains(row, "blocked by") {
-			t.Errorf("blocking row:\n%s", row)
+		if panel := issuePanelOf(s.get(fmt.Sprintf("/today?issue=%d", blocker)).body); panel == "" || strings.Contains(panel, "Blocked by") {
+			t.Errorf("blocking panel:\n%s", panel)
 		}
 	})
 
@@ -126,18 +126,19 @@ func TestToday(t *testing.T) {
 	t.Run("Links on a row", func(t *testing.T) {
 		s := newSite(t)
 		id := s.pick(store.NewIssue{Title: "review", Links: []string{"https://github.com/acme/repo/pull/12"}})
-		if row := rows(s.get("/today").body)[id]; !strings.Contains(row, `<a class="issue__link" href="https://github.com/acme/repo/pull/12" target="_blank" rel="noopener">acme/repo#12</a>`) {
-			t.Errorf("row:\n%s", row)
+		if panel := issuePanelOf(s.get(fmt.Sprintf("/today?issue=%d", id)).body); !strings.Contains(panel, `<a class="issue__link" href="https://github.com/acme/repo/pull/12" target="_blank" rel="noopener">acme/repo#12</a>`) {
+			t.Errorf("panel:\n%s", panel)
 		}
 	})
 
 	t.Run("File link", func(t *testing.T) {
 		s := newSite(t)
 		id := s.pick(store.NewIssue{Title: "plan", Links: []string{"/srv/notes/plan.md"}})
-		row := rows(s.get("/today").body)[id]
-		_, links, _ := strings.Cut(row, `<ul class="issue__links">`)
+		panel := issuePanelOf(s.get(fmt.Sprintf("/today?issue=%d", id)).body)
+		_, links, _ := strings.Cut(panel, `<h3 class="issue-panel__box-heading">Links</h3>`)
+		links, _, _ = strings.Cut(links, "</ul>")
 		if !strings.Contains(links, `<span class="issue__link issue__link--file">/srv/notes/plan.md</span>`) || strings.Contains(links, "href") {
-			t.Errorf("row:\n%s", row)
+			t.Errorf("panel:\n%s", panel)
 		}
 	})
 
@@ -145,13 +146,11 @@ func TestToday(t *testing.T) {
 		s := newSite(t)
 		noted := s.pick(store.NewIssue{Title: "noted", Notes: "Approved, has conflicts.\nAfter the rebase it goes to QA."})
 		bare := s.pick(store.NewIssue{Title: "bare"})
-		got := rows(s.get("/today").body)
-		if row := got[noted]; !strings.Contains(row, `<details class="issue__notes">`) ||
-			!strings.Contains(row, `<p class="issue__notes-body">Approved, has conflicts.`+"\n"+`After the rebase it goes to QA.</p>`) {
-			t.Errorf("row with notes:\n%s", row)
+		if panel := issuePanelOf(s.get(fmt.Sprintf("/today?issue=%d", noted)).body); !strings.Contains(panel, `<p class="issue-panel__notes">Approved, has conflicts.`+"\n"+`After the rebase it goes to QA.</p>`) {
+			t.Errorf("panel with notes:\n%s", panel)
 		}
-		if row := got[bare]; row == "" || strings.Contains(row, "issue__notes") {
-			t.Errorf("row without notes:\n%s", row)
+		if panel := issuePanelOf(s.get(fmt.Sprintf("/today?issue=%d", bare)).body); !strings.Contains(panel, `<p class="issue-panel__none">No notes</p>`) {
+			t.Errorf("panel without notes:\n%s", panel)
 		}
 	})
 
@@ -185,9 +184,10 @@ func TestToday(t *testing.T) {
 
 	t.Run("Markup in a title", func(t *testing.T) {
 		s := newSite(t)
-		s.pick(store.NewIssue{Title: "<img src=x onerror=alert(1)>", Notes: "<script>alert(1)</script>"})
-		// The page's own scripts are the only <script> it may hold.
-		body := s.get("/today").body
+		id := s.pick(store.NewIssue{Title: "<img src=x onerror=alert(1)>", Notes: "<script>alert(1)</script>"})
+		// The page's own scripts are the only <script> it may hold; the panel
+		// draws the notes.
+		body := s.get(fmt.Sprintf("/today?issue=%d", id)).body
 		for _, own := range []string{"htmx.min.js", "copy.js", "htmx-todos.js"} {
 			body = strings.Replace(body, `<script src="/assets/`+own+`" defer></script>`, "", 1)
 		}

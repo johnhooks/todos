@@ -123,12 +123,17 @@ func TestListFragments(t *testing.T) {
 			if !strings.Contains(full.body, strings.Replace(panel, " autofocus", "", 1)) || !strings.Contains(panel, ` tabindex="-1" autofocus>`) {
 				t.Errorf("%s: the panel is not the page's own with autofocus", tt.path)
 			}
-			// The header follows the panel out of band, as the page draws it.
-			header, rest, _ := strings.Cut(after, `<p id="swap-status"`)
-			rest = `<p id="swap-status"` + rest
+			// The header and the issue panel's slot follow the panel out of
+			// band, as the page draws them.
+			header, rest, _ := strings.Cut(after, `<aside`)
 			if !strings.HasPrefix(header, `<div id="view-header" class="view-header" hx-swap-oob="true">`) ||
 				!strings.Contains(full.body, strings.Replace(header, ` hx-swap-oob="true"`, "", 1)) {
 				t.Errorf("%s: no out-of-band header the page has after the panel: %q", tt.path, after)
+			}
+			slot, rest, _ := strings.Cut(`<aside`+rest, `<p id="swap-status"`)
+			rest = `<p id="swap-status"` + rest
+			if !strings.Contains(slot, `id="issue-panel" hx-swap-oob="true"`) || !strings.Contains(full.body, strings.Replace(slot, ` hx-swap-oob="true"`, "", 1)) {
+				t.Errorf("%s: no out-of-band panel the page has after the header: %q", tt.path, slot)
 			}
 			if want := `<p id="swap-status" hx-swap-oob="innerHTML">` + tt.said + `</p>` + clearDock; rest != want {
 				t.Errorf("%s: after the header %q, want %q", tt.path, rest, want)
@@ -159,7 +164,7 @@ func TestListFragments(t *testing.T) {
 
 	t.Run("Cached apart", func(t *testing.T) {
 		for _, a := range []answer{s.get("/today"), s.hx("GET", "/today", nil), s.get("/nowhere"), s.hx("GET", "/nowhere", nil)} {
-			if !strings.Contains(a.header.Get("Vary"), "HX-Request") {
+			if !strings.Contains(a.header.Get("Vary"), "HX-Request") || !strings.Contains(a.header.Get("Vary"), "HX-Target") {
 				t.Errorf("answer %d carries Vary %q", a.status, a.header.Get("Vary"))
 			}
 		}
@@ -233,16 +238,43 @@ func TestBoostedForms(t *testing.T) {
 		}
 	})
 
+	t.Run("Issue links replace the panel and push their address", func(t *testing.T) {
+		// Opened from a list with a child, so the panel has an issue link.
+		child := addWork(t, s, store.NewIssue{Title: "child", ParentID: plain.ID})
+		body := s.get(fmt.Sprintf("/backlog?issue=%d", plain.ID)).body
+		want := []string{`hx-boost="true"`, `hx-target="#issue-panel"`, `hx-swap="outerHTML"`, `hx-push-url="true"`, `hx-sync="#issue-panel:replace"`}
+		for _, class := range []string{"issue__title", "issue-panel__issue-link"} {
+			link := regexp.MustCompile(`<a class="` + class + `"[^>]*>`).FindString(body)
+			for _, w := range want {
+				if link == "" || !strings.Contains(link, w) || strings.Contains(link, "Todos-View-Choice") {
+					t.Errorf("%s lacks %s, or saves the view: %s", class, w, link)
+				}
+			}
+		}
+		if !strings.Contains(body, fmt.Sprintf(`href="/backlog?issue=%d"`, child.ID)) {
+			t.Errorf("no link opening the child")
+		}
+		// The panel's actions swap the list by its id, as no section holds them.
+		_, panel, _ := strings.Cut(body, `<aside class="issue-panel"`)
+		f := form.FindString(panel)
+		for _, w := range []string{`hx-target="#list"`, `hx-sync="#list:replace"`} {
+			if !strings.Contains(f, w) {
+				t.Errorf("the panel's pick lacks %s: %s", w, f)
+			}
+		}
+	})
+
 	t.Run("Only opt-in forms", func(t *testing.T) {
-		for _, path := range []string{"/today", "/backlog", "/someday", "/issues", "/design"} {
+		for _, path := range []string{"/today", "/backlog", "/someday", "/issues", "/design", fmt.Sprintf("/backlog?issue=%d", plain.ID)} {
 			body := s.get(path).body
 			for _, m := range hxAttr.FindAllStringIndex(body, -1) {
 				start := strings.LastIndex(body[:m[0]], "<")
 				tag := body[start:m[0]]
 				confirmLoad := strings.HasPrefix(tag, `<button class="status-menu__choice"`)
 				opener := path == "/design" && strings.HasPrefix(tag, `<button class="design__button"`)
+				issueLink := strings.HasPrefix(tag, `<a class="issue__title"`) || strings.HasPrefix(tag, `<a class="issue-panel__close"`) || strings.HasPrefix(tag, `<a class="issue-panel__issue-link"`)
 				filter := strings.HasPrefix(tag, `<a class="filter-sub__value"`) || strings.HasPrefix(tag, `<a class="chip__remove"`) || strings.HasPrefix(tag, `<a class="view-header__reset"`) || strings.HasPrefix(tag, `<a class="display-menu__reverse"`) || strings.HasPrefix(tag, `<a class="switch`) || strings.HasPrefix(tag, `<a class="display-chip`) || strings.HasPrefix(tag, `<a class="display-menu__reset"`)
-				if allowed := strings.HasPrefix(tag, `<form class="issue__form"`) || tag == "<body" || opener || confirmLoad || filter; !allowed {
+				if allowed := strings.HasPrefix(tag, `<form class="issue__form"`) || strings.HasPrefix(tag, `<form class="panel-toggle"`) || tag == "<body" || opener || confirmLoad || filter || issueLink; !allowed {
 					t.Errorf("%s: hx- attribute outside an issue form and the body: %s", path, tag)
 				}
 			}

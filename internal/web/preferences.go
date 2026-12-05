@@ -9,12 +9,13 @@ import (
 func viewKey(at view) string { return "view:" + at.Path }
 
 // saved is the set's state as a view's preference: every parameter but the
-// search and the page, which are passing, with sorted keys as the links write
+// search, the page and the opened issue, which are passing, with sorted keys as the links write
 // them, so an equal state is an equal string and the defaults are empty.
 func (f filterSet) saved() string {
 	q := f.params()
 	delete(q, "q")
 	delete(q, "page")
+	delete(q, "issue")
 	return strings.TrimPrefix(encode(q), "?")
 }
 

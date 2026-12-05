@@ -160,6 +160,9 @@ type filterSet struct {
 	// leaves them out.
 	props              []string
 	SubIssues, Snoozed string
+	// Issue is the issue opened in the panel, 0 for none. It is part of the
+	// address, kept by every link, but not of the view's state.
+	Issue int64
 }
 
 // parseFilters reads raw against the fields at offers. A value is unescaped
@@ -191,6 +194,10 @@ func parseFilters(raw string, at view) (filterSet, error) {
 				return f, errs.Field("page", "Use a positive page number within range.")
 			}
 			f.Page = int(n)
+		case key == "issue":
+			if f.Issue, err = positiveNumber(val); err != nil {
+				return f, errs.Field("issue", "Use a positive issue id.")
+			}
 		case key == "order":
 			if f.Order, err = parseOrder(val, at); err != nil {
 				return f, err
@@ -407,7 +414,25 @@ func (f filterSet) params() map[string]string {
 	if f.Snoozed != "" {
 		q["snoozed"] = f.Snoozed
 	}
+	if f.Issue != 0 {
+		q["issue"] = strconv.FormatInt(f.Issue, 10)
+	}
 	return q
+}
+
+// opened is the view with id opened in the panel, every other parameter kept,
+// page included, so the list stays where it was.
+func (f filterSet) opened(id int64) string {
+	q := f.params()
+	q["issue"] = strconv.FormatInt(id, 10)
+	return f.at.Path + encode(q)
+}
+
+// closed is the view with no issue opened, every other parameter kept.
+func (f filterSet) closed() string {
+	q := f.params()
+	delete(q, "issue")
+	return f.at.Path + encode(q)
 }
 
 // encode is q as a query string with sorted keys. Commas stay commas, so a
@@ -635,6 +660,8 @@ type headerData struct {
 	// OpenDisplay draws the Display popover open in the flow; only an inert
 	// header has it.
 	OpenDisplay bool
+	// Panel hides or shows the issue panel.
+	Panel panelToggle
 }
 
 func (f filterSet) header(name, day string, o filterOptions) headerData {

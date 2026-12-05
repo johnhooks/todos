@@ -47,6 +47,7 @@
   --color-surface: var(--grey-165);
   --color-view: var(--grey-198);
   --color-control: var(--grey-207);
+  --color-selected: var(--grey-223);
   --color-line: var(--grey-79);
   --color-text: var(--grey-18);
   --color-muted: var(--grey-79);
@@ -93,6 +94,7 @@
   --page-width: 720px;
   --menu-width: 208px;
   --column-width: 400px;
+  --panel-width: 340px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -101,6 +103,7 @@
     --color-surface: var(--grey-54);
     --color-view: var(--grey-62);
     --color-control: var(--grey-30);
+    --color-selected: var(--grey-36);
     --color-line: var(--grey-17);
     --color-text: var(--grey-216);
     --color-muted: var(--grey-170);
@@ -1582,6 +1585,263 @@ a.display-chip:hover {
   }
 }
 
+/* The issue panel: one issue whole beside the list, on its right. The view is
+   a grid: the header across it, then the list and, while the panel shows, the
+   panel beside it, level with the list's top. The panel stays in sight as the
+   list scrolls. Below the width where both fit it takes the width above the
+   list, Close first, and scrolls with the page; the list's first issue, shown
+   because the address names none, is left out there, as it would push the list
+   down. */
+.view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: start;
+}
+
+.view:has(> .issue-panel:not([hidden])) {
+  grid-template-columns: minmax(var(--column-width), 1fr) var(--panel-width);
+}
+
+.view > .view-header {
+  grid-column: 1 / -1;
+}
+
+.view > section {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.view > .issue-panel {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.issue-panel {
+  position: sticky;
+  top: var(--space-2);
+  max-height: calc(100svh - 2 * var(--space-2));
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-view);
+}
+
+.issue-panel__bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--line) solid var(--color-line);
+  background: var(--color-surface);
+}
+
+/* Close is the toggle's form, drawn as the text link it reads as. */
+.panel-toggle {
+  display: inline-flex;
+  vertical-align: top;
+  margin: 0;
+}
+
+.view-header__actions .panel-toggle {
+  margin-left: var(--space-1);
+}
+
+.issue-panel__close {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  line-height: var(--control-height);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The toggle while the panel shows: the outline and icon in full, as a tool
+   being hovered is, so it reads as on without a colour of its own. */
+.tool--on {
+  border-color: var(--color-muted);
+  color: var(--color-text);
+}
+
+.issue-panel__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) 0;
+}
+
+.issue-panel__id,
+.issue-panel__issue-id {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: bold;
+}
+
+.issue-panel__id {
+  font-size: var(--text-sm);
+  line-height: var(--control-height);
+}
+
+.issue-panel__heading {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--control-height);
+}
+
+/* A missing or deleted issue's heading stands alone under the bar. */
+.issue-panel > .issue-panel__heading {
+  padding: var(--space-3);
+}
+
+.issue-panel__actions {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+}
+
+.issue-panel__properties {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--line) solid var(--color-line);
+  font-size: var(--text-sm);
+}
+
+.issue-panel__properties dt {
+  color: var(--color-muted);
+}
+
+.issue-panel__properties dd {
+  margin: 0;
+}
+
+.issue-panel__since {
+  align-self: center;
+  font-size: var(--text-sm);
+}
+
+.issue-panel__none,
+.issue-panel__when,
+.issue-panel__relation {
+  color: var(--color-muted);
+}
+
+.issue-panel__value--waiting {
+  color: var(--color-waiting);
+}
+
+.issue-panel__value--alert,
+.issue-panel__issue--alert .issue-panel__relation {
+  color: var(--color-alert);
+}
+
+.issue-panel__box {
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--line) solid var(--color-line);
+  font-size: var(--text-sm);
+}
+
+.issue-panel__box p {
+  margin: 0;
+}
+
+.issue-panel__box-heading {
+  margin: 0 0 var(--space-1);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-weight: normal;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.issue-panel__list,
+.issue-panel__comments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issue-panel__notes {
+  white-space: pre-wrap;
+}
+
+.issue-panel__issue {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.issue-panel__relation {
+  flex: none;
+}
+
+.issue-panel__issue-link {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.issue-panel__issue-link:hover .issue-panel__issue-title,
+a.issue__title:hover {
+  text-decoration: underline;
+}
+
+a.issue__title {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+/* The row whose issue the panel holds is filled, as a selected row in Linear
+   is: a fill moves nothing, where bold would widen the title and rewrap it.
+   The one row state said by its background. */
+.issue--opened {
+  background: var(--color-selected);
+}
+
+@container (max-width: 1000px) {
+  .view:has(> .issue-panel:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .view > section,
+  .view > .issue-panel {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .view > .issue-panel {
+    position: static;
+    max-height: none;
+    margin-bottom: var(--space-2);
+  }
+
+  .view > .issue-panel--auto {
+    display: none;
+  }
+
+  /* With the default panel left out there is nothing for the toggle to hide;
+     a chosen issue's panel has its own Close. */
+  .view-header__actions .panel-toggle {
+    display: none;
+  }
+
+  .issue-panel__bar {
+    justify-content: flex-start;
+  }
+}
+
 .shell__skip {
   position: absolute;
   width: 1px;
@@ -1724,6 +1984,10 @@ body:has(.design) {
 
 .design__swatch--control {
   background: var(--color-control);
+}
+
+.design__swatch--selected {
+  background: var(--color-selected);
 }
 
 .design__swatch--line {
@@ -1930,6 +2194,24 @@ body:has(.design) {
 
 .design__sample--column-width {
   width: var(--column-width);
+}
+
+/* The panels at their width, whole: on the page they stay in sight and scroll
+   on their own, which a catalogue has no use for. */
+.design__panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--panel-width));
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.design__panels .issue-panel {
+  position: static;
+  max-height: none;
+}
+
+.design__sample--panel-width {
+  width: var(--panel-width);
 }
 
 .design__sample--radius-control {

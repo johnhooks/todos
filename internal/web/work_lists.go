@@ -21,6 +21,10 @@ type workListData struct {
 	Prev, Next, First       string
 	// Live is the page's own panel; see todayData.
 	Live bool
+	// Panel is the issue opened beside the list, or the empty slot.
+	Panel panelData
+	// OOB carries the list out of band, in the answer to an opening.
+	OOB bool
 }
 
 // Bar is the panel's bar: its name and how many issues the filters match. The
@@ -108,13 +112,26 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 		}
 		row := newIssueRow(whole, now, colors[whole.ProjectID], f.Shows)
 		row.Return = r.URL.RequestURI()
+		row.Open = f.opened(row.ID)
 		d.Issues = append(d.Issues, row)
 	}
-	if fragmentRequest(r) {
-		render(w, r, http.StatusOK, workListFragment(d))
+	if d.Panel, err = p.viewPanel(r.Context(), f, d.Issues, r.URL.RequestURI()); err != nil {
+		fail(w, r, err)
 		return
 	}
-	render(w, r, http.StatusOK, workListPage(d))
+	for i := range d.Issues {
+		d.Issues[i].Opened = d.Issues[i].ID == d.Panel.ID
+	}
+	d.Header.Panel = toggleFor(f, d.Panel, r.URL.RequestURI())
+	switch {
+	case panelRequest(r):
+		d.Panel.Fragment, d.OOB = true, true
+		render(w, r, http.StatusOK, workListPanelAnswer(d))
+	case fragmentRequest(r):
+		render(w, r, http.StatusOK, workListFragment(d))
+	default:
+		render(w, r, http.StatusOK, workListPage(d))
+	}
 }
 
 // workListError names the search by its URL input, q, which the view calls

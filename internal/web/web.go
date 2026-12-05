@@ -71,6 +71,7 @@ func New(svc store.Service, prefs store.Preferences, now func() time.Time) http.
 	p.mux.HandleFunc("POST /issues/{id}/priority", p.setPriority)
 	p.mux.HandleFunc("POST /issues/{id}/status", p.setStatus)
 	p.mux.HandleFunc("GET /issues/{id}/confirm", p.issueConfirm)
+	p.mux.HandleFunc("POST /panel", p.setPanel)
 	p.mux.HandleFunc("GET /design", p.design)
 	p.mux.HandleFunc("GET /design/confirm", p.designConfirm)
 	p.mux.HandleFunc("GET /design/experiments/{name}", p.experiment)
@@ -213,13 +214,14 @@ func problemComponent(r *http.Request, p problemData) templ.Component {
 }
 
 // fragmentRequest reports whether htmx made r, which asks for a panel, not a
-// page. Responses to it differ, so write marks every answer Vary.
+// page. Responses to it differ, and to one for the issue panel alone, so write
+// marks every answer Vary on both.
 func fragmentRequest(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
 
 func write(w http.ResponseWriter, status int, csp string, body []byte) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", csp)
-	w.Header().Add("Vary", "HX-Request")
+	w.Header().Add("Vary", "HX-Request, HX-Target")
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }

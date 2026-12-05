@@ -63,7 +63,7 @@ templ statusMark(s store.Status) {
 // statusButton is the glyph of a live row: the button that opens its menu.
 // The menu is the row's own, so the id is the issue's.
 templ statusButton(row issueRow) {
-	<button class={ "status status--" + string(statusKind(row.Status)) + " status--button" } type="button" popovertarget={ statusMenuID(row.ID) } title={ "Status: " + statusLabel(statusKind(row.Status)) + ", change" }>
+	<button class={ "status status--" + string(statusKind(row.Status)) + " status--button" } type="button" popovertarget={ row.statusMenuID() } title={ "Status: " + statusLabel(statusKind(row.Status)) + ", change" }>
 		@statusIcon(statusKind(row.Status))
 		<span class="status__name">{ "Status: " + statusLabel(statusKind(row.Status)) + ", change" }</span>
 	</button>
@@ -79,7 +79,7 @@ templ statusMenu(row issueRow, static bool) {
 		class={ "status-menu", templ.KV("status-menu--static", static) }
 		popover?={ !static }
 		if !static {
-			id={ statusMenuID(row.ID) }
+			id={ row.statusMenuID() }
 		}
 	>
 		<ul class="status-menu__choices">
@@ -100,7 +100,7 @@ templ statusMenu(row issueRow, static bool) {
 						<button
 							class="status-menu__choice"
 							type="button"
-							popovertarget={ statusMenuID(row.ID) }
+							popovertarget={ row.statusMenuID() }
 							popovertargetaction="hide"
 							hx-get={ "/issues/" + strconv.FormatInt(row.ID, 10) + "/confirm?status=" + string(c) + "&next=" + url.QueryEscape(row.Return) }
 							hx-target="#modal"
@@ -109,7 +109,7 @@ templ statusMenu(row issueRow, static bool) {
 							@statusChoiceBody(c)
 						</button>
 					} else {
-						<form class="issue__form" method="post" action={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/status") } hx-boost="true" hx-target="closest section" hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button" hx-sync="closest section:replace">
+						<form class="issue__form" method="post" action={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/status") } hx-boost="true" hx-target={ row.target() } hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button" hx-sync={ row.target() + ":replace" }>
 							<input type="hidden" name="next" value={ row.Return }/>
 							<button
 								class="status-menu__choice"
