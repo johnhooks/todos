@@ -176,16 +176,19 @@ func (p *pages) designData() designData {
 		Confirm:     madeUpConfirm(true),
 		Experiments: p.experiments,
 	}
+	// The made-up rows show Today's default properties, as Today draws them.
+	todayView, _ := viewAt("/today")
+	shows := must(parseFilters("", todayView)).Shows
 	for _, d := range variations(now) {
-		data.Rows = append(data.Rows, newIssueRow(d, now, projectColors[d.ProjectName]))
+		data.Rows = append(data.Rows, newIssueRow(d, now, projectColors[d.ProjectName], shows))
 	}
 	for i, d := range picks(now) {
-		data.Picked.Issues = append(data.Picked.Issues, newIssueRow(d, now, projectColors[d.ProjectName]))
+		data.Picked.Issues = append(data.Picked.Issues, newIssueRow(d, now, projectColors[d.ProjectName], shows))
 		// The same day with its first pick in hand.
 		if i == 0 {
 			d.Status, d.DoingSince = store.StatusDoing, at(now, 0, 9, 12)
 		}
-		data.Doing.Issues = append(data.Doing.Issues, newIssueRow(d, now, projectColors[d.ProjectName]))
+		data.Doing.Issues = append(data.Doing.Issues, newIssueRow(d, now, projectColors[d.ProjectName], shows))
 	}
 	data.Bars = []barData{{Name: "Today"}, data.Picked.Bar()}
 	// Its own row, so the menu's current choice does not depend on the rows'.

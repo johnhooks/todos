@@ -89,7 +89,7 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 		}
 		// The detail read may be newer than the list. Do not show work that has
 		// moved out of this list in the meantime. Totals describe the list read.
-		if !whole.DeletedAt.IsZero() || !at.holds(whole, day) || !f.allows(whole.Status) {
+		if !whole.DeletedAt.IsZero() || !at.holds(whole, day) || !f.keeps(whole, day) {
 			continue
 		}
 		if whole.ProjectID != 0 {
@@ -102,14 +102,7 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 				colors[whole.ProjectID] = proj.Color
 			}
 		}
-		row := newIssueRow(whole, now, colors[whole.ProjectID])
-		if at.Blocks {
-			for _, rel := range whole.Relations {
-				if rel.Kind == store.RelationBlocks {
-					row.Details = append(row.Details, detail{Text: fmt.Sprintf("blocks %d: %s", rel.IssueID, rel.Title), Kind: "alert"})
-				}
-			}
-		}
+		row := newIssueRow(whole, now, colors[whole.ProjectID], f.Shows)
 		row.Return = r.URL.RequestURI()
 		d.Issues = append(d.Issues, row)
 	}

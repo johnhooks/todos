@@ -15,17 +15,18 @@ type view struct {
 	Defaults   []query.Filter
 	// holds mirrors Locked on an issue read whole, on day, so a row that left
 	// the view between the list read and its detail read is skipped; the
-	// status in effect is checked beside it. Change it with the filters it
-	// mirrors.
+	// status and toggles in effect are checked beside it. Change it with the
+	// filters it mirrors.
 	holds func(d store.IssueDetail, day string) bool
 	// Paged lists 30 a page and reads page.
 	Paged bool
-	// Blocks shows each row's live blocks targets.
-	Blocks bool
 	// Offers is the filter parameters the page reads, in the popover's order,
 	// and Statuses the values its status filter takes.
 	Offers   []string
 	Statuses []store.Status
+	// Snoozed is whether the view lists snoozed issues by default, show or
+	// hide, which the Show snoozed toggle replaces; empty offers no toggle.
+	Snoozed string
 }
 
 var (
@@ -50,28 +51,27 @@ var views = []view{
 	{
 		Name:   "Backlog",
 		Path:   "/backlog",
-		Locked: []query.Filter{query.Is("status", store.StatusOpen), query.Is("today", false), query.Is("snoozed", false), query.Is("deleted", false)},
-		holds: func(d store.IssueDetail, day string) bool {
-			return d.Status == store.StatusOpen && d.TodaySince == "" && d.SnoozedUntil <= day
+		Locked: []query.Filter{query.Is("status", store.StatusOpen), query.Is("today", false), query.Is("deleted", false)},
+		holds: func(d store.IssueDetail, _ string) bool {
+			return d.Status == store.StatusOpen && d.TodaySince == ""
 		},
-		Paged:  true,
-		Offers: allButStatus,
+		Paged:   true,
+		Offers:  allButStatus,
+		Snoozed: hide,
 	},
 	{
-		Name:   "Someday",
-		Path:   "/someday",
-		Locked: []query.Filter{query.Is("status", store.StatusSomeday), query.Is("snoozed", false), query.Is("deleted", false)},
-		holds:  func(d store.IssueDetail, _ string) bool { return d.Status == store.StatusSomeday },
-		Paged:  true,
-		Blocks: true,
-		Offers: allButStatus,
+		Name:    "Someday",
+		Path:    "/someday",
+		Locked:  []query.Filter{query.Is("status", store.StatusSomeday), query.Is("deleted", false)},
+		holds:   func(d store.IssueDetail, _ string) bool { return d.Status == store.StatusSomeday },
+		Paged:   true,
+		Offers:  allButStatus,
+		Snoozed: hide,
 	},
 	{
-		Name: "Issues",
-		Path: "/issues",
-		// Naming snoozed widens rather than narrows: it replaces the store's
-		// own default, which would leave snoozed issues out.
-		Locked:   []query.Filter{query.IsAny("snoozed", []bool{true, false}), query.Is("deleted", false)},
+		Name:     "Issues",
+		Path:     "/issues",
+		Locked:   []query.Filter{query.Is("deleted", false)},
 		Defaults: []query.Filter{query.IsAny("status", issueStatuses)},
 		// The status in effect, its default or the request's, is checked
 		// with the request; Issues locks nothing else.
@@ -79,6 +79,7 @@ var views = []view{
 		Paged:    true,
 		Offers:   everyFilter,
 		Statuses: everyStatus,
+		Snoozed:  show,
 	},
 }
 

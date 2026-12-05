@@ -1108,6 +1108,105 @@ span.display-menu__field {
   margin: 0 var(--space-2) var(--space-1) auto;
 }
 
+/* Sections are divided by a thin line, as the filter menu's rows are not. */
+.display-menu__section + .display-menu__section {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: var(--line) solid var(--color-line);
+}
+
+/* A switch is a link: its knob's side says whether it is on, with the track
+   filled as well, and it reaches a row's height to touch. */
+.switch {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  width: calc(var(--control-height) * 1.75);
+  height: calc(var(--control-height) * 0.9);
+  padding: 0 2px;
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--control-height);
+  background: var(--color-control);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--control-height) * 0.9 - var(--row-height)) / 2) 0;
+}
+
+.switch__knob {
+  width: calc(var(--control-height) * 0.6);
+  height: calc(var(--control-height) * 0.6);
+  border-radius: 50%;
+  background: var(--color-muted);
+}
+
+.switch--on {
+  justify-content: flex-end;
+  background: var(--color-text);
+}
+
+.switch--on .switch__knob {
+  background: var(--color-view);
+}
+
+a.switch:focus-visible,
+a.display-chip:focus-visible {
+  outline: var(--line) solid var(--color-muted);
+  outline-offset: 2px;
+}
+
+/* The Display properties chips wrap in the popover's width. A shown one has a
+   solid edge and the text colour, a hidden one a dashed edge and muted text,
+   the same language as the filter values, never colour alone. */
+.display-chips {
+  display: flex;
+  flex-wrap: wrap;
+  /* Rows of chips sit a touch area apart, so the areas do not overlap. */
+  gap: calc(var(--row-height) - var(--control-height)) var(--space-1);
+  max-width: 280px;
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-2);
+  list-style: none;
+}
+
+.display-chip {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: var(--line) dashed var(--color-line);
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.display-chip::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--control-height) - var(--row-height)) / 2) 0;
+}
+
+.display-chip--on {
+  border-style: solid;
+  background: var(--color-control);
+  color: var(--color-text);
+}
+
+a.display-chip:hover {
+  border-color: var(--color-muted);
+}
+
+.display-menu__reset {
+  color: var(--color-text);
+  line-height: var(--control-height);
+}
+
 
 .shell-menu {
   border-radius: var(--radius-panel);

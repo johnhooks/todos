@@ -155,6 +155,11 @@ type filterSet struct {
 	// Order and Dir are the request's ordering, empty where it leaves them out.
 	Order string
 	Dir   query.Direction
+	// props is the request's properties, nil where it leaves them out and
+	// empty for none; SubIssues and Snoozed its toggles, empty where it
+	// leaves them out.
+	props              []string
+	SubIssues, Snoozed string
 }
 
 // parseFilters reads raw against the fields at offers. A value is unescaped
@@ -194,6 +199,18 @@ func parseFilters(raw string, at view) (filterSet, error) {
 			if f.Dir, err = parseDir(val); err != nil {
 				return f, err
 			}
+		case key == "props":
+			if f.props, err = parseProps(val, at); err != nil {
+				return f, err
+			}
+		case key == "subissues":
+			if f.SubIssues, err = parseToggle(key, val); err != nil {
+				return f, err
+			}
+		case key == "snoozed" && at.Snoozed != "":
+			if f.Snoozed, err = parseToggle(key, val); err != nil {
+				return f, err
+			}
 		case slices.Contains(at.Offers, key):
 			vals, err := f.values(key, val)
 			if err != nil {
@@ -203,7 +220,7 @@ func parseFilters(raw string, at view) (filterSet, error) {
 				f.vals[key] = vals
 			}
 		default:
-			if _, known := fieldAt(key); known || key == "page" {
+			if _, known := fieldAt(key); known || key == "page" || key == "snoozed" {
 				return f, errs.Field(key, "This view does not offer this filter.")
 			}
 			return f, errs.Field(key, "Unsupported filter.")
@@ -267,7 +284,7 @@ func words(cs []choice, all bool) string {
 // view is the store view the set asks for: the locked filters, each default
 // whose field the request leaves alone, and the chosen filters.
 func (f filterSet) view(day string) query.View {
-	v := query.View{Search: f.Search, PerPage: query.EveryMatch, Filters: slices.Clone(f.at.Locked), Sort: f.sort()}
+	v := query.View{Search: f.Search, PerPage: query.EveryMatch, Filters: append(slices.Clone(f.at.Locked), f.toggleFilters()...), Sort: f.sort()}
 	if f.at.Paged {
 		v.Page, v.PerPage = f.Page, 30
 	}
@@ -356,6 +373,19 @@ func (f filterSet) params() map[string]string {
 	}
 	if f.Dir != "" {
 		q["dir"] = string(f.Dir)
+	}
+	switch {
+	case f.props == nil:
+	case len(f.props) == 0:
+		q["props"] = "none"
+	default:
+		q["props"] = strings.Join(f.props, ",")
+	}
+	if f.SubIssues != "" {
+		q["subissues"] = f.SubIssues
+	}
+	if f.Snoozed != "" {
+		q["snoozed"] = f.Snoozed
 	}
 	return q
 }
@@ -570,11 +600,16 @@ type headerData struct {
 	Chips     []chipData
 	Reset     string
 	Menu      []menuField
-	// Display is the Display popover's Ordering row, and Reordered and
-	// OrderName mark the button while the ordering is not the default.
-	Display   displayData
-	Reordered bool
-	OrderName string
+	// Display is the Display popover's Ordering row, Toggles its switch rows
+	// and Props its property chips. Changed marks the button while any of
+	// them differs from the view's defaults, and Changes names what does.
+	Display displayData
+	Toggles []displayToggle
+	Props   []displayChip
+	Changed bool
+	Changes []string
+	// DisplayReset puts the display back to the defaults; empty while it is.
+	DisplayReset string
 	// OpenDisplay draws the Display popover open in the flow; only an inert
 	// header has it.
 	OpenDisplay bool
@@ -582,7 +617,12 @@ type headerData struct {
 
 func (f filterSet) header(name, day string, o filterOptions) headerData {
 	h := headerData{Name: name, Day: day, Path: f.at.Path, Live: true, Search: f.Search, Hidden: f.hidden(), Chips: f.chips(o), Menu: f.menu(o),
-		Display: f.display(), Reordered: f.Reordered(), OrderName: f.orderName()}
+		Display: f.display(), Toggles: f.toggles(), Props: f.propertyChips()}
+	h.Changes = f.changes()
+	h.Changed = len(h.Changes) > 0
+	if h.Changed {
+		h.DisplayReset = f.displayReset()
+	}
 	if f.Filtered() {
 		h.Reset = f.reset()
 	}

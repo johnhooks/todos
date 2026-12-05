@@ -221,9 +221,10 @@ func TestBoostedForms(t *testing.T) {
 
 	t.Run("Filter and ordering links push their address", func(t *testing.T) {
 		want := []string{`hx-boost="true"`, `hx-target="#list"`, `hx-swap="outerHTML"`, `hx-push-url="true"`, `hx-sync="#list:replace"`}
-		body := s.get("/backlog?priority=high").body
-		for _, class := range []string{"filter-sub__value", "chip__remove", "view-header__reset", "display-menu__reverse"} {
-			link := regexp.MustCompile(`<a class="` + class + `"[^>]*>`).FindString(body)
+		// An ordering, so the Display popover has its Reset too.
+		body := s.get("/backlog?order=due&priority=high").body
+		for _, class := range []string{"filter-sub__value", "chip__remove", "view-header__reset", "display-menu__reverse", "switch", "display-chip", "display-menu__reset"} {
+			link := regexp.MustCompile(`<a class="` + class + `[ "][^>]*>`).FindString(body)
 			for _, w := range want {
 				if !strings.Contains(link, w) {
 					t.Errorf("%s lacks %s: %s", class, w, link)
@@ -240,7 +241,7 @@ func TestBoostedForms(t *testing.T) {
 				tag := body[start:m[0]]
 				confirmLoad := strings.HasPrefix(tag, `<button class="status-menu__choice"`)
 				opener := path == "/design" && strings.HasPrefix(tag, `<button class="design__button"`)
-				filter := strings.HasPrefix(tag, `<a class="filter-sub__value"`) || strings.HasPrefix(tag, `<a class="chip__remove"`) || strings.HasPrefix(tag, `<a class="view-header__reset"`) || strings.HasPrefix(tag, `<a class="display-menu__reverse"`)
+				filter := strings.HasPrefix(tag, `<a class="filter-sub__value"`) || strings.HasPrefix(tag, `<a class="chip__remove"`) || strings.HasPrefix(tag, `<a class="view-header__reset"`) || strings.HasPrefix(tag, `<a class="display-menu__reverse"`) || strings.HasPrefix(tag, `<a class="switch`) || strings.HasPrefix(tag, `<a class="display-chip`) || strings.HasPrefix(tag, `<a class="display-menu__reset"`)
 				if allowed := strings.HasPrefix(tag, `<form class="issue__form"`) || tag == "<body" || opener || confirmLoad || filter; !allowed {
 					t.Errorf("%s: hx- attribute outside an issue form and the body: %s", path, tag)
 				}

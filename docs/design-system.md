@@ -290,8 +290,10 @@ hung request ends as a failure. Only the pick, unpick, priority and status forms
 attributes (`hx-boost`, `hx-target="closest section"`, `hx-swap="outerHTML"`,
 `hx-push-url="false"`, `hx-disabled-elt="find button"`,
 `hx-sync="closest section:replace"`): a new boosted part is a design decision, not a
-habit. The view header's filter values, chip remove links, Reset link and ordering
-links (the fields and the arrow) are the one boosted part that pushes its address (`hx-target="#list"`, `hx-push-url="true"`,
+habit. The view header's filter values, chip remove links, Reset link, ordering links
+(the fields and the arrow), switches, property chips and the display's Reset are the
+one boosted part that
+pushes its address (`hx-target="#list"`, `hx-push-url="true"`,
 `hx-sync="#list:replace"`): a filter is a place, not an action, so it goes into history
 and Back returns to the list as it was. An ordering is a place too.
 
@@ -493,8 +495,9 @@ name holds a comma cannot be filtered on. Made-up headers draw their controls di
 and their values and chips as text, never links.
 
 **Display.** The Display button opens a popover of labelled rows, the label muted
-on the left and its controls on the right; visible properties or grouping would be
-further rows, not new buttons. The Ordering row holds an arrow link, up for `asc` and
+on the left and its controls on the right, in sections divided by a thin line:
+Ordering, the toggles, and Display properties; grouping would be another section, not a
+new button. The Ordering row holds an arrow link, up for `asc` and
 down for `desc`, that reverses the direction, and a field button naming the field in
 effect that opens the list of fields (`display.go`), a popover nested in the Display
 popover and drawn as a filter's submenu, below its button. A field links to its own
@@ -502,10 +505,25 @@ direction; the field in effect has `aria-current`, a check and the dashed edge. 
 arrow's visually hidden name and title say the directions in words ("Soonest first;
 show latest first"). A link drops `page`, leaves `dir` out for the field's own
 direction and `order` out for priority, the default field, so the plain choice is the
-plain address (`?order=due`, `?dir=desc`). While the ordering is not the default the
-button carries a dot, a shape and not only a colour, and its name says the ordering
-("Display, ordered by Due date, soonest first"). Filter, chip, Reset, paging and
-search links keep `order` and `dir`.
+plain address (`?order=due`, `?dir=desc`).
+
+The toggles, Show sub-issues and Show snoozed (on the views with a snoozed default),
+are switches: links drawn as a track and knob, the knob's side and the name ("Show
+snoozed: off") saying the state. They are `subissues` and `snoozed`, `show` or `hide`,
+left out at the view's default. Display properties is a chip per row property in
+`display.go`'s table: a shown one has a solid edge, a hidden one a dashed edge and muted
+text, and its visually hidden name says which ("Labels, shown"). A chip links to the
+properties in effect with its own added or taken out, as `props` in the table's order,
+`none` for the empty set, left out at the view's defaults. A row draws only the
+properties in effect (`newIssueRow` takes them); the details rows have always shown keep
+their order and the others follow. The title and the actions always show.
+
+While anything in the popover differs from the view's defaults the button carries a
+dot, a shape and not only a colour, and its name says what ("Display, ordered by Due
+date, soonest first, sub-issues hidden"), and the popover ends with a Reset link that
+drops them all and keeps the filters and search, as the filters' Reset keeps the
+display. Filter, chip, Reset, ordering, toggle, property, paging and search links keep
+every one of these parameters.
 These molecules use text on surface, controls on control, and the existing focus
 ring. They wrap on narrow screens and require no script. Same-origin GET forms
 are allowed by the page policy; framing remains forbidden, and the only scripts are

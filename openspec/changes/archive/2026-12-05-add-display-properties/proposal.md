@@ -9,6 +9,7 @@ The Display popover holds only the ordering, though a row can show far more than
 - **Show sub-issues.** A toggle that hides issues with a parent, so a view lists only top-level work. On by default on every view.
 - **Show snoozed.** A toggle that lists snoozed issues with the rest: off by default on Backlog and Someday, which hide them now, and on by default on Issues, which lists them now. Today lists its picks as now and offers no toggle.
 - The two toggles are carried in the URL too and kept by every link the view draws; the Display button's mark shows while a toggle, the ordering or the properties differ from the view's defaults.
+- **Reset display.** While anything in the Display popover differs from the view's defaults, the popover ends with a Reset link, as Linear's does, that puts the ordering, toggles and properties back and keeps the filters and search.
 - **Defaults unchanged.** With none of the new parameters, every view lists and draws its rows exactly as it does now.
 - **Later.** Grouping, with each group capped and a link to see all of it, no paging in a grouped view, and Issues as an always-grouped overview rather than a paged list, are a later change, recorded on the roadmap.
 

@@ -27,7 +27,7 @@ The Display popover SHALL hold, after the Ordering row, a section labelled "Disp
 | Closed | `closed` | the day it was closed, when it is done or dropped; offered on Issues only | none |
 | Source | `source` | where it was captured, as text | none |
 
-A row SHALL always show its title and its actions, and SHALL show each property in effect, and no other, in the order of the table, the details among them in one line as rows show them now. With a view's default properties every row SHALL be drawn exactly as before this change.
+A row SHALL always show its title and its actions, and SHALL show each property in effect, and no other: its id and glyphs where rows show them now, and its details in one line, those rows show now in their present order and the others after them in the order of the table. With a view's default properties every row SHALL be drawn exactly as before this change.
 
 #### Scenario: A property turned off
 - **WHEN** `/backlog` is requested with every default property but Due date
@@ -95,6 +95,17 @@ Each parameter SHALL be accepted at most once on the views that offer it; anothe
 #### Scenario: Links keep a toggle
 - **WHEN** `/backlog?subissues=hide&priority=high` is requested
 - **THEN** its filter, chip, Reset and ordering links carry `subissues=hide`, and the Display button carries its mark
+
+### Requirement: Reset display
+While the ordering, a toggle or the properties differ from the view's defaults, the Display popover SHALL end with a Reset link leading to the view's path with `order`, `dir`, `subissues`, `snoozed`, `props` and `page` left out and every filter and `q` kept, as the filters' Reset keeps the display. The link SHALL be boosted as the ordering links are, leaving the Display popover open after the swap. While the display is the view's default, there SHALL be no Reset in the popover.
+
+#### Scenario: Back to the default display
+- **WHEN** `/backlog?dir=desc&order=due&page=2&priority=high&props=id,due&subissues=hide` is requested
+- **THEN** the Display popover ends with a Reset link to `/backlog?priority=high`
+
+#### Scenario: Nothing to reset
+- **WHEN** `/backlog?priority=high` is requested
+- **THEN** the Display popover holds no Reset link
 
 ### Requirement: Display properties design example
 The design page's Display example SHALL draw the toggles and the Display properties section with their chips and switches drawn without links, so nothing on the design page leads to a real view.

@@ -241,6 +241,9 @@ func TestDisplayDesignExample(t *testing.T) {
 	if !strings.Contains(example, `class="display-menu display-menu--static"`) || len(r.Fields) != 6 || r.Current != "Due date" || r.Reverse != "Soonest first; show latest first" {
 		t.Errorf("the design page's Display example: %+v\n%s", r, example)
 	}
+	if _, name := switchLink(example, "Show snoozed"); name == "" || len(chipLinks(example)) != 21 {
+		t.Errorf("the design page's Display example lacks the switches or the chips: %s", example)
+	}
 	if strings.Contains(example, "<a ") || strings.Contains(example, "popovertarget") {
 		t.Error("a made-up ordering is a link or opens a popover")
 	}

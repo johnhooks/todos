@@ -62,6 +62,9 @@ type issueRow struct {
 	// browser back. Inert draws the actions disabled, for made-up issues.
 	Return string
 	Inert  bool
+	// HideID, HideStatus and HidePriority leave out a part whose property is
+	// off, so a row the design page makes up shows them all.
+	HideID, HideStatus, HidePriority bool
 }
 
 // detail is one of a row's details. Kind marks it waiting or alert, and a
@@ -70,6 +73,8 @@ type detail struct {
 	Text  string
 	Kind  string
 	Color store.ProjectColor
+	// prop is the property that shows it.
+	prop string
 }
 
 type linkRow struct {
@@ -104,7 +109,7 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 		d, err := p.svc.GetIssue(r.Context(), is.ID)
 		// The list and detail reads are not one snapshot. Closing, snoozing
 		// or unpicking clears TodaySince; leave those out too.
-		if errors.Is(err, errs.IssueNotFound) || err == nil && (!d.DeletedAt.IsZero() || !at.holds(d, data.Day) || !f.allows(d.Status)) {
+		if errors.Is(err, errs.IssueNotFound) || err == nil && (!d.DeletedAt.IsZero() || !at.holds(d, data.Day) || !f.keeps(d, data.Day)) {
 			continue
 		}
 		if err != nil {
@@ -121,7 +126,7 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 			}
 			colors[d.ProjectID] = proj.Color
 		}
-		data.Issues = append(data.Issues, newIssueRow(d, now, colors[d.ProjectID]))
+		data.Issues = append(data.Issues, newIssueRow(d, now, colors[d.ProjectID], f.Shows))
 	}
 	for i := range data.Issues {
 		data.Issues[i].Return = r.URL.RequestURI()
@@ -133,38 +138,53 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 	render(w, r, http.StatusOK, todayPage(data))
 }
 
-// newIssueRow is d as a row on now's day. A doing issue's details start with
+// newIssueRow is d as a row on now's day with only the parts and details shows
+// lets through, in the properties' order. A doing issue's details start with
 // since when it has been doing.
-func newIssueRow(d store.IssueDetail, now time.Time, color store.ProjectColor) issueRow {
-	row := issueRow{ID: d.ID, Title: d.Title, Notes: d.Notes, Status: d.Status, Doing: d.Status == store.StatusDoing,
-		Details: details(d.Issue, now.Format(time.DateOnly), color)}
-	if !d.DoingSince.IsZero() {
-		row.Details = append([]detail{{Text: "doing since " + since(d.DoingSince, now)}}, row.Details...)
+func newIssueRow(d store.IssueDetail, now time.Time, color store.ProjectColor, shows func(string) bool) issueRow {
+	row := issueRow{ID: d.ID, Title: d.Title, Status: d.Status, Doing: d.Status == store.StatusDoing,
+		HideID: !shows("id"), HideStatus: !shows("status"), HidePriority: !shows("priority")}
+	if !d.DoingSince.IsZero() && shows("doing") {
+		row.Details = append(row.Details, detail{Text: "doing since " + since(d.DoingSince, now)})
+	}
+	for _, dt := range details(d, now, color) {
+		if shows(dt.prop) {
+			row.Details = append(row.Details, dt)
+		}
 	}
 	if d.Priority != store.PriorityNone {
 		row.Priority = d.Priority
 	}
 	row.Pickable = d.TodaySince == "" && (d.Status == store.StatusOpen || d.Status == store.StatusWaiting)
 	row.Unpickable = d.TodaySince != "" && d.Status != store.StatusDoing
-	for _, l := range d.Links {
-		lr := linkRow{Ref: l.Ref}
-		if l.Kind != links.File {
-			lr.URL = l.URL
+	if shows("links") {
+		for _, l := range d.Links {
+			lr := linkRow{Ref: l.Ref}
+			if l.Kind != links.File {
+				lr.URL = l.URL
+			}
+			row.Links = append(row.Links, lr)
 		}
-		row.Links = append(row.Links, lr)
+	}
+	if shows("notes") {
+		row.Notes = d.Notes
 	}
 	return row
 }
 
 // details are the command line's, in its order, with its status column as
-// waiting. A pick's day shows only once it has carried over. Waiting is marked
-// as waiting, and what needs attention, an overdue due date or a blocker, as
-// alert.
-func details(is store.Issue, today string, color store.ProjectColor) []detail {
+// waiting, then the ones only a page shows: what it blocks, and the
+// properties no row showed before. A pick's day shows only once it has carried
+// over. Waiting is marked as waiting, and what needs attention, an overdue due
+// date, a blocker or what it blocks, as alert. Each carries the property that
+// shows it.
+func details(is store.IssueDetail, now time.Time, color store.ProjectColor) []detail {
+	today := now.Format(time.DateOnly)
+	day := func(t time.Time) string { return t.In(now.Location()).Format(time.DateOnly) }
 	var d []detail
-	add := func(cond bool, kind, format string, args ...any) {
+	add := func(cond bool, prop, kind, format string, args ...any) {
 		if cond {
-			d = append(d, detail{Text: fmt.Sprintf(format, args...), Kind: kind})
+			d = append(d, detail{Text: fmt.Sprintf(format, args...), Kind: kind, prop: prop})
 		}
 	}
 	due := ""
@@ -175,16 +195,27 @@ func details(is store.Issue, today string, color store.ProjectColor) []detail {
 	for i, id := range is.BlockedBy {
 		blockers[i] = strconv.FormatInt(id, 10)
 	}
-	add(is.Status == store.StatusWaiting && len(is.WaitingOn) == 0, "waiting", "waiting")
-	add(is.DueOn != "", due, "due %s", is.DueOn)
-	add(len(is.WaitingOn) > 0, "waiting", "waiting on %s", names(is.WaitingOn))
-	add(len(is.OwedTo) > 0, "", "owed to %s", names(is.OwedTo))
-	add(is.TodaySince != "" && is.TodaySince < today, "", "picked %s", is.TodaySince)
+	add(is.Status == store.StatusWaiting && len(is.WaitingOn) == 0, "waiting", "waiting", "waiting")
+	add(is.DueOn != "", "due", due, "due %s", is.DueOn)
+	add(len(is.WaitingOn) > 0, "waiting", "waiting", "waiting on %s", names(is.WaitingOn))
+	add(len(is.OwedTo) > 0, "owed", "", "owed to %s", names(is.OwedTo))
+	add(is.TodaySince != "" && is.TodaySince < today, "picked", "", "picked %s", is.TodaySince)
 	if is.ProjectName != "" {
-		d = append(d, detail{Text: "project " + is.ProjectName, Color: color})
+		d = append(d, detail{Text: "project " + is.ProjectName, Color: color, prop: "project"})
 	}
-	add(len(is.Labels) > 0, "", "labels %s", strings.Join(is.Labels, " "))
-	add(len(blockers) > 0, "alert", "blocked by %s", strings.Join(blockers, " "))
+	add(len(is.Labels) > 0, "labels", "", "labels %s", strings.Join(is.Labels, " "))
+	add(len(blockers) > 0, "blockers", "alert", "blocked by %s", strings.Join(blockers, " "))
+	for _, rel := range is.Relations {
+		add(rel.Kind == store.RelationBlocks, "blocks", "alert", "blocks %d: %s", rel.IssueID, rel.Title)
+	}
+	add(is.SubIssueCount > 0, "subissues", "", "sub-issues %d/%d", is.SubIssueClosedCount, is.SubIssueCount)
+	add(is.CommentCount == 1, "comments", "", "1 comment")
+	add(is.CommentCount > 1, "comments", "", "%d comments", is.CommentCount)
+	add(is.SnoozedUntil > today, "snoozed", "", "snoozed until %s", is.SnoozedUntil)
+	add(!is.CreatedAt.IsZero(), "created", "", "created %s", day(is.CreatedAt))
+	add(!is.UpdatedAt.IsZero(), "updated", "", "updated %s", day(is.UpdatedAt))
+	add(!is.ClosedAt.IsZero(), "closed", "", "closed %s", day(is.ClosedAt))
+	add(is.Source != "", "source", "", "source %s", is.Source)
 	return d
 }
 

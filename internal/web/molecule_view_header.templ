@@ -178,7 +178,7 @@ templ filterValueBody(param string, v menuValue) {
 // ordering is not the view's default, and names the ordering in its text.
 templ displayButton(h headerData) {
 	<button
-		class={ "tool", templ.KV("tool--set", h.Reordered) }
+		class={ "tool", templ.KV("tool--set", h.Changed) }
 		type="button"
 		if h.Inert {
 			disabled
@@ -244,6 +244,59 @@ templ displaySections(h headerData, static bool) {
 			</div>
 		}
 	</div>
+	<div class="display-menu__section">
+		for _, t := range h.Toggles {
+			<div class="display-menu__row">
+				<span class="display-menu__label">{ t.Name }</span>
+				if static {
+					<span class={ "switch", templ.KV("switch--on", t.On) } title={ switchName(t) }>
+						<span class="switch__knob"></span>
+						<span class="tool__name">{ switchName(t) }</span>
+					</span>
+				} else {
+					<a class={ "switch", templ.KV("switch--on", t.On) } href={ templ.SafeURL(t.Href) } title={ switchName(t) } { filterLink()... }>
+						<span class="switch__knob"></span>
+						<span class="tool__name">{ switchName(t) }</span>
+					</a>
+				}
+			</div>
+		}
+	</div>
+	<div class="display-menu__section">
+		<div class="display-menu__row">
+			<span class="display-menu__label">Display properties</span>
+		</div>
+		<ul class="display-chips">
+			for _, c := range h.Props {
+				<li>
+					if static {
+						<span class={ "display-chip", templ.KV("display-chip--on", c.On) }>
+							@displayChipBody(c)
+						</span>
+					} else {
+						<a class={ "display-chip", templ.KV("display-chip--on", c.On) } href={ templ.SafeURL(c.Href) } { filterLink()... }>
+							@displayChipBody(c)
+						</a>
+					}
+				</li>
+			}
+		</ul>
+	</div>
+	if h.DisplayReset != "" {
+		<div class="display-menu__section display-menu__row">
+			if static {
+				<span class="display-menu__reset">Reset</span>
+			} else {
+				<a class="display-menu__reset" href={ templ.SafeURL(h.DisplayReset) } { filterLink()... }>Reset</a>
+			}
+		</div>
+	}
+}
+
+// displayChipBody is a chip's name, and whether it is shown in words for a
+// screen reader, since its edge says so only to sight.
+templ displayChipBody(c displayChip) {
+	{ c.Name }<span class="tool__name">{ chipState(c) }</span>
 }
 
 templ displayFields(d displayData, static bool) {

@@ -23,11 +23,11 @@ There SHALL be four views, in this order:
 | View | Route | Locked filters | Default filters | Order |
 |---|---|---|---|---|
 | Today | `/today` | picked for today | none | Doing, then Next, as Today does now |
-| Backlog | `/backlog` | status open, not picked, not snoozed | none | the store's default |
-| Someday | `/someday` | status someday | none | the store's default |
-| Issues | `/issues` | none | status open, doing, waiting or someday | the store's default |
+| Backlog | `/backlog` | status open, not picked | not snoozed | the store's default |
+| Someday | `/someday` | status someday | not snoozed | the store's default |
+| Issues | `/issues` | none | status open, doing, waiting or someday; snoozed or not | the store's default |
 
-Today, Backlog and Someday SHALL keep the membership, order, grouping, paging, rows and actions they had before this change. Issues SHALL list snoozed issues as well as unsnoozed ones.
+Today, Backlog and Someday SHALL keep the membership, order, grouping, paging, rows and actions they had before this change. Issues SHALL list snoozed issues as well as unsnoozed ones. Backlog's and Someday's "not snoozed" and Issues' "snoozed or not" SHALL be the defaults the Show snoozed toggle of `view-display` replaces; no other parameter SHALL reach them.
 
 #### Scenario: Issues membership
 - **WHEN** open, open and picked, doing, waiting, snoozed open, someday, done, dropped and deleted issues exist and `/issues` is requested
@@ -36,6 +36,10 @@ Today, Backlog and Someday SHALL keep the membership, order, grouping, paging, r
 #### Scenario: Waiting without a pick is found
 - **WHEN** a waiting issue is not picked for today
 - **THEN** it is on no page but Issues, and Issues lists it
+
+#### Scenario: Snoozed is a default
+- **WHEN** an open issue snoozed until a later day exists and `/backlog` and `/backlog?snoozed=show` are requested
+- **THEN** the first does not list it and the second does
 
 ### Requirement: Issues page
 `GET /issues` SHALL show the Issues view with the heading "Issues", its matching total and the current page of at most 30 issues, with an empty state when none match, under the same filtering, paging, redirect and error rules as Backlog. Its rows SHALL be drawn as Backlog's rows are, with the same details, links, notes, priority button, status menu and copy context, and SHALL offer the pick action or the unpick action exactly where the issue's own state allows it, as on every page. Its list panel SHALL carry the `id` `list`, a request to it with `HX-Request: true` SHALL be answered with the panel alone as Backlog's is, and an action on one of its rows SHALL return to `/issues` with the request's query. Reading it SHALL record no history.
