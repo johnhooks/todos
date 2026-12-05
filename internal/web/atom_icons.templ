@@ -35,6 +35,10 @@ var icons = map[string]templ.Component{
 	"circle-x":                        iconCircleX(),
 	"copy":                            iconCopy(),
 	"list-filter":                     iconListFilter(),
+	"sliders-horizontal":              iconSlidersHorizontal(),
+	"arrow-up-narrow-wide":            iconArrowUpNarrowWide(),
+	"arrow-down-wide-narrow":          iconArrowDownWideNarrow(),
+	"chevron-down":                    iconChevronDown(),
 	"minus":                           iconMinus(),
 	"chart-no-axes-column-increasing": iconChartNoAxesColumnIncreasing(),
 	"square-exclamation-point":        iconSquareExclamationPoint(),
@@ -96,10 +100,28 @@ templ iconCircleX() {
 	<svg class="icon icon--circle-x" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m15 9-6 6"></path><path d="m9 9 6 6"></path></svg>
 }
 
-// iconListFilter is the view header's Filter button, iconChevronRight a field
-// that opens a submenu, and iconX a chip's remove link.
+// iconListFilter is the view header's Filter button, iconSlidersHorizontal its
+// Display button, the arrows the ordering's direction, iconChevronRight a
+// field that opens a submenu, iconChevronDown a button that opens a list, and
+// iconX a chip's remove link.
 templ iconListFilter() {
 	<svg class="icon icon--list-filter" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5h20"></path><path d="M6 12h12"></path><path d="M9 19h6"></path></svg>
+}
+
+templ iconSlidersHorizontal() {
+	<svg class="icon icon--sliders-horizontal" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></svg>
+}
+
+templ iconArrowUpNarrowWide() {
+	<svg class="icon icon--arrow-up-narrow-wide" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 8 4-4 4 4"></path><path d="M7 4v16"></path><path d="M11 12h4"></path><path d="M11 16h7"></path><path d="M11 20h10"></path></svg>
+}
+
+templ iconArrowDownWideNarrow() {
+	<svg class="icon icon--arrow-down-wide-narrow" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 4 4 4-4"></path><path d="M7 20V4"></path><path d="M11 4h10"></path><path d="M11 8h7"></path><path d="M11 12h4"></path></svg>
+}
+
+templ iconChevronDown() {
+	<svg class="icon icon--chevron-down" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
 }
 
 templ iconChevronRight() {

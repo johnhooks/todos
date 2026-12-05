@@ -219,10 +219,10 @@ func TestBoostedForms(t *testing.T) {
 		}
 	})
 
-	t.Run("Filter links push their address", func(t *testing.T) {
+	t.Run("Filter and ordering links push their address", func(t *testing.T) {
 		want := []string{`hx-boost="true"`, `hx-target="#list"`, `hx-swap="outerHTML"`, `hx-push-url="true"`, `hx-sync="#list:replace"`}
 		body := s.get("/backlog?priority=high").body
-		for _, class := range []string{"filter-sub__value", "chip__remove", "view-header__reset"} {
+		for _, class := range []string{"filter-sub__value", "chip__remove", "view-header__reset", "display-menu__reverse"} {
 			link := regexp.MustCompile(`<a class="` + class + `"[^>]*>`).FindString(body)
 			for _, w := range want {
 				if !strings.Contains(link, w) {
@@ -240,7 +240,7 @@ func TestBoostedForms(t *testing.T) {
 				tag := body[start:m[0]]
 				confirmLoad := strings.HasPrefix(tag, `<button class="status-menu__choice"`)
 				opener := path == "/design" && strings.HasPrefix(tag, `<button class="design__button"`)
-				filter := strings.HasPrefix(tag, `<a class="filter-sub__value"`) || strings.HasPrefix(tag, `<a class="chip__remove"`) || strings.HasPrefix(tag, `<a class="view-header__reset"`)
+				filter := strings.HasPrefix(tag, `<a class="filter-sub__value"`) || strings.HasPrefix(tag, `<a class="chip__remove"`) || strings.HasPrefix(tag, `<a class="view-header__reset"`) || strings.HasPrefix(tag, `<a class="display-menu__reverse"`)
 				if allowed := strings.HasPrefix(tag, `<form class="issue__form"`) || tag == "<body" || opener || confirmLoad || filter; !allowed {
 					t.Errorf("%s: hx- attribute outside an issue form and the body: %s", path, tag)
 				}

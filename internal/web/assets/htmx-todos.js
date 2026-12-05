@@ -38,16 +38,72 @@ function failed(elt, verb) {
 // so nothing is painted in between.
 let keptScroll = null;
 
+// A choice in the filter or Display popover swaps in a new view header, which
+// takes the open popovers with it. They are noted before the swap and opened
+// again as soon as the new header is in, in the same task, so no frame shows
+// them closed; each keeps its button as its anchor. htmx focuses the panel
+// after that, so focus goes back to the same choice once the swap settles, and
+// several choices can be made in a row.
+let keptPopovers = null;
+
+function notePopovers() {
+  const open = [...document.querySelectorAll("#view-header :popover-open")];
+  if (open.length === 0) return null;
+  const active = document.activeElement;
+  const within = open.findLast((p) => p.contains(active));
+  return {
+    ids: open.map((p) => p.id),
+    focus: within && { id: within.id, index: [...within.querySelectorAll("a[href], button")].indexOf(active) },
+  };
+}
+
+function reopenPopovers(kept) {
+  // In document order, so a menu opens before the submenu nested in it.
+  for (const id of kept.ids) {
+    const popover = document.getElementById(id);
+    const button = document.querySelector(`[popovertarget="${id}"]`);
+    if (popover && button && !popover.matches(":popover-open")) {
+      // The browser returns focus on Escape to what had it when a popover
+      // opened, so that is its button, as when the button opened it; a nested
+      // one returns none, so the listener below puts it there too.
+      button.focus({ preventScroll: true });
+      popover.showPopover({ source: button });
+      // Its own opening sends a toggle too, so only a close removes this.
+      const closed = (evt) => {
+        if (evt.newState !== "closed") return;
+        popover.removeEventListener("toggle", closed);
+        const lost = document.activeElement === document.body || popover.contains(document.activeElement);
+        if (lost && button.isConnected) button.focus({ preventScroll: true });
+      };
+      popover.addEventListener("toggle", closed);
+    }
+  }
+}
+
+function focusChoice(kept) {
+  const popover = kept.focus && document.getElementById(kept.focus.id);
+  const choice = popover && popover.matches(":popover-open") && popover.querySelectorAll("a[href], button")[kept.focus.index];
+  if (choice) choice.focus({ preventScroll: true });
+}
+
 htmx.defineExtension("todos", {
   // Returning false would cancel the event, so nothing is returned.
   onEvent(name, evt) {
     if (name === "htmx:sendError" || name === "htmx:timeout") failed(evt.target, evt.detail.requestConfig.verb);
-    if (name === "htmx:beforeSwap") keptScroll = window.scrollY;
+    if (name === "htmx:beforeSwap") {
+      keptScroll = window.scrollY;
+      keptPopovers = notePopovers();
+    }
     if (name === "htmx:afterSwap" && keptScroll !== null && evt.target.hasAttribute("autofocus")) {
       const y = keptScroll;
       evt.target.addEventListener("focus", () => window.scrollTo(0, y), { once: true });
     }
-    if (name === "htmx:afterSettle") keptScroll = null;
+    if (name === "htmx:afterSwap" && keptPopovers && evt.target.id === "view-header") reopenPopovers(keptPopovers);
+    if (name === "htmx:afterSettle") {
+      keptScroll = null;
+      if (keptPopovers) focusChoice(keptPopovers);
+      keptPopovers = null;
+    }
   },
   // hx-swap="modal" with hx-target at the dock: the server's dialog goes in the
   // dock and opens as a modal, so no dialog needs script of its own. showModal

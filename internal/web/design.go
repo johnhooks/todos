@@ -28,7 +28,9 @@ type designData struct {
 	Doing      todayData
 	// Filters is a header with its menu open and chips naming a deleted and
 	// a missing project.
-	Filters     headerData
+	Filters headerData
+	// Display is a header ordered by due date with its Display popover open.
+	Display     headerData
 	Empty       todayData
 	Problem     problemData
 	Notice      noticeData
@@ -167,6 +169,7 @@ func (p *pages) designData() designData {
 		Picked:      todayData{Day: today},
 		Doing:       todayData{Day: today, Header: todayHeader(today)},
 		Filters:     designHeader("/backlog", "priority=urgent,high&project=1,2,9", "priority"),
+		Display:     designDisplay("/issues", "order=due", true),
 		Empty:       todayData{Day: today},
 		Problem:     problemData{Title: "Not found", Message: "Nothing is at /example."},
 		Notice:      noticeData{Title: "Could not reach the server", Message: "The change was not sent. The issue may not have been updated.", Retry: true, Open: true},
@@ -328,6 +331,14 @@ func designHeader(path, raw, open string) headerData {
 	f := must(parseFilters(raw, at))
 	h := f.header(at.Name, "", designOptions)
 	h.Live, h.Inert, h.OpenField = false, true, open
+	return h
+}
+
+// designDisplay is a made-up view's header with its Display popover drawn open
+// in the flow when open is set.
+func designDisplay(path, raw string, open bool) headerData {
+	h := designHeader(path, raw, "")
+	h.OpenDisplay = open
 	return h
 }
 

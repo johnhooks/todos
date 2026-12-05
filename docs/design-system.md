@@ -290,10 +290,10 @@ hung request ends as a failure. Only the pick, unpick, priority and status forms
 attributes (`hx-boost`, `hx-target="closest section"`, `hx-swap="outerHTML"`,
 `hx-push-url="false"`, `hx-disabled-elt="find button"`,
 `hx-sync="closest section:replace"`): a new boosted part is a design decision, not a
-habit. The view header's filter values, chip remove links and Reset link are the
-one boosted part that pushes its address (`hx-target="#list"`, `hx-push-url="true"`,
+habit. The view header's filter values, chip remove links, Reset link and ordering
+links (the fields and the arrow) are the one boosted part that pushes its address (`hx-target="#list"`, `hx-push-url="true"`,
 `hx-sync="#list:replace"`): a filter is a place, not an action, so it goes into history
-and Back returns to the list as it was.
+and Back returns to the list as it was. An ordering is a place too.
 
 **Fragments.** A list panel is one component (`todayPanel`, `workListPanel`), a single
 `section` that the page embeds, with `tabindex="-1"` so it can take focus. A request
@@ -305,17 +305,23 @@ pick that empties it lands on the page before.
 
 A fragment (`todayFragment`, `workListFragment`, `problemFragment`) is the panel with
 `autofocus`, which htmx moves focus to when it is swapped in, then, for a list, the
-view header with `hx-swap-oob="true"`, so the chips and the filter menu's marks follow
-every swap, and then
+view header with `hx-swap-oob="true"`, so the chips, the filter menu's marks and the
+Display button's mark follow every swap, and then
 `<p id="swap-status" hx-swap-oob="innerHTML">` with the bar's name and count ("Backlog,
 31 found") or the error's title, which htmx puts into the layout's `role="status"`
 region. The page's own panel carries neither, or a load would focus the panel and skip
 the menu. So a fragment is the page's panel plus `autofocus` and those elements; no
-script moves focus or writes the announcement. htmx focuses without `preventScroll`,
+script focuses the panel or writes the announcement. htmx focuses without `preventScroll`,
 and the browser scrolls a panel taller than the window up to its top, which would
 push the view header off screen; the `todos` extension notes the scroll before a swap
 and, from its `onEvent`, gives the swapped panel a one-time focus listener that puts it
-back, in the same task as the focus, so the page does not move. The same words twice (a priority change
+back, in the same task as the focus, so the page does not move. It also notes which
+of the header's popovers were open, and the choice that had focus, and opens them again
+as soon as the new header is in, before the next paint, each anchored to its button,
+with focus back on the choice once the swap settles; this is the
+one place our script moves focus after a swap. Each button is focused just before its
+popover opens, so Escape returns focus to it, and a reopened popover puts focus on its
+button when it closes with focus inside it. The same words twice (a priority change
 leaves the count alone) may not be read again. A fragment ends with one more element,
 an empty `<div id="modal" hx-swap-oob="true">` (`clearModal`), that replaces the
 page's modal dock, so a panel swapped in by a confirmed action takes the dialog that
@@ -464,7 +470,12 @@ page.
 **View header.** Every view has a header above its panel (`viewHeader`, with the id
 `view-header`): a bar with the view's name, and Today's day, that lines up with the
 menu's header bar, and a tools row that stays even when nothing is filtered, holding
-the search box, the chips and Reset on the left and the Filter button on the right.
+the search box, the chips and Reset on the left and the Filter and Display buttons
+on the right, all a control high. The buttons are drawn as the issue actions: a thin line,
+a muted icon at their size that turns to the text colour when pointed at, and a row's
+height to touch; a chip's remove link is muted the same way. The buttons are inline, so
+a menu the design page draws open in the flow goes below both. A choice in a popover
+leaves it open, so several can be made in a row.
 The panel keeps the count, the rows and the paging. The search box is a GET form that
 carries the other parameters as hidden fields and starts again at page 1.
 
@@ -480,6 +491,21 @@ per field, values comma-separated (`?priority=urgent,high&label=review`); a valu
 unescaped before it is split, since a form sends a comma escaped, so a label whose
 name holds a comma cannot be filtered on. Made-up headers draw their controls disabled
 and their values and chips as text, never links.
+
+**Display.** The Display button opens a popover of labelled rows, the label muted
+on the left and its controls on the right; visible properties or grouping would be
+further rows, not new buttons. The Ordering row holds an arrow link, up for `asc` and
+down for `desc`, that reverses the direction, and a field button naming the field in
+effect that opens the list of fields (`display.go`), a popover nested in the Display
+popover and drawn as a filter's submenu, below its button. A field links to its own
+direction; the field in effect has `aria-current`, a check and the dashed edge. The
+arrow's visually hidden name and title say the directions in words ("Soonest first;
+show latest first"). A link drops `page`, leaves `dir` out for the field's own
+direction and `order` out for priority, the default field, so the plain choice is the
+plain address (`?order=due`, `?dir=desc`). While the ordering is not the default the
+button carries a dot, a shape and not only a colour, and its name says the ordering
+("Display, ordered by Due date, soonest first"). Filter, chip, Reset, paging and
+search links keep `order` and `dir`.
 These molecules use text on surface, controls on control, and the existing focus
 ring. They wrap on narrow screens and require no script. Same-origin GET forms
 are allowed by the page policy; framing remains forbidden, and the only scripts are

@@ -3,7 +3,8 @@ package web
 import "todos/internal/store"
 
 // viewHeader is the view's header above its panel: the bar with its name, and
-// the tools row with the search box, the chips, Reset and the Filter button.
+// the tools row with the search box, the chips, Reset and the Filter and
+// Display buttons.
 // A fragment sends it again out of band, so its chips and marks follow the
 // list.
 templ viewHeader(h headerData, oob bool) {
@@ -42,7 +43,10 @@ templ viewHeader(h headerData, oob bool) {
 				}
 			}
 			<div class="view-header__actions">
-				@filterPopover(h)
+				@filterButton(h)
+				@displayButton(h)
+				@filterMenu(h)
+				@displayMenu(h)
 			</div>
 		</div>
 	</div>
@@ -71,10 +75,8 @@ templ filterChip(c chipData, inert bool) {
 	</li>
 }
 
-// filterPopover is the Filter button and its menu of fields, each opening a
-// submenu nested in it, so opening one keeps the menu open. Made-up headers
-// draw the button disabled, and the design page's draws the menu open.
-templ filterPopover(h headerData) {
+// filterButton opens the filter menu. Made-up headers draw it disabled.
+templ filterButton(h headerData) {
 	if h.Inert {
 		<button class="tool" type="button" title="Filter" disabled>
 			@iconListFilter()
@@ -86,6 +88,12 @@ templ filterPopover(h headerData) {
 			<span class="tool__name">Filter</span>
 		</button>
 	}
+}
+
+// filterMenu is the menu of fields, each opening a submenu nested in it, so
+// opening one keeps the menu open. The design page's header draws it open, in
+// the flow after both buttons.
+templ filterMenu(h headerData) {
 	if !h.Inert {
 		<div class="filter-menu" id="filter-menu" popover>
 			@filterFields(h, false)
@@ -164,4 +172,109 @@ templ filterValueBody(param string, v menuValue) {
 			}
 	}
 	<span class="filter-sub__name">{ v.Name }</span>
+}
+
+// displayButton opens the Display popover. It carries a mark while the
+// ordering is not the view's default, and names the ordering in its text.
+templ displayButton(h headerData) {
+	<button
+		class={ "tool", templ.KV("tool--set", h.Reordered) }
+		type="button"
+		if h.Inert {
+			disabled
+		} else {
+			popovertarget="display-menu"
+		}
+		title={ h.displayName() }
+	>
+		@iconSlidersHorizontal()
+		<span class="tool__name">{ h.displayName() }</span>
+	</button>
+}
+
+// displayMenu is the Display popover, in sections; Ordering is the only one so
+// far.
+templ displayMenu(h headerData) {
+	if !h.Inert {
+		<div class="display-menu" id="display-menu" popover>
+			@displaySections(h, false)
+		</div>
+	} else if h.OpenDisplay {
+		<div class="display-menu display-menu--static">
+			@displaySections(h, true)
+		</div>
+	}
+}
+
+// displaySections is the popover's rows, labelled on the left with their
+// controls on the right. Ordering's field button opens the list of fields, a
+// popover nested in this one as a filter's submenu is, and the arrow beside it
+// reverses the direction.
+templ displaySections(h headerData, static bool) {
+	<div class="display-menu__section">
+		<div class="display-menu__row">
+			<span class="display-menu__label">Ordering</span>
+			if static {
+				<span class="display-menu__reverse" title={ h.Display.reverseName() }>
+					@directionIcon(h.Display.Desc)
+					<span class="tool__name">{ h.Display.reverseName() }</span>
+				</span>
+				<span class="display-menu__field">
+					{ h.Display.Field }
+					@iconChevronDown()
+				</span>
+			} else {
+				<a class="display-menu__reverse" href={ templ.SafeURL(h.Display.ReverseHref) } title={ h.Display.reverseName() } { filterLink()... }>
+					@directionIcon(h.Display.Desc)
+					<span class="tool__name">{ h.Display.reverseName() }</span>
+				</a>
+				<button class="display-menu__field" type="button" popovertarget="display-order">
+					{ h.Display.Field }
+					@iconChevronDown()
+				</button>
+			}
+		</div>
+		if !static {
+			<div class="filter-sub display-sub" id="display-order" popover>
+				@displayFields(h.Display, false)
+			</div>
+		} else {
+			<div class="filter-sub filter-sub--static display-sub--static">
+				@displayFields(h.Display, true)
+			</div>
+		}
+	</div>
+}
+
+templ displayFields(d displayData, static bool) {
+	<ul class="filter-sub__values">
+		for _, c := range d.Fields {
+			<li>
+				if static {
+					<span class="filter-sub__value" aria-current?={ c.Current }>
+						@displayFieldBody(c)
+					</span>
+				} else {
+					<a class="filter-sub__value" href={ templ.SafeURL(c.Href) } aria-current?={ c.Current } { filterLink()... }>
+						@displayFieldBody(c)
+					</a>
+				}
+			</li>
+		}
+	</ul>
+}
+
+templ displayFieldBody(c displayChoice) {
+	<span class="filter-sub__check">
+		@iconCheck()
+	</span>
+	<span class="filter-sub__name">{ c.Name }</span>
+}
+
+templ directionIcon(desc bool) {
+	if desc {
+		@iconArrowDownWideNarrow()
+	} else {
+		@iconArrowUpNarrowWide()
+	}
 }

@@ -721,8 +721,8 @@ body {
   color: var(--color-text);
 }
 
-/* Its parts are all one row high, the search box, the chips, Reset and the
-   Filter button, so they line up; the design page's menu drawn open in the
+/* Its parts are all one control high, the search box, the chips, Reset and the
+   Filter and Display buttons, so they line up; the design page's menu drawn open in the
    flow then grows the row downwards only. */
 .view-header__tools {
   display: flex;
@@ -752,7 +752,7 @@ body {
 .view-search__input {
   box-sizing: border-box;
   width: 100%;
-  height: var(--row-height);
+  height: var(--control-height);
   padding: 0 var(--space-2);
   font: inherit;
   color: var(--color-text);
@@ -774,61 +774,105 @@ body {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  height: var(--row-height);
+  height: var(--control-height);
   padding-left: var(--space-2);
   border: var(--line) solid var(--color-line);
   border-radius: var(--radius-control);
   background: var(--color-view);
 }
 
-/* The remove link fills the chip's height, which keeps it 24px square to touch. */
+/* The remove link fills the chip's height and reaches a row's height to touch,
+   so it is 24px square at least; muted until it is pointed at, as the issue
+   actions are. */
 .chip__remove {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   align-self: stretch;
   min-width: 24px;
   padding: 0 var(--space-1);
+  color: var(--color-muted);
+}
+
+.chip__remove::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--control-height) - var(--row-height)) / 2) 0;
+}
+
+.chip__remove:hover,
+.chip__remove:focus-visible {
   color: var(--color-text);
 }
 
+/* The header's and its popovers' icons are the issue actions' size. */
 .chip__remove .icon {
-  width: 14px;
-  height: 14px;
+  width: calc(var(--icon-size) * 0.75);
+  height: calc(var(--icon-size) * 0.75);
 }
 
 .view-header__reset {
-  line-height: var(--row-height);
+  line-height: var(--control-height);
   color: var(--color-text);
 }
 
-/* The actions sit at the end of the row, after the chips wrap. */
+/* The actions sit at the end of the row, after the chips wrap. Their buttons
+   are inline, so a menu the design page draws open goes on the line below. */
 .view-header__actions {
   margin-left: auto;
 }
 
-.tool {
+/* The header's buttons and the Display popover's arrow are the issue actions:
+   a control's height, a thin line, a muted icon that turns to text when pointed
+   at, and a row's height to touch. */
+.tool,
+.display-menu__reverse {
+  position: relative;
   box-sizing: border-box;
-  display: flex;
+  display: inline-flex;
+  vertical-align: top;
   align-items: center;
   justify-content: center;
-  min-width: var(--row-height);
-  height: var(--row-height);
+  width: var(--control-height);
+  height: var(--control-height);
   margin: 0;
-  padding: 0 var(--space-1);
+  padding: 0;
   border: var(--line) solid var(--color-line);
   border-radius: var(--radius-control);
-  background: var(--color-control);
-  color: var(--color-text);
+  background: transparent;
+  color: var(--color-muted);
   cursor: pointer;
 }
 
-.tool .icon {
-  width: 16px;
-  height: 16px;
+.tool::after,
+.display-menu__reverse::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--control-height) - var(--row-height)) / 2);
 }
 
-.tool:disabled {
+.tool:hover,
+.tool:focus-visible,
+a.display-menu__reverse:hover,
+a.display-menu__reverse:focus-visible {
+  border-color: var(--color-muted);
+  color: var(--color-text);
+}
+
+.tool ~ .tool {
+  margin-left: var(--space-1);
+}
+
+.tool .icon {
+  width: calc(var(--icon-size) * 0.75);
+  height: calc(var(--icon-size) * 0.75);
+}
+
+/* Drawn for a made-up header: dashed, as a made-up issue's actions are. */
+.tool:disabled,
+span.display-menu__reverse {
+  border-style: dashed;
   cursor: default;
 }
 
@@ -924,8 +968,8 @@ body {
 
 .filter-menu__field .icon,
 .filter-sub__check .icon {
-  width: 14px;
-  height: 14px;
+  width: calc(var(--icon-size) * 0.75);
+  height: calc(var(--icon-size) * 0.75);
 }
 
 .filter-menu__field:hover,
@@ -956,6 +1000,112 @@ body {
 
 .filter-sub__value[aria-current] .filter-sub__check {
   visibility: visible;
+}
+
+/* A Display button whose view is not in its default order carries a dot, a
+   shape and not only a colour, so the ordering shows once the popover closes. */
+.tool--set::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* The Display popover is the filter menu's look, in sections of rows, each
+   labelled on the left with its controls on the right. Ordering's field button
+   opens the list of fields below it, a submenu as a filter's is, and the arrow
+   beside it reverses the direction. */
+.display-menu {
+  inset: auto;
+  min-width: 260px;
+  margin: 0;
+  padding: var(--space-1);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-view);
+  color: var(--color-text);
+}
+
+@supports (top: anchor(bottom)) {
+  .display-menu {
+    position-anchor: auto;
+    top: anchor(bottom);
+    right: anchor(right);
+    position-try-fallbacks: flip-block;
+  }
+
+  .display-sub {
+    top: anchor(bottom);
+    right: anchor(right);
+    position-try-fallbacks: flip-block;
+  }
+}
+
+.display-menu--static {
+  width: max-content;
+  max-width: 100%;
+  margin-top: var(--space-2);
+}
+
+.display-menu__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--row-height);
+  padding: var(--space-1) var(--space-2);
+}
+
+.display-menu__label {
+  margin-right: auto;
+  padding-right: var(--space-3);
+  color: var(--color-muted);
+}
+
+.display-menu__field {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: var(--control-height);
+  margin: 0;
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-control);
+  color: var(--color-text);
+  font: inherit;
+  text-decoration: none;
+}
+
+.display-menu__reverse .icon {
+  width: calc(var(--icon-size) * 0.75);
+  height: calc(var(--icon-size) * 0.75);
+}
+
+.display-menu__field {
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 120px;
+  padding: 0 var(--space-2);
+  cursor: pointer;
+}
+
+.display-menu__field .icon {
+  width: calc(var(--icon-size) * 0.75);
+  height: calc(var(--icon-size) * 0.75);
+  color: var(--color-muted);
+}
+
+.display-menu__field:disabled,
+span.display-menu__field {
+  cursor: default;
+}
+
+/* The design page draws the list open under the row. */
+.display-sub--static {
+  margin: 0 var(--space-2) var(--space-1) auto;
 }
 
 
