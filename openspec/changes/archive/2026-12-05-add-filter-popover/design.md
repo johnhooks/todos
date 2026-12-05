@@ -27,7 +27,13 @@ A field on which the view has a default filter accepts `all`, meaning no filter 
 
 ### Links built from the current filters
 
-Every value link, chip link and the Reset link is built from the request's parameters: toggle or set one value, drop `page`, keep everything else (`q` and, once `add-display-popover` adds them, the display parameters), encode with sorted keys; Reset drops the filter parameters and `q`. The same request therefore always draws the same links, which the tests can compare as text. The search box is a GET form in the bar carrying the other filters as hidden inputs, so searching keeps them.
+Every value link, chip link and the Reset link is built from the request's parameters: toggle or set one value, drop `page`, keep everything else (`q` and, once `add-display-popover` adds them, the display parameters), encode with sorted keys; Reset drops the filter parameters and `q`. The same request therefore always draws the same links, which the tests can compare as text. The search box is a GET form in the header carrying the other parameters as hidden inputs, so searching keeps them.
+
+### A header above the panel, refreshed out of band
+
+The view's name, and Today's day, move from the panel's bar to a header above the panel, whose header bar lines up with the menu's; under it a tools row holds the search box, the chips and Reset on the left and the Filter button on the right, and stays even when empty, so the controls do not jump when a filter is set. The panel keeps the count, the rows and the paging. Every swap still targets the panel; each fragment adds the header after it with `hx-swap-oob="true"`, as it already adds the status region and the modal dock, so a pick that empties a filter's matches, or a filter itself, leaves the chips and marks true. A full page draws the header in place.
+
+*Alternative: swap a container holding the header and the panel.* Every boosted form and the confirm target the panel today; widening the target would touch each of them, and the out-of-band header needs none to change.
 
 ### Nested native popovers
 
@@ -42,6 +48,14 @@ The value, chip and Reset links carry the pick forms' attributes with `hx-push-u
 ### Today reads the same parameters
 
 Today's definition offers status (open, doing, waiting) and every other field, and its handler builds its filters with the same parser, its locked `today` filter added, then splits Doing and Next as now. It rejects `page`. Today now loads projects, people and labels for its submenus, as the paged views already load projects and people for their selects.
+
+### Values split after unescaping
+
+A browser's GET form sends a comma escaped, so the search box's hidden `priority=urgent,high` arrives as `urgent%2Chigh`. The parser therefore unescapes a value and then splits it on commas, and links write commas plain. A label whose name holds a comma cannot be filtered on; every label so far is one word.
+
+### The scroll stays where it was
+
+htmx focuses the swapped panel's `autofocus` without `preventScroll`, and a panel taller than the window is scrolled up to its top, taking the header off screen. The `todos` extension notes the scroll before a swap and, on `htmx:afterSwap`, gives the new panel a one-time focus listener that puts it back; the browser sends focus after its focus scroll in the same task, so nothing is painted in between. The listener is the panel's, added from the extension's `onEvent`, so no behaviour sits in a listener on `document`. htmx still moves the focus, so no script of ours does.
 
 ## Risks / Trade-offs
 

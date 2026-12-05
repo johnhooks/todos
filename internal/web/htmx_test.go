@@ -123,8 +123,15 @@ func TestListFragments(t *testing.T) {
 			if !strings.Contains(full.body, strings.Replace(panel, " autofocus", "", 1)) || !strings.Contains(panel, ` tabindex="-1" autofocus>`) {
 				t.Errorf("%s: the panel is not the page's own with autofocus", tt.path)
 			}
-			if want := `<p id="swap-status" hx-swap-oob="innerHTML">` + tt.said + `</p>` + clearDock; after != want {
-				t.Errorf("%s: after the panel %q, want %q", tt.path, after, want)
+			// The header follows the panel out of band, as the page draws it.
+			header, rest, _ := strings.Cut(after, `<p id="swap-status"`)
+			rest = `<p id="swap-status"` + rest
+			if !strings.HasPrefix(header, `<div id="view-header" class="view-header" hx-swap-oob="true">`) ||
+				!strings.Contains(full.body, strings.Replace(header, ` hx-swap-oob="true"`, "", 1)) {
+				t.Errorf("%s: no out-of-band header the page has after the panel: %q", tt.path, after)
+			}
+			if want := `<p id="swap-status" hx-swap-oob="innerHTML">` + tt.said + `</p>` + clearDock; rest != want {
+				t.Errorf("%s: after the header %q, want %q", tt.path, rest, want)
 			}
 			// The notice's template holds a Close with autofocus; a panel must not.
 			if panelFocus.MatchString(full.body) || strings.Contains(full.body, "hx-swap-oob") {
@@ -212,6 +219,19 @@ func TestBoostedForms(t *testing.T) {
 		}
 	})
 
+	t.Run("Filter links push their address", func(t *testing.T) {
+		want := []string{`hx-boost="true"`, `hx-target="#list"`, `hx-swap="outerHTML"`, `hx-push-url="true"`, `hx-sync="#list:replace"`}
+		body := s.get("/backlog?priority=high").body
+		for _, class := range []string{"filter-sub__value", "chip__remove", "view-header__reset"} {
+			link := regexp.MustCompile(`<a class="` + class + `"[^>]*>`).FindString(body)
+			for _, w := range want {
+				if !strings.Contains(link, w) {
+					t.Errorf("%s lacks %s: %s", class, w, link)
+				}
+			}
+		}
+	})
+
 	t.Run("Only opt-in forms", func(t *testing.T) {
 		for _, path := range []string{"/today", "/backlog", "/someday", "/issues", "/design"} {
 			body := s.get(path).body
@@ -220,7 +240,8 @@ func TestBoostedForms(t *testing.T) {
 				tag := body[start:m[0]]
 				confirmLoad := strings.HasPrefix(tag, `<button class="status-menu__choice"`)
 				opener := path == "/design" && strings.HasPrefix(tag, `<button class="design__button"`)
-				if allowed := strings.HasPrefix(tag, `<form class="issue__form"`) || tag == "<body" || opener || confirmLoad; !allowed {
+				filter := strings.HasPrefix(tag, `<a class="filter-sub__value"`) || strings.HasPrefix(tag, `<a class="chip__remove"`) || strings.HasPrefix(tag, `<a class="view-header__reset"`)
+				if allowed := strings.HasPrefix(tag, `<form class="issue__form"`) || tag == "<body" || opener || confirmLoad || filter; !allowed {
 					t.Errorf("%s: hx- attribute outside an issue form and the body: %s", path, tag)
 				}
 			}

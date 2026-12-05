@@ -26,6 +26,7 @@ var icons = map[string]templ.Component{
 	"calendar-minus":                  iconCalendarMinus(),
 	"calendar-plus":                   iconCalendarPlus(),
 	"check":                           iconCheck(),
+	"chevron-right":                   iconChevronRight(),
 	"circle":                          iconCircle(),
 	"circle-check":                    iconCircleCheck(),
 	"circle-dashed":                   iconCircleDashed(),
@@ -33,9 +34,11 @@ var icons = map[string]templ.Component{
 	"circle-pause":                    iconCirclePause(),
 	"circle-x":                        iconCircleX(),
 	"copy":                            iconCopy(),
+	"list-filter":                     iconListFilter(),
 	"minus":                           iconMinus(),
 	"chart-no-axes-column-increasing": iconChartNoAxesColumnIncreasing(),
 	"square-exclamation-point":        iconSquareExclamationPoint(),
+	"x":                               iconX(),
 }
 
 templ iconChartNoAxesColumnIncreasing() {
@@ -91,4 +94,18 @@ templ iconCirclePause() {
 
 templ iconCircleX() {
 	<svg class="icon icon--circle-x" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m15 9-6 6"></path><path d="m9 9 6 6"></path></svg>
+}
+
+// iconListFilter is the view header's Filter button, iconChevronRight a field
+// that opens a submenu, and iconX a chip's remove link.
+templ iconListFilter() {
+	<svg class="icon icon--list-filter" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5h20"></path><path d="M6 12h12"></path><path d="M9 19h6"></path></svg>
+}
+
+templ iconChevronRight() {
+	<svg class="icon icon--chevron-right" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+}
+
+templ iconX() {
+	<svg class="icon icon--x" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
 }

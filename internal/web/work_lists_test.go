@@ -168,7 +168,7 @@ func TestWorkListInputs(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 	for _, tt := range []struct{ query, field string }{
-		{"status=doing", "status"}, {"q=a&q=b", "q"}, {"project=1&project=2", "project"}, {"person=1&person=2", "person"}, {"page=1&page=2", "page"},
+		{"colour=red", "colour"}, {"q=a&q=b", "q"}, {"project=1&project=2", "project"}, {"person=1&person=2", "person"}, {"page=1&page=2", "page"},
 		{"person=0", "person"}, {"project=-1", "project"}, {"project=1.2", "project"}, {"person=%2B1", "person"}, {"person=9223372036854775808", "person"},
 		{"page=0", "page"}, {"page=", "page"}, {"page=abc", "page"}, {"page=9223372036854775807", "page"},
 		{"q=%00", "q"}, {"q=" + strings.Repeat("x", 1001), "q"}, {"q=%xx", "query"}, {"%3Cscript%3E=1", "&lt;script&gt;"},
@@ -219,7 +219,8 @@ func TestWorkListPaging(t *testing.T) {
 		t.Fatalf("Issues page: %s", issues.body)
 	}
 	second := s.get(secondURL)
-	if len(rows(second.body)) != 5 || !strings.Contains(second.body, `value="Maybe &amp;"`) || !strings.Contains(second.body, `value="1" selected`) || strings.Contains(second.body, `name="page"`) {
+	if len(rows(second.body)) != 5 || !strings.Contains(second.body, `value="Maybe &amp;"`) || !strings.Contains(second.body, ">Project is Launch<") ||
+		!strings.Contains(second.body, ">Person is Sam<") || strings.Contains(second.body, `name="page"`) {
 		t.Fatalf("second page: %s", second.body)
 	}
 	for id := range rows(first.body) {
@@ -262,7 +263,12 @@ func TestWorkListOptions(t *testing.T) {
 		}
 	}
 	body := s.get("/backlog").body
-	if strings.Count(body, "Option 34") != 2 || strings.Count(body, "<option ") != 72 || strings.Contains(body, "PRIVATE") {
+	for _, menu := range []string{"filter-project", "filter-person"} {
+		if got := strings.Count(between(body, `id="`+menu+`"`, `</div>`), `class="filter-sub__value"`); got != 35 {
+			t.Errorf("%s lists %d of 35", menu, got)
+		}
+	}
+	if !strings.Contains(between(body, `id="filter-person"`, `</div>`), "Option 34") || strings.Contains(body, "PRIVATE") {
 		t.Fatal("options truncated or private")
 	}
 	id := int64(35)
@@ -275,11 +281,13 @@ func TestWorkListOptions(t *testing.T) {
 	}
 	for _, key := range []string{"project", "person"} {
 		a := s.get("/someday?" + key + "=35")
-		if a.status != 200 || rows(a.body)[associated.ID] == "" || !strings.Contains(a.body, `value="35" selected>Option 34 (deleted)`) {
+		chip := map[string]string{"project": ">Project is Option 34 (deleted)<", "person": ">Person is Option 34 (deleted)<"}[key]
+		if a.status != 200 || rows(a.body)[associated.ID] == "" || !strings.Contains(a.body, chip) {
 			t.Errorf("deleted %s: %s", key, a.body)
 		}
 		a = s.get("/backlog?" + key + "=99999")
-		if a.status != 200 || len(rows(a.body)) != 0 || !strings.Contains(a.body, `value="99999" selected>`) || !strings.Contains(a.body, "#99999") || !strings.Contains(a.body, ">Reset</a>") {
+		chip = map[string]string{"project": ">Project is Project #99999<", "person": ">Person is Person #99999<"}[key]
+		if a.status != 200 || len(rows(a.body)) != 0 || !strings.Contains(a.body, chip) || !strings.Contains(a.body, ">Reset</a>") {
 			t.Errorf("missing %s: %s", key, a.body)
 		}
 	}
@@ -293,7 +301,7 @@ func TestWorkListDesign(t *testing.T) {
 	} // design pages must not read the database
 	for _, path := range []string{"/design", "/design/experiments/work-lists", "/design/experiments/shell"} {
 		a := s.get(path)
-		for _, text := range []string{`class="work-filters"`, `class="work-paging"`, "Backlog", "Someday", "No matching issues", "blocks 51:", "31 found"} {
+		for _, text := range []string{`class="view-header"`, `class="work-paging"`, "Backlog", "Someday", "No matching issues", "blocks 51:", "31 found"} {
 			if a.status != 200 || !strings.Contains(a.body, text) {
 				t.Errorf("%s lacks %s (%d)", path, text, a.status)
 			}

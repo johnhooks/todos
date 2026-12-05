@@ -113,6 +113,10 @@ templ designPage(d designData) {
 					@stage("view") {
 						@statusMenu(d.Menu, true)
 					}
+					<h3 class="design__label">View header</h3>
+					@stage("frame") {
+						@viewHeader(d.Filters, false)
+					}
 					<h3 class="design__label">Row</h3>
 					@stage("view") {
 						<ul class="design__rows">

@@ -30,10 +30,24 @@ function failed(elt, verb) {
   dialog.showModal();
 }
 
+// The swapped panel takes focus through autofocus, and htmx focuses it without
+// preventScroll, so the browser scrolls a panel taller than the window up to
+// its top and the view header above it leaves the screen. The page stays where
+// it was; htmx still moves the focus. The new panel's own focus listener puts
+// the scroll back: the browser scrolls before it sends focus, in the same task,
+// so nothing is painted in between.
+let keptScroll = null;
+
 htmx.defineExtension("todos", {
   // Returning false would cancel the event, so nothing is returned.
   onEvent(name, evt) {
     if (name === "htmx:sendError" || name === "htmx:timeout") failed(evt.target, evt.detail.requestConfig.verb);
+    if (name === "htmx:beforeSwap") keptScroll = window.scrollY;
+    if (name === "htmx:afterSwap" && keptScroll !== null && evt.target.hasAttribute("autofocus")) {
+      const y = keptScroll;
+      evt.target.addEventListener("focus", () => window.scrollTo(0, y), { once: true });
+    }
+    if (name === "htmx:afterSettle") keptScroll = null;
   },
   // hx-swap="modal" with hx-target at the dock: the server's dialog goes in the
   // dock and opens as a modal, so no dialog needs script of its own. showModal

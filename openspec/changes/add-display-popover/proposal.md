@@ -4,7 +4,7 @@ Every view lists in the store's default order, priority first, and nothing on a 
 
 ## What Changes
 
-- **Display popover.** Each view's bar gains a Display button beside Filter that opens a popover with an Ordering section: Priority, Due date, Created, Updated and Title on every view, and Closed on Issues, each with its two directions named for what they mean ("Urgent first", "Low first"; "Soonest first", "Latest first"; "Newest first", "Oldest first"; "A to Z", "Z to A"). The current ordering is marked. A choice is a link, and the list updates in place with the address following, as a filter does.
+- **Display popover.** Each view's header gains a Display button beside Filter that opens a popover with an Ordering section: Priority, Due date, Created, Updated and Title on every view, and Closed on Issues, each with its two directions named for what they mean ("Urgent first", "Low first"; "Soonest first", "Latest first"; "Newest first", "Oldest first"; "A to Z", "Z to A"). The current ordering is marked. A choice is a link, and the list updates in place with the address following, as a filter does.
 - **URL.** `order` names the field and `dir` the direction, `asc` or `desc`; `dir` is left out when it is the field's own direction (priority, due date and title ascending; created, updated and closed descending). `/backlog?order=due`, `/issues?order=updated&dir=asc`. Changing the ordering returns to page 1; filters, search and paging keep it.
 - **Defaults unchanged.** Without `order`, every view keeps its default order, the store's priority order. Today orders within Doing and within Next, and still never pages.
 - Visible properties and grouping are left for later changes.
@@ -22,5 +22,5 @@ None. The filter and paging requirements already keep every other parameter of a
 ## Impact
 
 - `internal/web`: the Display button and popover parts and their styles (tried first as an experiment); the parameter reader takes `order` and `dir` and sets the view's sort; Today's handler applies the sort within its groups; the design page's work-list examples.
-- Depends on `add-views-sidebar` for the view definitions and on `add-filter-popover` for the bar, the boosted-link pattern and links that keep every other parameter.
+- Depends on `add-views-sidebar` for the view definitions and on `add-filter-popover` for the view header, the boosted-link pattern and links that keep every other parameter.
 - No change to the store, the HTTP API, MCP or the command line. No migration.

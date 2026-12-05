@@ -11,13 +11,15 @@ import (
 
 	"todos/internal/errs"
 	"todos/internal/links"
-	"todos/internal/query"
 	"todos/internal/store"
 )
 
 type todayData struct {
 	Day    string
-	Issues []issueRow
+	Header headerData
+	// Filtered counts the picks that match rather than every pick.
+	Filtered bool
+	Issues   []issueRow
 	// Live is the page's own panel, which a dialog's form can name as its
 	// target; the design page and experiments draw several, so none has the id.
 	Live bool
@@ -25,7 +27,11 @@ type todayData struct {
 
 // Bar is Today's bar: its name, the day and how many are picked.
 func (d todayData) Bar() barData {
-	return barData{Name: "Today", Day: d.Day, Count: fmt.Sprintf("%d picked", len(d.Issues))}
+	count := fmt.Sprintf("%d picked", len(d.Issues))
+	if d.Filtered {
+		count = fmt.Sprintf("%d match", len(d.Issues))
+	}
+	return barData{Name: "Today", Day: d.Day, Count: count}
 }
 
 // doing and next are the picks of Today's Doing and Next groups, each in the
@@ -75,20 +81,30 @@ type linkRow struct {
 // page is a plan gone wrong. Each pick is read whole for its links.
 func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 	at, _ := viewAt("/today")
-	v := query.View{Filters: at.Locked, PerPage: query.EveryMatch}
-	picks, err := p.svc.ListIssues(r.Context(), v)
+	f, err := parseFilters(r.URL.RawQuery, at)
+	if err != nil {
+		workListError(w, r, err)
+		return
+	}
+	now := p.now()
+	picks, err := p.svc.ListIssues(r.Context(), f.view(now.Format(time.DateOnly)))
+	if err != nil {
+		workListError(w, r, err)
+		return
+	}
+	options, err := p.filterOptions(r.Context(), f)
 	if err != nil {
 		fail(w, r, err)
 		return
 	}
-	now := p.now()
-	data := todayData{Day: now.Format(time.DateOnly), Live: true}
+	data := todayData{Day: now.Format(time.DateOnly), Live: true, Filtered: f.Filtered()}
+	data.Header = f.header("Today", data.Day, options)
 	colors := map[int64]store.ProjectColor{}
 	for _, is := range picks.Items {
 		d, err := p.svc.GetIssue(r.Context(), is.ID)
 		// The list and detail reads are not one snapshot. Closing, snoozing
 		// or unpicking clears TodaySince; leave those out too.
-		if errors.Is(err, errs.IssueNotFound) || err == nil && (!d.DeletedAt.IsZero() || !at.holds(d, data.Day)) {
+		if errors.Is(err, errs.IssueNotFound) || err == nil && (!d.DeletedAt.IsZero() || !at.holds(d, data.Day) || !f.allows(d.Status)) {
 			continue
 		}
 		if err != nil {

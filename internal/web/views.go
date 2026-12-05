@@ -1,7 +1,6 @@
 package web
 
 import (
-	"slices"
 	"strings"
 
 	"todos/internal/query"
@@ -14,25 +13,39 @@ type view struct {
 	Name, Path string
 	Locked     []query.Filter
 	Defaults   []query.Filter
-	// holds mirrors Locked and Defaults on an issue read whole, on day, so a
-	// row that left the view between the list read and its detail read is
-	// skipped. Change it with the filters it mirrors.
+	// holds mirrors Locked on an issue read whole, on day, so a row that left
+	// the view between the list read and its detail read is skipped; the
+	// status in effect is checked beside it. Change it with the filters it
+	// mirrors.
 	holds func(d store.IssueDetail, day string) bool
-	// Paged lists 30 a page and offers the search, project and person controls.
+	// Paged lists 30 a page and reads page.
 	Paged bool
 	// Blocks shows each row's live blocks targets.
 	Blocks bool
+	// Offers is the filter parameters the page reads, in the popover's order,
+	// and Statuses the values its status filter takes.
+	Offers   []string
+	Statuses []store.Status
 }
+
+var (
+	everyFilter    = []string{"status", "priority", "project", "label", "person", "due", "blocked"}
+	allButStatus   = everyFilter[1:]
+	everyStatus    = []store.Status{store.StatusOpen, store.StatusDoing, store.StatusWaiting, store.StatusSomeday, store.StatusDone, store.StatusDropped}
+	pickableStatus = []store.Status{store.StatusOpen, store.StatusDoing, store.StatusWaiting}
+)
 
 var issueStatuses = []store.Status{store.StatusOpen, store.StatusDoing, store.StatusWaiting, store.StatusSomeday}
 
 // views are the menu's destinations, in its order.
 var views = []view{
 	{
-		Name:   "Today",
-		Path:   "/today",
-		Locked: []query.Filter{query.Is("today", true)},
-		holds:  func(d store.IssueDetail, _ string) bool { return d.TodaySince != "" },
+		Name:     "Today",
+		Path:     "/today",
+		Locked:   []query.Filter{query.Is("today", true)},
+		holds:    func(d store.IssueDetail, _ string) bool { return d.TodaySince != "" },
+		Offers:   everyFilter,
+		Statuses: pickableStatus,
 	},
 	{
 		Name:   "Backlog",
@@ -41,7 +54,8 @@ var views = []view{
 		holds: func(d store.IssueDetail, day string) bool {
 			return d.Status == store.StatusOpen && d.TodaySince == "" && d.SnoozedUntil <= day
 		},
-		Paged: true,
+		Paged:  true,
+		Offers: allButStatus,
 	},
 	{
 		Name:   "Someday",
@@ -50,6 +64,7 @@ var views = []view{
 		holds:  func(d store.IssueDetail, _ string) bool { return d.Status == store.StatusSomeday },
 		Paged:  true,
 		Blocks: true,
+		Offers: allButStatus,
 	},
 	{
 		Name: "Issues",
@@ -58,8 +73,12 @@ var views = []view{
 		// own default, which would leave snoozed issues out.
 		Locked:   []query.Filter{query.IsAny("snoozed", []bool{true, false}), query.Is("deleted", false)},
 		Defaults: []query.Filter{query.IsAny("status", issueStatuses)},
-		holds:    func(d store.IssueDetail, _ string) bool { return slices.Contains(issueStatuses, d.Status) },
+		// The status in effect, its default or the request's, is checked
+		// with the request; Issues locks nothing else.
+		holds:    func(store.IssueDetail, string) bool { return true },
 		Paged:    true,
+		Offers:   everyFilter,
+		Statuses: everyStatus,
 	},
 }
 

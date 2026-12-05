@@ -1,6 +1,6 @@
 ## Context
 
-After `add-filter-popover`, each view's bar holds a search box and a Filter button, its parameters are read against the fields its definition offers, and every link it draws to itself keeps the request's other parameters. The store's issue list sorts by one field, `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` or `id`, in either direction, with empty values last and ties broken by id; `priority` already breaks its own ties by due date and then creation. Today lists every pick in one read and splits Doing from Next in the handler, so the store's order survives within each part.
+After `add-filter-popover`, each view's header holds a tools row with a search box, chips and a Filter button, its parameters are read against the fields its definition offers, and every link it draws to itself keeps the request's other parameters. The store's issue list sorts by one field, `priority`, `due_on`, `created_at`, `updated_at`, `closed_at`, `title` or `id`, in either direction, with empty values last and ties broken by id; `priority` already breaks its own ties by due date and then creation. Today lists every pick in one read and splits Doing from Next in the handler, so the store's order survives within each part.
 
 ## Goals / Non-Goals
 

@@ -2,6 +2,7 @@ package web
 
 templ workListPage(d workListData) {
 	@applicationLayout(d.Title, d.Path) {
+		@viewHeader(d.Header, false)
 		@workListPanel(d, true, false)
 	}
 }

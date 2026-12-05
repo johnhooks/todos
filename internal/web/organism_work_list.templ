@@ -9,8 +9,7 @@ templ workListPanel(d workListData, wide, fragment bool) {
 		tabindex="-1"
 		autofocus?={ fragment }
 	>
-		@bar(d.Bar())
-		@workFilters(d)
+		@bar(barData{Count: d.Bar().Count})
 		if len(d.Issues)>0 {
 			<ol class="work-list__rows">
 				for _,row:=range d.Issues {
@@ -27,6 +26,7 @@ templ workListPanel(d workListData, wide, fragment bool) {
 // workListFragment is what a request htmx made gets, as todayFragment.
 templ workListFragment(d workListData) {
 	@workListPanel(d, true, true)
+	@viewHeader(d.Header, true)
 	@swapStatus(d.Bar().announcement())
 	@clearModal()
 }

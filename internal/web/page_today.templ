@@ -2,6 +2,7 @@ package web
 
 templ todayPage(d todayData) {
 	@applicationLayout("Today", "/today") {
+		@viewHeader(d.Header, false)
 		@todayPanel(d, true, false)
 	}
 }

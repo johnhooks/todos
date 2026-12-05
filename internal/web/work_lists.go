@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
-	"net/url"
-	"slices"
 	"strconv"
 	"time"
 
@@ -16,71 +13,20 @@ import (
 	"todos/internal/store"
 )
 
-type selectOption struct{ ID, Name string }
 type workListData struct {
-	Path, Title, Search, Project, Person string
-	Projects, People                     []selectOption
-	Issues                               []issueRow
-	Page, TotalPages, Total              int
-	Prev, Next, First                    string
+	Path, Title             string
+	Header                  headerData
+	Issues                  []issueRow
+	Page, TotalPages, Total int
+	Prev, Next, First       string
 	// Live is the page's own panel; see todayData.
 	Live bool
 }
 
-// Bar is the panel's bar: its name and how many issues the filters match.
+// Bar is the panel's bar: its name and how many issues the filters match. The
+// name is read out with a swap; the header shows it.
 func (d workListData) Bar() barData {
 	return barData{Name: d.Title, Count: fmt.Sprintf("%d found", d.Total)}
-}
-
-// readWorkSelection accepts only the four public URL inputs. The view's own
-// filters come from its definition, so a query string cannot replace them.
-func readWorkSelection(r *http.Request, at view) (workListData, query.View, error) {
-	d := workListData{Path: at.Path, Title: at.Name, Page: 1, Live: true}
-	v := query.View{Page: 1, PerPage: 30, Filters: slices.Concat(at.Locked, at.Defaults)}
-	values, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return d, v, errs.Field("query", "The query string is malformed.")
-	}
-	for key, vs := range values {
-		if key != "q" && key != "project" && key != "person" && key != "page" {
-			return d, v, errs.Field(key, "Unsupported filter.")
-		}
-		if len(vs) != 1 {
-			return d, v, errs.Field(key, "Supply this input once.")
-		}
-		val := vs[0]
-		switch key {
-		case "q":
-			d.Search = val
-			v.Search = val
-		case "project", "person":
-			if val == "" {
-				continue
-			}
-			id, e := positiveNumber(val)
-			if e != nil {
-				return d, v, errs.Field(key, "Use a positive integer ID.")
-			}
-			if key == "project" {
-				d.Project = strconv.FormatInt(id, 10)
-			} else {
-				d.Person = strconv.FormatInt(id, 10)
-			}
-			field := key
-			if key == "project" {
-				field = "project_id"
-			}
-			v.Filters = append(v.Filters, query.Is(field, id))
-		case "page":
-			n, e := positiveNumber(val)
-			if e != nil || n-1 > int64(math.MaxInt/30) {
-				return d, v, errs.Field("page", "Use a positive page number within range.")
-			}
-			d.Page = int(n)
-			v.Page = d.Page
-		}
-	}
-	return d, v, nil
 }
 
 func positiveNumber(s string) (int64, error) {
@@ -96,29 +42,17 @@ func positiveNumber(s string) (int64, error) {
 	return n, nil
 }
 
-func (d workListData) pageURL(page int) string {
-	q := url.Values{}
-	if d.Search != "" {
-		q.Set("q", d.Search)
-	}
-	if d.Project != "" {
-		q.Set("project", d.Project)
-	}
-	if d.Person != "" {
-		q.Set("person", d.Person)
-	}
-	q.Set("page", strconv.Itoa(page))
-	return d.Path + "?" + q.Encode()
-}
-
 func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 	at, _ := viewAt(r.URL.Path)
-	d, v, err := readWorkSelection(r, at)
+	f, err := parseFilters(r.URL.RawQuery, at)
 	if err != nil {
 		workListError(w, r, err)
 		return
 	}
-	found, err := p.svc.ListIssues(r.Context(), v)
+	now := p.now()
+	day := now.Format(time.DateOnly)
+	d := workListData{Path: at.Path, Title: at.Name, Page: f.Page, Live: true}
+	found, err := p.svc.ListIssues(r.Context(), f.view(day))
 	if err != nil {
 		workListError(w, r, err)
 		return
@@ -127,23 +61,23 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 	// A pick can empty the last page, so the page a boosted form returns to may
 	// no longer exist. An empty list has 0 pages and its page to show is 1.
 	if last := max(d.TotalPages, 1); d.Page > last {
-		http.Redirect(w, r, d.pageURL(last), http.StatusFound)
+		http.Redirect(w, r, f.pageURL(last), http.StatusFound)
 		return
 	}
-	d.First = d.pageURL(1)
+	d.First = f.pageURL(1)
 	if d.Page > 1 {
-		d.Prev = d.pageURL(d.Page - 1)
+		d.Prev = f.pageURL(d.Page - 1)
 	}
 	if d.Page < d.TotalPages {
-		d.Next = d.pageURL(d.Page + 1)
+		d.Next = f.pageURL(d.Page + 1)
 	}
-	if err = p.workOptions(r.Context(), &d); err != nil {
+	options, err := p.filterOptions(r.Context(), f)
+	if err != nil {
 		fail(w, r, err)
 		return
 	}
+	d.Header = f.header(at.Name, "", options)
 	colors := map[int64]store.ProjectColor{}
-	now := p.now()
-	day := now.Format(time.DateOnly)
 	for _, is := range found.Items {
 		whole, e := p.svc.GetIssue(r.Context(), is.ID)
 		if errors.Is(e, errs.IssueNotFound) {
@@ -155,7 +89,7 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 		}
 		// The detail read may be newer than the list. Do not show work that has
 		// moved out of this list in the meantime. Totals describe the list read.
-		if !whole.DeletedAt.IsZero() || !at.holds(whole, day) {
+		if !whole.DeletedAt.IsZero() || !at.holds(whole, day) || !f.allows(whole.Status) {
 			continue
 		}
 		if whole.ProjectID != 0 {
@@ -195,56 +129,75 @@ func workListError(w http.ResponseWriter, r *http.Request, err error) {
 	refuse(w, r, "Invalid filter", err)
 }
 
-// Options deliberately ask for every live entity, including closed projects.
-// A selected tombstone or unknown ID remains selected without widening the list.
-func (p *pages) workOptions(ctx context.Context, d *workListData) error {
+// filterOptions reads every project and person that is not deleted, and every
+// label, for the popover. A project or person the request names that is
+// deleted keeps its name, marked so; one that does not exist is named by its
+// id where it is drawn.
+func (p *pages) filterOptions(ctx context.Context, f filterSet) (filterOptions, error) {
+	var o filterOptions
 	projects, err := p.svc.ListProjects(ctx, query.View{PerPage: query.EveryMatch, Filters: []query.Filter{query.IsAny("status", store.ProjectStatuses()), query.Is("deleted", false)}})
 	if err != nil {
-		return err
+		return o, err
 	}
-	found := d.Project == ""
 	for _, pr := range projects.Items {
-		id := strconv.FormatInt(pr.ID, 10)
-		d.Projects = append(d.Projects, selectOption{id, pr.Name})
-		found = found || id == d.Project
-	}
-	if !found {
-		id, _ := strconv.ParseInt(d.Project, 10, 64)
-		pr, e := p.svc.GetProject(ctx, id)
-		name := "Project #" + d.Project
-		if e == nil {
-			name = pr.Name
-			if !pr.DeletedAt.IsZero() {
-				name += " (deleted)"
-			}
-		} else if !errors.Is(e, errs.ProjectNotFound) {
-			return e
-		}
-		d.Projects = append(d.Projects, selectOption{d.Project, name})
+		o.Projects = append(o.Projects, choice{Value: strconv.FormatInt(pr.ID, 10), Name: pr.Name, Word: pr.Name, Color: pr.Color})
 	}
 	people, err := p.svc.ListPeople(ctx, query.View{PerPage: query.EveryMatch, Filters: []query.Filter{query.Is("deleted", false)}})
 	if err != nil {
-		return err
+		return o, err
 	}
-	found = d.Person == ""
 	for _, person := range people.Items {
-		id := strconv.FormatInt(person.ID, 10)
-		d.People = append(d.People, selectOption{id, person.Name})
-		found = found || id == d.Person
+		o.People = append(o.People, choice{Value: strconv.FormatInt(person.ID, 10), Name: person.Name, Word: person.Name})
 	}
-	if !found {
-		id, _ := strconv.ParseInt(d.Person, 10, 64)
-		person, e := p.svc.GetPerson(ctx, id)
-		name := "Person #" + d.Person
-		if e == nil {
-			name = person.Name
-			if !person.DeletedAt.IsZero() {
-				name += " (deleted)"
-			}
-		} else if !errors.Is(e, errs.PersonNotFound) {
-			return e
+	labels, err := p.svc.ListLabels(ctx)
+	if err != nil {
+		return o, err
+	}
+	for _, l := range labels {
+		o.Labels = append(o.Labels, choice{Value: l.Name, Name: l.Name, Word: l.Name})
+	}
+	for _, v := range f.vals["project"] {
+		if known(o.Projects, v) {
+			continue
 		}
-		d.People = append(d.People, selectOption{d.Person, name})
+		pr, e := p.svc.GetProject(ctx, ids([]string{v})[0])
+		if errors.Is(e, errs.ProjectNotFound) {
+			continue
+		}
+		if e != nil {
+			return o, e
+		}
+		name := pr.Name
+		if !pr.DeletedAt.IsZero() {
+			name += " (deleted)"
+		}
+		o.Projects = append(o.Projects, choice{Value: v, Name: name, Word: name, Color: pr.Color})
 	}
-	return nil
+	for _, v := range f.vals["person"] {
+		if known(o.People, v) {
+			continue
+		}
+		person, e := p.svc.GetPerson(ctx, ids([]string{v})[0])
+		if errors.Is(e, errs.PersonNotFound) {
+			continue
+		}
+		if e != nil {
+			return o, e
+		}
+		name := person.Name
+		if !person.DeletedAt.IsZero() {
+			name += " (deleted)"
+		}
+		o.People = append(o.People, choice{Value: v, Name: name, Word: name})
+	}
+	return o, nil
+}
+
+func known(cs []choice, v string) bool {
+	for _, c := range cs {
+		if c.Value == v {
+			return true
+		}
+	}
+	return false
 }

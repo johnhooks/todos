@@ -13,7 +13,7 @@ templ todayPanel(d todayData, wide, fragment bool) {
 		tabindex="-1"
 		autofocus?={ fragment }
 	>
-		@bar(d.Bar())
+		@bar(barData{Count: d.Bar().Count})
 		if doing := d.doing(); len(doing) > 0 {
 			@todayGroup("Doing", doing)
 			if next := d.next(); len(next) > 0 {
@@ -26,7 +26,11 @@ templ todayPanel(d todayData, wide, fragment bool) {
 				}
 			</ol>
 		} else {
-			<p class="today__empty">Nothing is picked for today.</p>
+			if d.Filtered {
+				<p class="today__empty">No picks match.</p>
+			} else {
+				<p class="today__empty">Nothing is picked for today.</p>
+			}
 		}
 	</section>
 }
@@ -35,6 +39,7 @@ templ todayPanel(d todayData, wide, fragment bool) {
 // when it is swapped in, and what the status region should now say.
 templ todayFragment(d todayData) {
 	@todayPanel(d, true, true)
+	@viewHeader(d.Header, true)
 	@swapStatus(d.Bar().announcement())
 	@clearModal()
 }

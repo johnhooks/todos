@@ -145,9 +145,10 @@ internal/web/
 
 **Molecules:**
 
-- **Bar** (`bar`): a panel's header, on the surface. It holds the page's name, an
-  `<h1>` in the text colour lined up with the rows, then a date and a count when
-  given, and nothing in muted text. The name is never lit: the accent would show
+- **Bar** (`bar`): a header on the surface. It holds a name when given, an `<h1>`
+  in the text colour lined up with the rows, then a date and a count when given, and
+  nothing in muted text. The view header's bar holds the view's name and Today's
+  day; the panel's holds only the count. The name is never lit: the accent would show
   every day and read as urgent.
 - **Row** (`issue`): on the view, at least a row high, separated by a line. Its
   priority, its id in bold, as a prefix to the title, and the title share a first
@@ -289,7 +290,10 @@ hung request ends as a failure. Only the pick, unpick, priority and status forms
 attributes (`hx-boost`, `hx-target="closest section"`, `hx-swap="outerHTML"`,
 `hx-push-url="false"`, `hx-disabled-elt="find button"`,
 `hx-sync="closest section:replace"`): a new boosted part is a design decision, not a
-habit.
+habit. The view header's filter values, chip remove links and Reset link are the
+one boosted part that pushes its address (`hx-target="#list"`, `hx-push-url="true"`,
+`hx-sync="#list:replace"`): a filter is a place, not an action, so it goes into history
+and Back returns to the list as it was.
 
 **Fragments.** A list panel is one component (`todayPanel`, `workListPanel`), a single
 `section` that the page embeds, with `tabindex="-1"` so it can take focus. A request
@@ -300,12 +304,18 @@ replaces the form's closest one. Paging past the last page redirects to the last
 pick that empties it lands on the page before.
 
 A fragment (`todayFragment`, `workListFragment`, `problemFragment`) is the panel with
-`autofocus`, which htmx moves focus to when it is swapped in, and then
+`autofocus`, which htmx moves focus to when it is swapped in, then, for a list, the
+view header with `hx-swap-oob="true"`, so the chips and the filter menu's marks follow
+every swap, and then
 `<p id="swap-status" hx-swap-oob="innerHTML">` with the bar's name and count ("Backlog,
 31 found") or the error's title, which htmx puts into the layout's `role="status"`
 region. The page's own panel carries neither, or a load would focus the panel and skip
-the menu. So a fragment is the page's panel plus `autofocus` and that element; no
-script moves focus or writes the announcement. The same words twice (a priority change
+the menu. So a fragment is the page's panel plus `autofocus` and those elements; no
+script moves focus or writes the announcement. htmx focuses without `preventScroll`,
+and the browser scrolls a panel taller than the window up to its top, which would
+push the view header off screen; the `todos` extension notes the scroll before a swap
+and, from its `onEvent`, gives the swapped panel a one-time focus listener that puts it
+back, in the same task as the focus, so the page does not move. The same words twice (a priority change
 leaves the count alone) may not be read again. A fragment ends with one more element,
 an empty `<div id="modal" hx-swap-oob="true">` (`clearModal`), that replaces the
 page's modal dock, so a panel swapped in by a confirmed action takes the dialog that
@@ -447,9 +457,29 @@ both exist and the value shown is the stylesheet's.
 ## Work lists
 
 The standalone work-list examples use `workNav`; application pages use the shell
-menu. Both use ordinary links with `aria-current` on the active page. `workFilters` uses labelled GET controls for search, project
-and person; submitting has no page input, so a changed selection starts at page 1.
-`workPaging` keeps the filters in its links and offers a route to the first page.
+menu. Both use ordinary links with `aria-current` on the active page.
+`workPaging` keeps every other parameter in its links and offers a route to the first
+page.
+
+**View header.** Every view has a header above its panel (`viewHeader`, with the id
+`view-header`): a bar with the view's name, and Today's day, that lines up with the
+menu's header bar, and a tools row that stays even when nothing is filtered, holding
+the search box, the chips and Reset on the left and the Filter button on the right.
+The panel keeps the count, the rows and the paging. The search box is a GET form that
+carries the other parameters as hidden fields and starts again at page 1.
+
+**Filters.** The Filter button opens a popover of the fields the view offers
+(`views.go`); each field opens its submenu, a second popover nested in the first so
+opening it keeps the menu open, anchored beside its field and below it where there is
+no room. Every value is a link that toggles itself, built by `filters.go` from the
+request's parameters with `page` dropped and keys sorted; the values in effect carry
+`aria-current`, a check and the thin dashed edge, never colour alone. A chip reads
+"Priority is urgent, high" with an x that removes it, or, for a view's default, sets
+`all`; Reset drops every filter and the search. The URL keeps one readable parameter
+per field, values comma-separated (`?priority=urgent,high&label=review`); a value is
+unescaped before it is split, since a form sends a comma escaped, so a label whose
+name holds a comma cannot be filtered on. Made-up headers draw their controls disabled
+and their values and chips as text, never links.
 These molecules use text on surface, controls on control, and the existing focus
 ring. They wrap on narrow screens and require no script. Same-origin GET forms
 are allowed by the page policy; framing remains forbidden, and the only scripts are

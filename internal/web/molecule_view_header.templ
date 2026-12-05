@@ -1,0 +1,167 @@
+package web
+
+import "todos/internal/store"
+
+// viewHeader is the view's header above its panel: the bar with its name, and
+// the tools row with the search box, the chips, Reset and the Filter button.
+// A fragment sends it again out of band, so its chips and marks follow the
+// list.
+templ viewHeader(h headerData, oob bool) {
+	<div
+		if h.Live {
+			id="view-header"
+		}
+		class="view-header"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		@bar(barData{Name: h.Name, Day: h.Day})
+		<div class="view-header__tools">
+			<form class="view-search" method="get" action={ templ.SafeURL(h.Path) } role="search">
+				for _, f := range h.Hidden {
+					<input type="hidden" name={ f.Name } value={ f.Value }/>
+				}
+				<label class="view-search__field">
+					<span class="view-search__label">Search</span>
+					<input class="view-search__input" type="search" name="q" value={ h.Search } placeholder="Search" disabled?={ h.Inert }/>
+				</label>
+			</form>
+			if len(h.Chips) > 0 {
+				<ul class="chips">
+					for _, c := range h.Chips {
+						@filterChip(c, h.Inert)
+					}
+				</ul>
+			}
+			if h.Reset != "" {
+				if h.Inert {
+					<span class="view-header__reset">Reset</span>
+				} else {
+					<a class="view-header__reset" href={ templ.SafeURL(h.Reset) } { filterLink()... }>Reset</a>
+				}
+			}
+			<div class="view-header__actions">
+				@filterPopover(h)
+			</div>
+		</div>
+	</div>
+}
+
+// filterLink is what makes a filter, chip or Reset link swap the list and push
+// its address: a filter is a place, not an action, so it goes into history.
+func filterLink() templ.Attributes {
+	return templ.Attributes{"hx-boost": "true", "hx-target": "#list", "hx-swap": "outerHTML", "hx-push-url": "true", "hx-sync": "#list:replace"}
+}
+
+templ filterChip(c chipData, inert bool) {
+	<li class="chip">
+		<span class="chip__text">{ c.Field + " is " + c.Values }</span>
+		if inert {
+			<span class="chip__remove" title={ "Remove " + c.Field + " filter" }>
+				@iconX()
+				<span class="chip__name">{ "Remove " + c.Field + " filter" }</span>
+			</span>
+		} else {
+			<a class="chip__remove" href={ templ.SafeURL(c.Remove) } title={ "Remove " + c.Field + " filter" } { filterLink()... }>
+				@iconX()
+				<span class="chip__name">{ "Remove " + c.Field + " filter" }</span>
+			</a>
+		}
+	</li>
+}
+
+// filterPopover is the Filter button and its menu of fields, each opening a
+// submenu nested in it, so opening one keeps the menu open. Made-up headers
+// draw the button disabled, and the design page's draws the menu open.
+templ filterPopover(h headerData) {
+	if h.Inert {
+		<button class="tool" type="button" title="Filter" disabled>
+			@iconListFilter()
+			<span class="tool__name">Filter</span>
+		</button>
+	} else {
+		<button class="tool" type="button" popovertarget="filter-menu" title="Filter">
+			@iconListFilter()
+			<span class="tool__name">Filter</span>
+		</button>
+	}
+	if !h.Inert {
+		<div class="filter-menu" id="filter-menu" popover>
+			@filterFields(h, false)
+		</div>
+	} else if h.OpenField != "" {
+		<div class="filter-menu filter-menu--static">
+			@filterFields(h, true)
+		</div>
+	}
+}
+
+templ filterFields(h headerData, static bool) {
+	<ul class="filter-menu__fields">
+		for _, m := range h.Menu {
+			<li class="filter-menu__item">
+				if static {
+					<button class="filter-menu__field" type="button" disabled>
+						<span class="filter-menu__name">{ m.Name }</span>
+						@iconChevronRight()
+					</button>
+				} else {
+					<button class="filter-menu__field" type="button" popovertarget={ "filter-" + m.Param }>
+						<span class="filter-menu__name">{ m.Name }</span>
+						@iconChevronRight()
+					</button>
+				}
+				if !static {
+					<div class="filter-sub" id={ "filter-" + m.Param } popover>
+						@filterValues(m, false)
+					</div>
+				} else if m.Param == h.OpenField {
+					<div class="filter-sub filter-sub--static">
+						@filterValues(m, true)
+					</div>
+				}
+			</li>
+		}
+	</ul>
+}
+
+templ filterValues(m menuField, static bool) {
+	<ul class="filter-sub__values">
+		for _, v := range m.Values {
+			<li>
+				if static {
+					<span class="filter-sub__value" aria-current?={ v.Current }>
+						@filterValueBody(m.Param, v)
+					</span>
+				} else {
+					<a class="filter-sub__value" href={ templ.SafeURL(v.Href) } aria-current?={ v.Current } { filterLink()... }>
+						@filterValueBody(m.Param, v)
+					</a>
+				}
+			</li>
+		}
+	</ul>
+}
+
+// filterValueBody is a value's check, its glyph where it has one, and its name.
+templ filterValueBody(param string, v menuValue) {
+	<span class="filter-sub__check">
+		@iconCheck()
+	</span>
+	switch param {
+		case "status":
+			<span class={ "status status--" + string(statusKind(v.Status)) }>
+				@statusIcon(statusKind(v.Status))
+			</span>
+		case "priority":
+			<span class={ "priority priority--" + string(priorityKind(v.Priority)) }>
+				@priorityIcon(priorityKind(v.Priority))
+			</span>
+		case "project":
+			if v.Color != store.ProjectColor("") {
+				@projectColor(v.Color)
+			}
+	}
+	<span class="filter-sub__name">{ v.Name }</span>
+}

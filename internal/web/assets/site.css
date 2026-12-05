@@ -677,7 +677,7 @@ body {
   white-space: pre-wrap;
 }
 
-/* Work-list navigation, GET filters and paging. */
+/* Work-list navigation and paging. */
 
 .work-nav {
   margin-inline: auto;
@@ -696,45 +696,6 @@ body {
   font-weight: bold;
 }
 
-.work-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-.work-filters__field {
-  display: flex;
-  flex: 1 1 140px;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.work-filters__control {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  min-height: var(--control-height);
-  font: inherit;
-  color: var(--color-text);
-  background: var(--color-control);
-  border: var(--line) solid var(--color-line);
-  border-radius: var(--radius-control);
-}
-
-.work-filters__button {
-  align-self: end;
-  font: inherit;
-  min-height: var(--control-height);
-  color: var(--color-text);
-  background: var(--color-control);
-  border: var(--line) solid var(--color-line);
-  border-radius: var(--radius-control);
-}
-
 .work-paging {
   display: flex;
   flex-wrap: wrap;
@@ -744,13 +705,257 @@ body {
   color: var(--color-text);
 }
 
-.work-filters__reset {
-  align-self: end;
-}
-
-.work-filters__reset,
 .work-paging__link {
   color: var(--color-text);
+}
+
+/* The view header sits above the panel, a panel of its own: its bar lines up
+   with the menu's header bar, and its tools row stays even when nothing is
+   filtered, so the controls do not move when a filter is set. */
+.view-header {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 var(--space-2);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* Its parts are all one row high, the search box, the chips, Reset and the
+   Filter button, so they line up; the design page's menu drawn open in the
+   flow then grows the row downwards only. */
+.view-header__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--line) solid var(--color-line);
+}
+
+.view-search__field {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+
+.view-search__label,
+.chip__name,
+.tool__name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.view-search__input {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--row-height);
+  padding: 0 var(--space-2);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-control);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: var(--row-height);
+  padding-left: var(--space-2);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-view);
+}
+
+/* The remove link fills the chip's height, which keeps it 24px square to touch. */
+.chip__remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  min-width: 24px;
+  padding: 0 var(--space-1);
+  color: var(--color-text);
+}
+
+.chip__remove .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.view-header__reset {
+  line-height: var(--row-height);
+  color: var(--color-text);
+}
+
+/* The actions sit at the end of the row, after the chips wrap. */
+.view-header__actions {
+  margin-left: auto;
+}
+
+.tool {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--row-height);
+  height: var(--row-height);
+  margin: 0;
+  padding: 0 var(--space-1);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-control);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.tool .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.tool:disabled {
+  cursor: default;
+}
+
+/* The filter menu and its submenus are the platform's popovers, flat like the
+   row menus. A submenu opens beside its field, below it where there is no
+   room, by the field button's implicit anchor. */
+.filter-menu,
+.filter-sub {
+  inset: auto;
+  margin: 0;
+  padding: var(--space-1);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-view);
+  color: var(--color-text);
+}
+
+.filter-sub {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+@supports (top: anchor(bottom)) {
+  .filter-menu {
+    position-anchor: auto;
+    top: anchor(bottom);
+    right: anchor(right);
+    position-try-fallbacks: flip-block;
+  }
+
+  .filter-sub {
+    position-anchor: auto;
+    top: anchor(top);
+    right: anchor(left);
+    position-try-fallbacks: flip-inline, --below;
+  }
+}
+
+@position-try --below {
+  top: anchor(bottom);
+  right: anchor(right);
+}
+
+/* The design page draws them open in the flow, side by side. */
+.filter-menu--static {
+  width: max-content;
+  margin-top: var(--space-2);
+}
+
+.filter-menu--static .filter-menu__item {
+  position: relative;
+}
+
+.filter-sub--static {
+  margin: var(--space-1) 0 var(--space-1) var(--space-3);
+  width: max-content;
+}
+
+.filter-menu__fields,
+.filter-sub__values {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filter-menu__field,
+.filter-sub__value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--row-height);
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: var(--line) dashed transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.filter-menu__field {
+  min-width: 160px;
+}
+
+.filter-menu__name {
+  margin-right: auto;
+}
+
+.filter-menu__field .icon,
+.filter-sub__check .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.filter-menu__field:hover,
+.filter-menu__field:focus-visible,
+.filter-sub__value:hover,
+.filter-sub__value:focus-visible {
+  background: var(--color-control);
+}
+
+.filter-menu__field:disabled {
+  cursor: default;
+}
+
+/* A value in the filter has the check and the dashed edge, never colour. */
+.filter-sub__value[aria-current] {
+  border-color: var(--color-line);
+}
+
+/* The check sits at the end of the row, so values start flush and a submenu
+   with nothing chosen shows no empty column. */
+.filter-sub__check {
+  display: flex;
+  order: 1;
+  margin-left: auto;
+  padding-left: var(--space-2);
+  visibility: hidden;
+}
+
+.filter-sub__value[aria-current] .filter-sub__check {
+  visibility: visible;
 }
 
 

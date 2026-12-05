@@ -16,16 +16,19 @@ import (
 // designData is the palette and every part the pages draw, by atomic level,
 // each in its variations, and the experiments beside them.
 type designData struct {
-	Roles       []role
-	Tokens      []tokenGroup
-	Priorities  []store.Priority
-	Colors      []store.ProjectColor
-	Day         string
-	Bars        []barData
-	Menu        issueRow
-	Rows        []issueRow
-	Picked      todayData
-	Doing       todayData
+	Roles      []role
+	Tokens     []tokenGroup
+	Priorities []store.Priority
+	Colors     []store.ProjectColor
+	Day        string
+	Bars       []barData
+	Menu       issueRow
+	Rows       []issueRow
+	Picked     todayData
+	Doing      todayData
+	// Filters is a header with its menu open and chips naming a deleted and
+	// a missing project.
+	Filters     headerData
 	Empty       todayData
 	Problem     problemData
 	Notice      noticeData
@@ -162,7 +165,8 @@ func (p *pages) designData() designData {
 		Colors:      store.ProjectColors(),
 		Day:         today,
 		Picked:      todayData{Day: today},
-		Doing:       todayData{Day: today},
+		Doing:       todayData{Day: today, Header: todayHeader(today)},
+		Filters:     designHeader("/backlog", "priority=urgent,high&project=1,2,9", "priority"),
 		Empty:       todayData{Day: today},
 		Problem:     problemData{Title: "Not found", Message: "Nothing is at /example."},
 		Notice:      noticeData{Title: "Could not reach the server", Message: "The change was not sent. The issue may not have been updated.", Retry: true, Open: true},
@@ -301,15 +305,41 @@ func link(raw string) store.Link {
 	return store.Link{Kind: l.Kind, Ref: l.Ref, URL: l.URL}
 }
 
+// designOptions are made-up records for the design page's headers: a live
+// project, a deleted one, a person and a label.
+var designOptions = filterOptions{
+	Projects: []choice{{Value: "1", Name: "Launch", Word: "Launch", Color: store.ColorRose}, {Value: "2", Name: "Old site (deleted)", Word: "Old site (deleted)", Color: store.ColorOchre}},
+	People:   []choice{{Value: "1", Name: "Sam Lee", Word: "Sam Lee"}},
+	Labels:   []choice{{Value: "review", Name: "review", Word: "review"}},
+}
+
+// todayHeader is a made-up Today's header with its day.
+func todayHeader(day string) headerData {
+	h := designHeader("/today", "", "")
+	h.Day = day
+	return h
+}
+
+// designHeader is a made-up view's header, its chips and menu drawn from raw
+// by the real parser and drawn inert; open draws the menu open with that
+// field's submenu.
+func designHeader(path, raw, open string) headerData {
+	at, _ := viewAt(path)
+	f := must(parseFilters(raw, at))
+	h := f.header(at.Name, "", designOptions)
+	h.Live, h.Inert, h.OpenField = false, true, open
+	return h
+}
+
 // workExamples exercise the real controls and panels without store reads.
 func workExamples(d designData) []workListData {
 	rows := []issueRow{{ID: 50, Inert: true, Title: "Explore the next release", Notes: "A possibility, not yet a commitment.", Details: []detail{{Text: "blocks 51: Draft the release checklist", Kind: "alert"}, {Text: "blocks 52: Prepare a very long announcement with enough detail to wrap on a narrow screen", Kind: "alert"}}}}
 	return []workListData{
-		{Path: "/backlog", Title: "Backlog", Page: 1, TotalPages: 1, Total: 3, Issues: d.Picked.Issues[:3]},
-		{Path: "/someday", Title: "Someday", Page: 2, TotalPages: 2, Total: 31, Search: "release", Project: "1", Person: "1", Projects: []selectOption{{"1", "Launch"}}, People: []selectOption{{"1", "Sam Lee"}}, Issues: rows, Prev: "/someday?q=release&project=1&person=1&page=1", First: "/someday?q=release&project=1&person=1&page=1"},
-		{Path: "/someday", Title: "Someday", Page: 1},
+		{Path: "/backlog", Title: "Backlog", Header: designHeader("/backlog", "", ""), Page: 1, TotalPages: 1, Total: 3, Issues: d.Picked.Issues[:3]},
+		{Path: "/someday", Title: "Someday", Header: designHeader("/someday", "q=release&project=1&person=1", ""), Page: 2, TotalPages: 2, Total: 31, Issues: rows, Prev: "/someday?page=1&person=1&project=1&q=release", First: "/someday?page=1&person=1&project=1&q=release"},
+		{Path: "/someday", Title: "Someday", Header: designHeader("/someday", "", ""), Page: 1},
 		// Issues mixes the states the other views keep apart.
-		{Path: "/issues", Title: "Issues", Page: 1, TotalPages: 1, Total: 3, Issues: append(slices.Clip(d.Picked.Issues[:2]), rows...)},
+		{Path: "/issues", Title: "Issues", Header: designHeader("/issues", "", ""), Page: 1, TotalPages: 1, Total: 3, Issues: append(slices.Clip(d.Picked.Issues[:2]), rows...)},
 	}
 }
 
