@@ -30,6 +30,7 @@
   --cyan-800: #00535e;
   --green-400: #1aff2f;
   --lavender-300: #92a7ff;
+  --lavender-800: #4034b0;
   --lime-400: #bffb00;
   --magenta-500: #e553a0;
   --mint-400: #25ffa8;
@@ -53,6 +54,7 @@
   --color-on-accent: var(--grey-18);
   --color-focus: var(--cyan-800);
   --color-waiting: var(--blue-800);
+  --color-doing: var(--lavender-800);
   --color-alert: var(--red-800);
   --color-canvas: var(--grey-223);
   --color-project-rose: var(--rose-300);
@@ -106,6 +108,7 @@
     --color-on-accent: var(--grey-7);
     --color-focus: var(--cyan-400);
     --color-waiting: var(--blue-300);
+    --color-doing: var(--lavender-300);
     --color-alert: var(--red-300);
     --color-canvas: var(--grey-17);
     --color-project-rose: var(--rose-300);
@@ -220,6 +223,66 @@ body {
 }
 
 .priority--button:hover {
+  outline: var(--line) solid var(--color-muted);
+}
+
+/* A row's status is a circle glyph in the badge's square: the shape names it,
+   and colour only reinforces it. Open, waiting and someday are muted, so the
+   default state does not draw the eye, and someday's dashed circle says a state
+   that is not committed. Doing has a role of its own, since the accent is for
+   urgency and the alert colour for what is overdue or blocked. */
+.status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--control-height);
+  height: var(--control-height);
+  border: var(--line) solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-muted);
+}
+
+.status .icon {
+  stroke-width: 2;
+}
+
+.status--doing {
+  color: var(--color-doing);
+}
+
+.status--done {
+  color: var(--color-text);
+}
+
+/* Hidden from sight but read out, as the priority's name is. */
+.status__name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* On a live row the letter is the button that opens the row's status menu, with
+   the touch area of the priority button beside it. */
+.status--button {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.status--button::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--control-height) - var(--row-height)) / 2);
+}
+
+.status--button:hover {
   outline: var(--line) solid var(--color-muted);
 }
 
@@ -497,6 +560,70 @@ body {
 }
 
 .priority-menu__choice:disabled {
+  background: transparent;
+  color: var(--color-text);
+  cursor: default;
+}
+
+/* The status menu is the priority menu's flat look written again, not shared:
+   two parts that look alike today. The same anchored popover, a glyph and a
+   name per choice, and the current choice has the thin dashed edge. */
+.status-menu {
+  inset: auto;
+  margin: 0;
+  padding: var(--space-1);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-view);
+  color: var(--color-text);
+}
+
+@supports (top: anchor(bottom)) {
+  .status-menu {
+    position-anchor: auto;
+    top: anchor(bottom);
+    left: anchor(left);
+    position-try-fallbacks: flip-block;
+  }
+}
+
+.status-menu--static {
+  width: max-content;
+}
+
+.status-menu__choices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.status-menu__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--row-height);
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: var(--line) dashed transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.status-menu__choice[aria-current] {
+  border-color: var(--color-line);
+}
+
+.status-menu__choice:hover,
+.status-menu__choice:focus-visible {
+  background: var(--color-control);
+}
+
+.status-menu__choice:disabled {
   background: transparent;
   color: var(--color-text);
   cursor: default;
@@ -1134,6 +1261,10 @@ body:has(.design) {
 
 .design__swatch--waiting {
   background: var(--color-waiting);
+}
+
+.design__swatch--doing {
+  background: var(--color-doing);
 }
 
 .design__swatch--alert {

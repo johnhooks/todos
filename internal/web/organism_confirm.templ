@@ -29,17 +29,19 @@ type confirmData struct {
 }
 
 // confirm is a dialog that asks before an action, with an optional comment.
-// Cancel closes it without a request.
+// Cancel submits its own method="dialog" form: htmx cancels every submit of the
+// boosted form and sends nothing for formmethod="dialog", so Cancel did nothing.
 templ confirm(c confirmData) {
-	<dialog class="confirm" aria-labelledby={ c.ID + "-title" } aria-describedby={ c.ID + "-message" } open?={ c.Open }>
+	<dialog class="confirm" aria-labelledby={ c.ID + "-title" } aria-describedby={ c.ID + "-message" } closedby="any" open?={ c.Open }>
 		<h2 class="confirm__title" id={ c.ID + "-title" }>{ c.Title }</h2>
 		<p class="confirm__message" id={ c.ID + "-message" }>{ c.Message }</p>
+		<form id={ c.ID + "-cancel" } method="dialog"></form>
 		if c.Inert {
 			<form class="confirm__form" method="dialog">
 				@confirmBody(c)
 			</form>
 		} else {
-			<form class="confirm__form" method="post" action={ templ.SafeURL(c.Action) } hx-boost="true" hx-target={ c.Target } hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button">
+			<form class="confirm__form" method="post" action={ templ.SafeURL(c.Action) } hx-boost="true" hx-target={ c.Target } hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button[value=cancel], find button[value=confirm]" hx-sync={ c.Target + ":replace" }>
 				@confirmBody(c)
 			</form>
 		}
@@ -55,7 +57,7 @@ templ confirmBody(c confirmData) {
 		<textarea class="confirm__comment" id={ c.ID + "-comment" } name="comment" rows="3"></textarea>
 	}
 	<div class="confirm__actions">
-		<button class="confirm__button" type="submit" formmethod="dialog" formnovalidate value="cancel">Cancel</button>
+		<button class="confirm__button" type="submit" form={ c.ID + "-cancel" } value="cancel">Cancel</button>
 		<button class="confirm__button" type="submit" value="confirm" disabled?={ c.Inert }>{ c.ConfirmLabel }</button>
 	</div>
 }

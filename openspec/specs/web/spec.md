@@ -338,7 +338,7 @@ Every issue on the Today, Backlog and Someday pages and on the design page's iss
 - **THEN** the clipboard holds exactly the text `/issues/{id}/context` serves, the page has not navigated, the icon shows a check until it reverts, and "Copied" is announced
 
 ### Requirement: Page scripts
-A page that draws issues SHALL load exactly three scripts, `/assets/htmx.min.js`, `/assets/copy.js` and `/assets/htmx-todos.js`, in that order, all from the server itself, and no other. The htmx script SHALL be the release the server records as pinned, byte for byte, with its version, SHA-256 and licence recorded beside it. Such a page SHALL carry a `htmx-config` meta tag whose JSON turns off `eval`, scripts in swapped content, the inline indicator styles, the history cache, scrolling on a boosted swap and sending a history restore as an htmx request, restricts requests to the server itself, sets a request timeout of 15000 milliseconds, and has a response of status 4xx or 5xx swapped like any other, so an error section is shown, and its `body` SHALL carry `hx-ext="todos"` as `htmx-extension` says. Only an element that opts in with `hx-boost` SHALL be handled by htmx; links, filter forms and every other form SHALL behave as without it. A page that draws no issues, and every experiment, SHALL load none of the scripts.
+A page that draws issues SHALL load exactly three scripts, `/assets/htmx.min.js`, `/assets/copy.js` and `/assets/htmx-todos.js`, in that order, all from the server itself, and no other. The htmx script SHALL be the release the server records as pinned, byte for byte, with its version, SHA-256 and licence recorded beside it. Such a page SHALL carry a `htmx-config` meta tag whose JSON turns off `eval`, scripts in swapped content, the inline indicator styles, the history cache, scrolling on a boosted swap and sending a history restore as an htmx request, restricts requests to the server itself, sets a request timeout of 15000 milliseconds, and has a response of status 4xx or 5xx swapped like any other, so an error section is shown, and its `body` SHALL carry `hx-ext="todos"` as `htmx-extension` says. Only an element that opts in with `hx-boost`, or the status menu's buttons that load a confirm with `hx-get`, SHALL be handled by htmx; links, filter forms and every other form SHALL behave as without it. A page that draws no issues, and every experiment, SHALL load none of the scripts.
 
 #### Scenario: Scripts on a page with rows
 - **WHEN** `GET /today`, `GET /backlog` and `GET /someday` are requested
@@ -354,7 +354,7 @@ A page that draws issues SHALL load exactly three scripts, `/assets/htmx.min.js`
 
 #### Scenario: Only opt-in forms
 - **WHEN** a work page is requested
-- **THEN** the only elements carrying an `hx-` attribute are the pick, unpick and priority forms and the `body`'s `hx-ext`
+- **THEN** the only elements carrying an `hx-` attribute are the pick, unpick, priority and status forms, the status menu's done and dropped buttons, and the `body`'s `hx-ext`
 
 #### Scenario: The swap script is served
 - **WHEN** `/assets/htmx-todos.js` and `/assets/swap.js` are requested

@@ -217,8 +217,9 @@ func TestBoostedForms(t *testing.T) {
 			for _, m := range hxAttr.FindAllStringIndex(body, -1) {
 				start := strings.LastIndex(body[:m[0]], "<")
 				tag := body[start:m[0]]
+				confirmLoad := strings.HasPrefix(tag, `<button class="status-menu__choice"`)
 				opener := path == "/design" && strings.HasPrefix(tag, `<button class="design__button"`)
-				if allowed := strings.HasPrefix(tag, `<form class="issue__form"`) || tag == "<body" || opener; !allowed {
+				if allowed := strings.HasPrefix(tag, `<form class="issue__form"`) || tag == "<body" || opener || confirmLoad; !allowed {
 					t.Errorf("%s: hx- attribute outside an issue form and the body: %s", path, tag)
 				}
 			}
@@ -283,7 +284,7 @@ func TestSwapMarkup(t *testing.T) {
 	s := newSite(t)
 	s.pick(store.NewIssue{Title: "picked"})
 	addWork(t, s, store.NewIssue{Title: "plain"})
-	panel := regexp.MustCompile(`<section class="(?:today|work-list|problem)[^"]*" tabindex="-1">`)
+	panel := regexp.MustCompile(`<section id="list" class="(?:today|work-list)[^"]*" tabindex="-1">`)
 	template := regexp.MustCompile(`(?s)<template id="notice-template">(.*?)</template>`)
 
 	t.Run("A status region outside the panel", func(t *testing.T) {

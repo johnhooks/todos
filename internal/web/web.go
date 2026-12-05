@@ -66,6 +66,8 @@ func New(svc store.Service, now func() time.Time) http.Handler {
 	p.mux.HandleFunc("POST /issues/{id}/pick", p.pick)
 	p.mux.HandleFunc("POST /issues/{id}/unpick", p.unpick)
 	p.mux.HandleFunc("POST /issues/{id}/priority", p.setPriority)
+	p.mux.HandleFunc("POST /issues/{id}/status", p.setStatus)
+	p.mux.HandleFunc("GET /issues/{id}/confirm", p.issueConfirm)
 	p.mux.HandleFunc("GET /design", p.design)
 	p.mux.HandleFunc("GET /design/confirm", p.designConfirm)
 	p.mux.HandleFunc("GET /design/experiments/{name}", p.experiment)

@@ -28,22 +28,25 @@ func TestConfirm(t *testing.T) {
 	t.Run("One markup contract", func(t *testing.T) {
 		got := renderConfirm(t, live)
 		for _, want := range []string{
-			`<dialog class="confirm" aria-labelledby="c-title" aria-describedby="c-message">`,
+			`<dialog class="confirm" aria-labelledby="c-title" aria-describedby="c-message" closedby="any">`,
 			`<h2 class="confirm__title" id="c-title">Mark done</h2>`,
 			`<p class="confirm__message" id="c-message">It leaves every list.</p>`,
-			`<form class="confirm__form" method="post" action="/issues/7/status" hx-boost="true" hx-target="#panel" hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button">`,
+			`<form class="confirm__form" method="post" action="/issues/7/status" hx-boost="true" hx-target="#panel" hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button[value=cancel], find button[value=confirm]" hx-sync="#panel:replace">`,
 			`<input type="hidden" name="status" value="done"> <input type="hidden" name="next" value="/today">`,
 			`<label class="confirm__label" for="c-comment">Comment, optional</label>`,
 			`<textarea class="confirm__comment" id="c-comment" name="comment" rows="3"></textarea>`,
-			`<button class="confirm__button" type="submit" formmethod="dialog" formnovalidate value="cancel">Cancel</button>`,
+			// htmx swallows every submit of the boosted form, so Cancel must
+			// belong to a form of its own that closes the dialog.
+			`<form id="c-cancel" method="dialog"></form>`,
+			`<button class="confirm__button" type="submit" form="c-cancel" value="cancel">Cancel</button>`,
 			`<button class="confirm__button" type="submit" value="confirm">Mark done</button>`,
 		} {
 			if !strings.Contains(got, want) {
 				t.Errorf("lacks %s:\n%s", want, got)
 			}
 		}
-		if strings.Count(got, "<form") != 1 {
-			t.Errorf("more than one form:\n%s", got)
+		if strings.Count(got, "hx-boost") != 1 {
+			t.Errorf("not one boosted form:\n%s", got)
 		}
 	})
 

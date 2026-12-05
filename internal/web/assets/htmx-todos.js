@@ -47,6 +47,25 @@ htmx.defineExtension("todos", {
     dialog.removeAttribute("open");
     target.replaceChildren(dialog);
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    // closedby="any" closes it on a click outside; this does the same where the
+    // browser does not know the attribute yet. A click on the backdrop targets
+    // the dialog itself, as does one on its padding, so the box decides. The
+    // press must start outside too, or a selection dragged out of the comment
+    // would close it and lose the text.
+    if (!("closedBy" in dialog)) {
+      const outside = (evt) => {
+        const r = dialog.getBoundingClientRect();
+        return evt.target === dialog && (evt.clientX < r.left || evt.clientX > r.right || evt.clientY < r.top || evt.clientY > r.bottom);
+      };
+      let pressedOutside = false;
+      dialog.addEventListener("pointerdown", (evt) => {
+        pressedOutside = outside(evt);
+      });
+      dialog.addEventListener("click", (evt) => {
+        if (pressedOutside && outside(evt)) dialog.close();
+        pressedOutside = false;
+      });
+    }
     dialog.showModal();
     return [dialog];
   },

@@ -6,9 +6,12 @@ templ issue(row issueRow) {
 	<li class="issue">
 		if row.Inert {
 			@priority(row.Priority)
+			@statusMark(row.Status)
 		} else {
 			@priorityButton(row)
 			@priorityMenu(row, false)
+			@statusButton(row)
+			@statusMenu(row, false)
 		}
 		<span class="issue__id">{ strconv.FormatInt(row.ID, 10) }</span>
 		<span class="issue__title">{ row.Title }</span>

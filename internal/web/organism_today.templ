@@ -5,7 +5,14 @@ templ today(d todayData) {
 }
 
 templ todayPanel(d todayData, wide, fragment bool) {
-	<section class={ "today", templ.KV("today--wide",wide) } tabindex="-1" autofocus?={ fragment }>
+	<section
+		if d.Live {
+			id="list"
+		}
+		class={ "today", templ.KV("today--wide",wide) }
+		tabindex="-1"
+		autofocus?={ fragment }
+	>
 		@bar(d.Bar())
 		if doing := d.doing(); len(doing) > 0 {
 			@todayGroup("Doing", doing)

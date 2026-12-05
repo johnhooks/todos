@@ -18,6 +18,9 @@ import (
 type todayData struct {
 	Day    string
 	Issues []issueRow
+	// Live is the page's own panel, which a dialog's form can name as its
+	// target; the design page and experiments draw several, so none has the id.
+	Live bool
 }
 
 // Bar is Today's bar: its name, the day and how many are picked.
@@ -39,6 +42,7 @@ func (d todayData) next() []issueRow {
 type issueRow struct {
 	ID       int64
 	Priority store.Priority // empty when it has none
+	Status   store.Status
 	Title    string
 	Doing    bool
 	Details  []detail
@@ -77,7 +81,7 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := p.now()
-	data := todayData{Day: now.Format(time.DateOnly)}
+	data := todayData{Day: now.Format(time.DateOnly), Live: true}
 	colors := map[int64]store.ProjectColor{}
 	for _, is := range picks.Items {
 		d, err := p.svc.GetIssue(r.Context(), is.ID)
@@ -115,7 +119,7 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 // newIssueRow is d as a row on now's day. A doing issue's details start with
 // since when it has been doing.
 func newIssueRow(d store.IssueDetail, now time.Time, color store.ProjectColor) issueRow {
-	row := issueRow{ID: d.ID, Title: d.Title, Notes: d.Notes, Doing: d.Status == store.StatusDoing,
+	row := issueRow{ID: d.ID, Title: d.Title, Notes: d.Notes, Status: d.Status, Doing: d.Status == store.StatusDoing,
 		Details: details(d.Issue, now.Format(time.DateOnly), color)}
 	if !d.DoingSince.IsZero() {
 		row.Details = append([]detail{{Text: "doing since " + since(d.DoingSince, now)}}, row.Details...)

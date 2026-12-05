@@ -50,6 +50,7 @@ var experiments = []experiment{
 	{Name: "notice", Title: "Notice: a modal for a request that got no answer", head: noticeHead(), page: noticeExperiment},
 	{Name: "priority", Title: "Priority menu: change a priority from a row", head: priorityHead(), page: priorityExperiment},
 	{Name: "shell", Title: "Application shell: menu and issues", head: shellHead(), page: shellExperiment},
+	{Name: "status", Title: "Status: a glyph on every row and its menu", head: statusHead(), page: statusExperiment},
 	{Name: "timeline", Title: "Timeline: an arrangement of projects", head: timelineHead(), page: timeline},
 	{Name: "work-lists", Title: "Work lists: backlog and possibilities", head: workListsHead(), page: workLists},
 	{Name: "workspace", Title: "Workspace: the whole app", head: workspaceHead(), page: workspace},
@@ -74,7 +75,8 @@ var palette = []role{
 	{"accent", "an urgent priority, and nothing else"},
 	{"on-accent", "text on the accent"},
 	{"focus", "the keyboard focus ring"},
-	{"waiting", "a waiting issue's waiting detail"},
+	{"waiting", "a waiting issue's waiting detail and status letter"},
+	{"doing", "a doing issue's status letter"},
 	{"alert", "an overdue due date, and what blocks an issue"},
 	{"canvas", "the design page's own background, which no part uses"},
 	{"project-rose", "a project coloured rose"},
@@ -179,7 +181,7 @@ func (p *pages) designData() designData {
 	}
 	data.Bars = []barData{{Name: "Today"}, data.Picked.Bar()}
 	// Its own row, so the menu's current choice does not depend on the rows'.
-	data.Menu = issueRow{ID: 1, Priority: store.PriorityMedium, Inert: true}
+	data.Menu = issueRow{ID: 1, Priority: store.PriorityMedium, Status: store.StatusDoing, Inert: true}
 	// The made-up ids can equal real ones, so no action here may write.
 	for _, rows := range [][]issueRow{data.Rows, data.Picked.Issues, data.Doing.Issues} {
 		for i := range rows {
@@ -254,6 +256,7 @@ func variations(now time.Time) []store.IssueDetail {
 		{Issue: store.Issue{ID: 10, Title: "Picked on an earlier day", TodaySince: day(-1)}},
 		doing(16, "Doing since this morning", 0, 9, 12),
 		doing(17, "Doing since an earlier day", -1, 16, 10),
+		{Issue: store.Issue{ID: 18, Title: "Someday, set aside", Status: store.StatusSomeday}},
 		{Issue: store.Issue{ID: 11, Title: "In a project, with labels", ProjectName: "Launch", Labels: []string{"copy", "review"}}},
 		{
 			Issue: store.Issue{ID: 12, Title: "A web link and a file link"},

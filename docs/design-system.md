@@ -44,6 +44,7 @@ reassigns every role to another primitive.
 | `--color-on-accent` | text on the accent | `--grey-18` | `--grey-7` | ControlOnForeground |
 | `--color-focus` | the keyboard focus ring | `--cyan-800` | `--cyan-400` | RangeDefault |
 | `--color-waiting` | a waiting issue's waiting detail | `--blue-800` | `--blue-300` | none |
+| `--color-doing` | the glyph of an issue that is doing | `--lavender-800` | `--lavender-300` | none |
 | `--color-alert` | an overdue due date, and what blocks an issue | `--red-800` | `--red-300` | none |
 | `--color-canvas` | the design page's own background, which no part uses | `--grey-223` | `--grey-17` | none |
 | `--color-project-<name>` | a project's colour, one role per name | the same primitive in both modes | | the clip colours |
@@ -127,6 +128,14 @@ internal/web/
   priority's square is lit amber, the one
   place the accent shows. No priority uses a muted minus icon, labelled No priority
   for hover and screen readers.
+- **Status** (`status`, `statusMark`): a circle glyph of control height, after the
+  priority and before the id: an empty circle for open, a half-filled one for doing, a
+  circle with a pause for waiting, a dashed one for someday. The shape names the status
+  and colour only reinforces it, so it reads without colour. Open, waiting and someday
+  are muted; doing has its own role, a purple (the accent is for urgency, the alert
+  colour for what is overdue or blocked). A circle with a check and one with a cross
+  are drawn for done and dropped in the menu only. Its name is read out as hidden
+  text. A made-up row keeps the plain glyph, outside any button.
 - **Display** (`display`, `displayDate`): a value in a box, such as the date or the
   count: the control colour, a line frame, control height, text colour and tabular
   numerals.
@@ -249,6 +258,19 @@ missing the menu is centred in the window, which still works. The design page dr
 once, open in the flow, with disabled choices in no form (`priority-menu--static`),
 and a row there keeps the plain badge for the same reason a pick is disabled.
 
+**Status menu.** On a live row the status glyph is a button (`status--button`) that
+opens the row's menu, built as the priority menu is: a popover (`div.status-menu`) with
+the issue's id in its own, anchored under the button, flat, the current choice with a
+thin dashed edge and `aria-current`. It lists Open, Doing, Someday, Done and Dropped, each its
+glyph and its name as text. Waiting is not offered, since it needs a person to wait on; a waiting row
+marks no choice. Someday is offered on every row. Open, doing and someday are boosted
+`issue__form`s posting `status` to `/issues/<id>/status` with the page as `next`, so
+the list panel is swapped as a pick does; the Today and work-list panels carry
+`id="list"` for that. Done and dropped are buttons that load the confirm dialog from
+`/issues/<id>/confirm` into the modal dock (`hx-swap="modal"`) and hide the menu
+(`popovertargetaction="hide"`), so the dialog's optional comment is recorded with the
+change. The design page draws the menu once, open and disabled (`status-menu--static`).
+
 **The scripts.** The pages that draw rows run three scripts from the server:
 `/assets/htmx.min.js`, then `/assets/copy.js` and `/assets/htmx-todos.js`, the app's
 own htmx extension, switched on by `hx-ext="todos"` on the body. The app's behaviour
@@ -262,7 +284,7 @@ code or an event-handler attribute, and the error page and an experiment's page 
 no script at all, so their actions are plain links. htmx is configured by a
 `htmx-config` meta tag, with no eval, no script tags in swapped content, no indicator
 styles, no history cache, only same-origin requests, and a 15 second timeout so a
-hung request ends as a failure. Only the pick, unpick and priority forms, the body's
+hung request ends as a failure. Only the pick, unpick, priority and status forms, a status menu's done and dropped buttons, the body's
 `hx-ext`, a confirm dialog's form and the design page's opener button carry `hx-`
 attributes (`hx-boost`, `hx-target="closest section"`, `hx-swap="outerHTML"`,
 `hx-push-url="false"`, `hx-disabled-elt="find button"`,
@@ -313,11 +335,14 @@ on one issue: a heading, a message, an optional comment field (labelled, named
 route. A control opens one with `hx-get`, `hx-target="#modal"` and `hx-swap="modal"`:
 the `todos` extension puts the dialog into the empty `div#modal` dock the layout
 carries outside every panel, calls `showModal()` and removes it when it closes, so the
-page behind is inert, focus is in the dialog, and Escape or Cancel closes it with focus
-back on the opener. An answer with no dialog changes nothing, and the extension runs no
+page behind is inert, focus is in the dialog, and Escape, Cancel or a click outside
+(`closedby="any"`, which the extension does itself where a browser lacks it) closes it
+with focus back on the opener. An answer with no dialog changes nothing, and the extension runs no
 script from an answer. The form posts to the caller's action, boosted like a pick form
 but with `hx-target` naming the list, which is outside the dialog; the swapped panel
-clears the dock. Cancel is `formmethod="dialog"`, so it makes no request. An inert
+clears the dock. Cancel submits an empty `method="dialog"` form of its own (`form=`),
+so it makes no request: htmx cancels every submit of the boosted form, so
+`formmethod="dialog"` on it would do nothing. An inert
 confirm, drawn for made-up data, has `method="dialog"` and a disabled confirm button,
 so it posts nothing. Draw it flat like the notice and written separately, never in the
 alert colour. A modal stands out by dimming the page (the backdrop is the frame role at

@@ -1,0 +1,29 @@
+package web
+
+import "todos/internal/store"
+
+// The status glyph and its menu are tried here. An experiment runs no script
+// and writes nothing, so rows draw the glyph alone and the menu is drawn open in
+// the flow with its choices disabled.
+templ statusHead() {
+	<style>
+		.sx { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-start; }
+	</style>
+}
+
+templ statusExperiment(d designData) {
+	@stage("view") {
+		<ul class="design__rows">
+			for _, row := range d.Rows {
+				@issue(row)
+			}
+		</ul>
+	}
+	@stage("view") {
+		<div class="sx">
+			for _, s := range []store.Status{store.StatusOpen, store.StatusDoing, store.StatusWaiting, store.StatusSomeday} {
+				@statusMenu(issueRow{ID: 1, Status: s, Inert: true}, true)
+			}
+		</div>
+	}
+}

@@ -1,7 +1,14 @@
 package web
 
 templ workListPanel(d workListData, wide, fragment bool) {
-	<section class={ "work-list", templ.KV("work-list--wide",wide) } tabindex="-1" autofocus?={ fragment }>
+	<section
+		if d.Live {
+			id="list"
+		}
+		class={ "work-list", templ.KV("work-list--wide",wide) }
+		tabindex="-1"
+		autofocus?={ fragment }
+	>
 		@bar(d.Bar())
 		@workFilters(d)
 		if len(d.Issues)>0 {

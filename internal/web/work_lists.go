@@ -22,6 +22,8 @@ type workListData struct {
 	Issues                               []issueRow
 	Page, TotalPages, Total              int
 	Prev, Next, First                    string
+	// Live is the page's own panel; see todayData.
+	Live bool
 }
 
 // Bar is the panel's bar: its name and how many issues the filters match.
@@ -32,7 +34,7 @@ func (d workListData) Bar() barData {
 // readWorkSelection accepts only the four public URL inputs. Fixed membership
 // is constructed separately so a query string cannot replace it.
 func readWorkSelection(r *http.Request) (workListData, query.View, error) {
-	d := workListData{Path: r.URL.Path, Title: "Backlog", Page: 1}
+	d := workListData{Path: r.URL.Path, Title: "Backlog", Page: 1, Live: true}
 	status := store.StatusOpen
 	if d.Path == "/someday" {
 		d.Title = "Someday"

@@ -102,6 +102,14 @@ func TestDesignPage(t *testing.T) {
 			t.Fatalf("%d Today panels and %d bars:\n%s", len(panels)-1, len(bars), a.body)
 		}
 		got := rows(variations)
+		for _, kind := range []string{"open", "doing", "waiting", "someday"} {
+			if !strings.Contains(variations, `<span class="status status--`+kind+`">`) {
+				t.Errorf("no row shows the %s glyph", kind)
+			}
+		}
+		if !strings.Contains(between(molecules, `<h3 class="design__label">Status menu</h3>`, `<h3 `), `status-menu--static`) {
+			t.Error("the status menu is not drawn")
+		}
 
 		digits := map[int]bool{}
 		for id := range got {
@@ -161,7 +169,7 @@ func TestDesignPage(t *testing.T) {
 			{"Today panel with nothing picked", strings.Contains(panels[3], `<p class="today__empty">Nothing is picked for today.</p>`)},
 			{"error panel", strings.Contains(panels[3], `<section class="problem" tabindex="-1">`)},
 			{"open notice", strings.Contains(panels[3], `<dialog class="notice"`) && strings.Contains(panels[3], " open")},
-			{"open inert confirm", strings.Contains(panels[3], `<dialog class="confirm" aria-labelledby="confirm-example-title" aria-describedby="confirm-example-message" open>`) &&
+			{"open inert confirm", strings.Contains(panels[3], `<dialog class="confirm" aria-labelledby="confirm-example-title" aria-describedby="confirm-example-message" closedby="any" open>`) &&
 				strings.Contains(panels[3], `<form class="confirm__form" method="dialog">`) && strings.Contains(panels[3], `value="confirm" disabled>`)},
 			{"button that opens a confirm from the server", strings.Contains(organisms, `<button class="design__button" type="button" hx-get="/design/confirm" hx-target="#modal" hx-swap="modal">`)},
 		}

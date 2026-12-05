@@ -195,14 +195,14 @@ func TestPickActionsOnRows(t *testing.T) {
 		if row := got[picked]; !strings.Contains(row, form(picked, "unpick", "/today")) || !strings.Contains(row, `title="Unpick"`) || strings.Contains(row, "/pick\"") {
 			t.Errorf("picked row:\n%s", row)
 		}
-		if row := got[doing]; row == "" || strings.Contains(row, `method="post"`) {
+		if row := got[doing]; row == "" || strings.Contains(row, "/pick\"") || strings.Contains(row, "/unpick\"") {
 			t.Errorf("doing row:\n%s", row)
 		}
 	})
 
 	t.Run("Someday rows offer neither", func(t *testing.T) {
 		row := rows(s.get("/someday").body)[someday.ID]
-		if row == "" || strings.Contains(row, `method="post"`) || strings.Contains(row, "Pick for today") {
+		if row == "" || strings.Contains(row, "/pick\"") || strings.Contains(row, "/unpick\"") || strings.Contains(row, "Pick for today") {
 			t.Errorf("row:\n%s", row)
 		}
 	})

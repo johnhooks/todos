@@ -167,7 +167,7 @@ func TestPriorityMenus(t *testing.T) {
 
 	t.Run("The current choice is marked", func(t *testing.T) {
 		row := rows(s.get("/today").body)[byPriority[store.PriorityMedium]]
-		if strings.Count(row, "aria-current") != 1 || !strings.Contains(row, `value="medium" aria-current="true"`) {
+		if strings.Count(menu.FindString(row), "aria-current") != 1 || !strings.Contains(row, `value="medium" aria-current="true"`) {
 			t.Errorf("row:\n%s", row)
 		}
 		var got []string

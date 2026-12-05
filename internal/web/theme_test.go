@@ -171,6 +171,8 @@ func TestReadableText(t *testing.T) {
 		{"Muted text", "muted", "view", 4.5},
 		{"Priority on a control", "muted", "control", 4.5},
 		{"Waiting on the view", "waiting", "view", 4.5},
+		{"Doing on a control", "doing", "control", 4.5},
+		{"Doing on the view", "doing", "view", 4.5},
 		{"Alert on the view", "alert", "view", 4.5},
 		{"Text on the canvas", "text", "canvas", 4.5},
 		{"Muted text on the canvas", "muted", "canvas", 4.5},

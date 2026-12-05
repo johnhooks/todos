@@ -1,0 +1,140 @@
+package web
+
+import (
+	"net/url"
+	"strconv"
+
+	"todos/internal/store"
+)
+
+// statusKind is a status with open for an issue that has none set.
+func statusKind(s store.Status) store.Status {
+	if s == "" {
+		return store.StatusOpen
+	}
+	return s
+}
+
+func statusLabel(s store.Status) string {
+	switch s {
+	case store.StatusDoing:
+		return "Doing"
+	case store.StatusWaiting:
+		return "Waiting"
+	case store.StatusSomeday:
+		return "Someday"
+	case store.StatusDone:
+		return "Done"
+	case store.StatusDropped:
+		return "Dropped"
+	}
+	return "Open"
+}
+
+// statusIcon is a status's circle glyph. Done and dropped have one for the menu
+// only; a closed issue is on no list.
+func statusIcon(s store.Status) templ.Component {
+	switch s {
+	case store.StatusDoing:
+		return iconCircleHalf()
+	case store.StatusWaiting:
+		return iconCirclePause()
+	case store.StatusSomeday:
+		return iconCircleDashed()
+	case store.StatusDone:
+		return iconCircleCheck()
+	case store.StatusDropped:
+		return iconCircleX()
+	}
+	return iconCircle()
+}
+
+func statusMenuID(id int64) string { return "status-menu-" + strconv.FormatInt(id, 10) }
+
+// statusMark is a row's status as its glyph, with its name read out. A
+// made-up issue's is only this, outside any form, so it cannot write.
+templ statusMark(s store.Status) {
+	<span class={ "status status--" + string(statusKind(s)) }>
+		@statusIcon(statusKind(s))
+		<span class="status__name">{ "Status: " + statusLabel(statusKind(s)) }</span>
+	</span>
+}
+
+// statusButton is the glyph of a live row: the button that opens its menu.
+// The menu is the row's own, so the id is the issue's.
+templ statusButton(row issueRow) {
+	<button class={ "status status--" + string(statusKind(row.Status)) + " status--button" } type="button" popovertarget={ statusMenuID(row.ID) } title={ "Status: " + statusLabel(statusKind(row.Status)) + ", change" }>
+		@statusIcon(statusKind(row.Status))
+		<span class="status__name">{ "Status: " + statusLabel(statusKind(row.Status)) + ", change" }</span>
+	</button>
+}
+
+// statusMenu lists the statuses a row can be set to. Open, doing and someday
+// are forms that post the choice; done and dropped are buttons that load the
+// confirm dialog, and hide the menu so it is not left open behind it. Static
+// draws it open in the flow, with the choices disabled and in no form, for the
+// design page, where a made-up issue must not write.
+templ statusMenu(row issueRow, static bool) {
+	<div
+		class={ "status-menu", templ.KV("status-menu--static", static) }
+		popover?={ !static }
+		if !static {
+			id={ statusMenuID(row.ID) }
+		}
+	>
+		<ul class="status-menu__choices">
+			for _, c := range statusChoices {
+				<li>
+					if static {
+						<button
+							class="status-menu__choice"
+							type="button"
+							disabled
+							if c == statusKind(row.Status) {
+								aria-current="true"
+							}
+						>
+							@statusChoiceBody(c)
+						</button>
+					} else if c == store.StatusDone || c == store.StatusDropped {
+						<button
+							class="status-menu__choice"
+							type="button"
+							popovertarget={ statusMenuID(row.ID) }
+							popovertargetaction="hide"
+							hx-get={ "/issues/" + strconv.FormatInt(row.ID, 10) + "/confirm?status=" + string(c) + "&next=" + url.QueryEscape(row.Return) }
+							hx-target="#modal"
+							hx-swap="modal"
+						>
+							@statusChoiceBody(c)
+						</button>
+					} else {
+						<form class="issue__form" method="post" action={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/status") } hx-boost="true" hx-target="closest section" hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button" hx-sync="closest section:replace">
+							<input type="hidden" name="next" value={ row.Return }/>
+							<button
+								class="status-menu__choice"
+								type="submit"
+								name="status"
+								value={ string(c) }
+								if c == statusKind(row.Status) {
+									aria-current="true"
+								}
+							>
+								@statusChoiceBody(c)
+							</button>
+						</form>
+					}
+				</li>
+			}
+		</ul>
+	</div>
+}
+
+// statusChoiceBody is a choice's glyph and its name as text, so the glyph is
+// never the only meaning.
+templ statusChoiceBody(s store.Status) {
+	<span class={ "status status--" + string(s) }>
+		@statusIcon(s)
+	</span>
+	<span class="status-menu__name">{ statusLabel(s) }</span>
+}

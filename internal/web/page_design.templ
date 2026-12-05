@@ -109,6 +109,10 @@ templ designPage(d designData) {
 					@stage("view") {
 						@priorityMenu(d.Menu, true)
 					}
+					<h3 class="design__label">Status menu</h3>
+					@stage("view") {
+						@statusMenu(d.Menu, true)
+					}
 					<h3 class="design__label">Row</h3>
 					@stage("view") {
 						<ul class="design__rows">
