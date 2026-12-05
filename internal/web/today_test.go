@@ -184,8 +184,11 @@ func TestToday(t *testing.T) {
 	t.Run("Markup in a title", func(t *testing.T) {
 		s := newSite(t)
 		s.pick(store.NewIssue{Title: "<img src=x onerror=alert(1)>", Notes: "<script>alert(1)</script>"})
-		// The page's own script is the one <script> it may hold.
-		body := strings.Replace(s.get("/today").body, `<script src="/assets/copy.js" defer></script>`, "", 1)
+		// The page's own scripts are the only <script> it may hold.
+		body := s.get("/today").body
+		for _, own := range []string{"htmx.min.js", "copy.js", "swap.js"} {
+			body = strings.Replace(body, `<script src="/assets/`+own+`" defer></script>`, "", 1)
+		}
 		if strings.Contains(body, "<img") || strings.Contains(body, "<script") ||
 			!strings.Contains(body, "&lt;img src=x onerror=alert(1)&gt;") || !strings.Contains(body, "&lt;script&gt;alert(1)&lt;/script&gt;") {
 			t.Errorf("page:\n%s", body)

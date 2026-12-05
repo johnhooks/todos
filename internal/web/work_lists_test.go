@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"net/http"
 	"net/url"
 	"reflect"
 	"strings"
@@ -102,7 +103,7 @@ func TestWorkLists(t *testing.T) {
 	if strings.Contains(row, "review other") {
 		t.Fatal("deleted target shown")
 	}
-	for _, path := range []string{"/today", "/backlog", "/someday", "/someday?q=maybe&page=2", "/backlog?person=1"} {
+	for _, path := range []string{"/today", "/backlog", "/someday", "/someday?q=maybe&page=1", "/backlog?person=1"} {
 		body := s.get(path).body
 		for _, destination := range []string{"/today", "/backlog", "/someday"} {
 			if !strings.Contains(body, `href="`+destination+`"`) {
@@ -194,10 +195,25 @@ func TestWorkListPaging(t *testing.T) {
 			t.Fatal("page overlap")
 		}
 	}
-	empty := s.get(path + "&page=99")
-	if empty.status != 200 || len(rows(empty.body)) != 0 || !strings.Contains(empty.body, "First page") || !strings.Contains(empty.body, "No matching issues") {
-		t.Fatalf("empty: %s", empty.body)
-	}
+
+	t.Run("Page beyond the last", func(t *testing.T) {
+		q.Set("page", "99")
+		a := s.get("/someday?" + q.Encode())
+		q.Set("page", "2")
+		if a.status != http.StatusFound || a.header.Get("Location") != "/someday?"+q.Encode() {
+			t.Errorf("answered %d, Location %q, want 302 to %q", a.status, a.header.Get("Location"), "/someday?"+q.Encode())
+		}
+	})
+
+	t.Run("Page past an empty list", func(t *testing.T) {
+		a := s.get("/backlog?page=3")
+		if a.status != http.StatusFound || a.header.Get("Location") != "/backlog?page=1" {
+			t.Fatalf("answered %d, Location %q", a.status, a.header.Get("Location"))
+		}
+		if b := s.get("/backlog?page=1"); b.status != 200 || !strings.Contains(b.body, "No matching issues") {
+			t.Errorf("the empty state: %d %s", b.status, b.body)
+		}
+	})
 }
 
 func TestWorkListOptions(t *testing.T) {

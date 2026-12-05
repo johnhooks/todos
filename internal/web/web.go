@@ -97,17 +97,17 @@ func (p *pages) miss(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Allow", strings.Join(allowed, ", "))
-	render(w, r, http.StatusMethodNotAllowed, errorPage(problemData{
+	problemPage(w, r, http.StatusMethodNotAllowed, problemData{
 		Title:   "Method not allowed",
 		Message: fmt.Sprintf("%s is not allowed on %s.", r.Method, r.URL.Path),
-	}))
+	})
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {
-	render(w, r, http.StatusNotFound, errorPage(problemData{
+	problemPage(w, r, http.StatusNotFound, problemData{
 		Title:   "Not found",
 		Message: fmt.Sprintf("Nothing is at %s.", r.URL.Path),
-	}))
+	})
 }
 
 // asset serves a file from assets/. A directory is the pages' 404 too, as
@@ -157,16 +157,34 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		slog.String("route", r.Pattern), slog.Any("err", err))
 	var b bytes.Buffer
 	// It cannot fail: the error page shows only strings, into a buffer.
-	_ = errorPage(problemData{
+	_ = problemComponent(r, problemData{
 		Title:   "Something went wrong",
 		Message: "The detail is in the server's log.",
 	}).Render(renderContext(r), &b)
 	write(w, http.StatusInternalServerError, policy, b.Bytes())
 }
 
+// problemPage answers an error as a page, or as the problem section alone to
+// a request htmx made, so a swap shows the message where the list was.
+func problemPage(w http.ResponseWriter, r *http.Request, status int, p problemData) {
+	render(w, r, status, problemComponent(r, p))
+}
+
+func problemComponent(r *http.Request, p problemData) templ.Component {
+	if fragmentRequest(r) {
+		return problem(p)
+	}
+	return errorPage(p)
+}
+
+// fragmentRequest reports whether htmx made r, which asks for a panel, not a
+// page. Responses to it differ, so write marks every answer Vary.
+func fragmentRequest(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
+
 func write(w http.ResponseWriter, status int, csp string, body []byte) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", csp)
+	w.Header().Add("Vary", "HX-Request")
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }

@@ -52,6 +52,7 @@ The redirect leads back to the page the form came from, so the address would not
 - `allowEval: false`, `allowScriptTags: false`: the policy forbids both anyway; htmx must not try.
 - `includeIndicatorStyles: false`: htmx would add an inline `<style>`, which `style-src 'self'` blocks.
 - `historyCacheSize: 0`: htmx otherwise copies page snapshots, issue titles and notes included, into `localStorage`.
+- `historyRestoreAsHxRequest: false`: by default htmx fetches a page it restores from history with `HX-Request` set, which would now return a bare panel as the whole page; the release's own note says to turn it off when the server answers that header with a partial.
 - `scrollIntoViewOnBoost: false`, `selfRequestsOnly: true`.
 - `responseHandling`: swap `2xx` and `3xx`, and also `4xx` and `5xx`, with `error: true`, so an error section shows in place of the panel; see Errors are fragments too.
 

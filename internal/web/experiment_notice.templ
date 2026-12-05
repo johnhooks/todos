@@ -1,0 +1,15 @@
+package web
+
+// The notice is tried here, drawn open, before it becomes a shared part. An
+// experiment runs no script, so only the look is tried; the modal is checked
+// in a browser.
+templ noticeHead() {
+}
+
+templ noticeExperiment(d designData) {
+	@stage("frame") {
+		@notice(noticeData{Title: "Could not reach the server", Message: "The change was not sent. The issue may not have been updated.", Failure: true, Retry: true, Open: true})
+		@notice(noticeData{Title: "Nothing to retry", Message: "A notice without a retry, as for something that only needs reading.", Open: true})
+		@notice(noticeData{Title: "A longer title that has to wrap across more than one line at this width", Message: "A message long enough to wrap across several lines, so the spacing between the title, the message and the buttons can be judged when the text is not short.", Failure: true, Retry: true, Open: true})
+	}
+}

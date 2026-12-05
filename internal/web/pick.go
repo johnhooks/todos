@@ -15,7 +15,7 @@ import (
 func issueID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
-		render(w, r, http.StatusBadRequest, errorPage(problemData{Title: "Invalid issue", Message: "id: must be a positive whole number"}))
+		problemPage(w, r, http.StatusBadRequest, problemData{Title: "Invalid issue", Message: "id: must be a positive whole number"})
 		return 0, false
 	}
 	return id, true
@@ -39,7 +39,7 @@ func (p *pages) setPick(w http.ResponseWriter, r *http.Request, today bool) {
 		notFound(w, r)
 	case errors.Is(err, errs.Invalid):
 		_, message := errs.Public(err)
-		render(w, r, http.StatusBadRequest, errorPage(problemData{Title: "Cannot change the pick", Message: errs.FieldOf(err) + ": " + message}))
+		problemPage(w, r, http.StatusBadRequest, problemData{Title: "Cannot change the pick", Message: errs.FieldOf(err) + ": " + message})
 	case err != nil:
 		fail(w, r, err)
 	default:

@@ -105,6 +105,10 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 	for i := range data.Issues {
 		data.Issues[i].Return = r.URL.RequestURI()
 	}
+	if fragmentRequest(r) {
+		render(w, r, http.StatusOK, todayPanel(data, true))
+		return
+	}
 	render(w, r, http.StatusOK, todayPage(data))
 }
 

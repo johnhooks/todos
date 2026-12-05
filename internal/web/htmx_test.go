@@ -1,0 +1,302 @@
+package web
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+
+	"todos/internal/store"
+)
+
+func TestHTMXScripts(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	src := regexp.MustCompile(`<script[^>]*\ssrc="([^"]*)"`)
+	meta := regexp.MustCompile(`<meta name="htmx-config" content="([^"]*)"`)
+
+	t.Run("Scripts on a page with rows", func(t *testing.T) {
+		for _, path := range []string{"/today", "/backlog", "/someday"} {
+			body := s.get(path).body
+			var got []string
+			for _, m := range src.FindAllStringSubmatch(body, -1) {
+				got = append(got, m[1])
+			}
+			if strings.Join(got, " ") != "/assets/htmx.min.js /assets/copy.js /assets/swap.js" {
+				t.Errorf("%s loads %v", path, got)
+			}
+			m := meta.FindStringSubmatch(body)
+			if m == nil {
+				t.Fatalf("%s has no htmx-config", path)
+			}
+			var cfg map[string]any
+			if err := json.Unmarshal([]byte(html.UnescapeString(m[1])), &cfg); err != nil {
+				t.Fatalf("%s htmx-config: %v", path, err)
+			}
+			for k, want := range map[string]any{
+				"allowEval": false, "allowScriptTags": false, "includeIndicatorStyles": false,
+				"scrollIntoViewOnBoost": false, "historyRestoreAsHxRequest": false,
+				"historyCacheSize": float64(0), "selfRequestsOnly": true, "timeout": float64(15000),
+			} {
+				if cfg[k] != want {
+					t.Errorf("%s %s = %v, want %v", path, k, cfg[k], want)
+				}
+			}
+			handling, _ := json.Marshal(cfg["responseHandling"])
+			if !strings.Contains(string(handling), `"code":"[45]..","error":true,"swap":true`) {
+				t.Errorf("%s does not swap 4xx and 5xx: %s", path, handling)
+			}
+		}
+	})
+
+	t.Run("The pinned release", func(t *testing.T) {
+		a := s.get("/assets/htmx.min.js")
+		if a.status != http.StatusOK || !strings.Contains(a.header.Get("Content-Type"), "javascript") {
+			t.Fatalf("answered %d %q", a.status, a.header.Get("Content-Type"))
+		}
+		sum := sha256.Sum256([]byte(a.body))
+		if got := hex.EncodeToString(sum[:]); got != htmxSHA256 {
+			t.Errorf("served file hashes to %s, want htmx %s at %s", got, htmxVersion, htmxSHA256)
+		}
+	})
+
+	t.Run("Pages without rows", func(t *testing.T) {
+		for _, path := range []string{"/nowhere", "/design/experiments/shell"} {
+			body := s.get(path).body
+			if strings.Contains(body, "<script") || strings.Contains(body, "htmx-config") {
+				t.Errorf("%s loads a script", path)
+			}
+		}
+	})
+}
+
+// hx sends the request htmx would: the same as a browser's, plus HX-Request.
+func (s *site) hx(method, path string, form url.Values) answer {
+	s.t.Helper()
+	r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	if form != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	r.Header.Set("HX-Request", "true")
+	w := httptest.NewRecorder()
+	s.h.ServeHTTP(w, r)
+	return answer{status: w.Code, header: w.Header(), body: w.Body.String()}
+}
+
+func TestListFragments(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	picked := s.pick(store.NewIssue{Title: "picked"})
+	review := addWork(t, s, store.NewIssue{Title: "review the thing"})
+	someday := addWork(t, s, store.NewIssue{Title: "someday thing", Status: store.StatusSomeday})
+
+	t.Run("Panel only", func(t *testing.T) {
+		for _, path := range []string{"/today", "/backlog?q=review", "/someday"} {
+			full, part := s.get(path), s.hx("GET", path, nil)
+			if part.status != full.status || part.header.Get("Content-Type") != full.header.Get("Content-Type") ||
+				part.header.Get("Content-Security-Policy") != full.header.Get("Content-Security-Policy") {
+				t.Errorf("%s: answered %d %q, the page %d %q", path, part.status, part.header, full.status, full.header)
+			}
+			if !strings.HasPrefix(part.body, "<section ") || !strings.HasSuffix(part.body, "</section>") || strings.Count(part.body, "<section") != 1 {
+				t.Errorf("%s: not one section alone: %s", path, part.body)
+			}
+			if !strings.Contains(full.body, part.body) {
+				t.Errorf("%s: the panel is not the page's own", path)
+			}
+		}
+		if a := s.hx("GET", "/backlog?q=review", nil); !strings.Contains(a.body, "review the thing") || strings.Contains(a.body, "someday thing") {
+			t.Errorf("filter lost: %s", a.body)
+		}
+	})
+
+	t.Run("Each list", func(t *testing.T) {
+		for path, id := range map[string]int64{"/today": picked, "/backlog": review.ID, "/someday": someday.ID} {
+			if _, ok := rows(s.hx("GET", path, nil).body)[id]; !ok {
+				t.Errorf("%s panel holds no row %d", path, id)
+			}
+		}
+	})
+
+	t.Run("Without the header", func(t *testing.T) {
+		if a := s.get("/backlog"); !strings.HasPrefix(a.body, "<!doctype html>") {
+			t.Errorf("a plain request got %.40s", a.body)
+		}
+	})
+
+	t.Run("Cached apart", func(t *testing.T) {
+		for _, a := range []answer{s.get("/today"), s.hx("GET", "/today", nil), s.get("/nowhere"), s.hx("GET", "/nowhere", nil)} {
+			if !strings.Contains(a.header.Get("Vary"), "HX-Request") {
+				t.Errorf("answer %d carries Vary %q", a.status, a.header.Get("Vary"))
+			}
+		}
+	})
+
+	t.Run("Errors are sections", func(t *testing.T) {
+		doing := addWork(t, s, store.NewIssue{Title: "working", Status: store.StatusDoing})
+		for _, tt := range []struct {
+			name   string
+			a      answer
+			status int
+		}{
+			{"unknown path", s.hx("GET", "/nowhere", nil), http.StatusNotFound},
+			{"wrong method", s.hx("DELETE", "/today", nil), http.StatusMethodNotAllowed},
+			{"unknown issue", s.hx("POST", "/issues/9999/pick", url.Values{}), http.StatusNotFound},
+			{"malformed id", s.hx("POST", "/issues/abc/pick", url.Values{}), http.StatusBadRequest},
+			{"refused pick", s.hx("POST", idPath(doing.ID, "unpick"), url.Values{"next": {"/today"}}), http.StatusBadRequest},
+			{"bad filter", s.hx("GET", "/backlog?page=abc", nil), http.StatusBadRequest},
+		} {
+			full := s.get("/nowhere")
+			if tt.a.status != tt.status || !strings.HasPrefix(tt.a.body, `<section class="problem" tabindex="-1">`) || strings.Count(tt.a.body, "<section") != 1 ||
+				strings.Contains(tt.a.body, "<!doctype") || !isHTML(tt.a) || tt.a.header.Get("Content-Security-Policy") != full.header.Get("Content-Security-Policy") {
+				t.Errorf("%s: answered %d: %s", tt.name, tt.a.status, tt.a.body)
+			}
+		}
+	})
+}
+
+func TestBoostedForms(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	picked := s.pick(store.NewIssue{Title: "picked"})
+	plain := addWork(t, s, store.NewIssue{Title: "plain"})
+	form := regexp.MustCompile(`<form[^>]*method="post"[^>]*>`)
+	hxAttr := regexp.MustCompile(`\shx-[a-z-]+=`)
+
+	t.Run("Boosted forms", func(t *testing.T) {
+		want := []string{`hx-boost="true"`, `hx-target="closest section"`, `hx-swap="outerHTML"`, `hx-push-url="false"`, `hx-disabled-elt="find button"`, `hx-sync="closest section:replace"`}
+		for _, tt := range []struct {
+			path string
+			id   int64
+		}{{"/today", picked}, {"/backlog", plain.ID}} {
+			f := form.FindString(rows(s.get(tt.path).body)[tt.id])
+			for _, w := range want {
+				if !strings.Contains(f, w) {
+					t.Errorf("%s: the form lacks %s: %s", tt.path, w, f)
+				}
+			}
+		}
+	})
+
+	t.Run("Only opt-in forms", func(t *testing.T) {
+		for _, path := range []string{"/today", "/backlog", "/someday", "/design"} {
+			body := s.get(path).body
+			for _, m := range hxAttr.FindAllStringIndex(body, -1) {
+				start := strings.LastIndex(body[:m[0]], "<")
+				if tag := body[start:m[0]]; !strings.HasPrefix(tag, `<form class="issue__form"`) {
+					t.Errorf("%s: hx- attribute outside a pick form: %s", path, tag)
+				}
+			}
+		}
+	})
+}
+
+// A boosted pick posts, follows the redirect and swaps what that list request
+// returns; these run the two requests as htmx would.
+func TestPickSwapsTheList(t *testing.T) {
+	t.Parallel()
+
+	t.Run("A row leaves a paged list", func(t *testing.T) {
+		s := newSite(t)
+		for i := range 31 {
+			addWork(t, s, store.NewIssue{Title: fmt.Sprintf("item %02d", i)})
+		}
+		before := s.hx("GET", "/backlog", nil)
+		if !strings.Contains(before.body, "31 found") {
+			t.Fatalf("setup: %s", before.body)
+		}
+		var first int64
+		for id := range rows(before.body) {
+			first = id
+		}
+		post := s.hx("POST", idPath(first, "pick"), url.Values{"next": {"/backlog"}})
+		if post.status != http.StatusSeeOther || post.header.Get("Location") != "/backlog" {
+			t.Fatalf("answered %d to %q", post.status, post.header.Get("Location"))
+		}
+		after := s.hx("GET", post.header.Get("Location"), nil)
+		if _, ok := rows(after.body)[first]; ok || !strings.Contains(after.body, "30 found") || len(rows(after.body)) != 30 {
+			t.Errorf("the panel still holds %d or counts wrong: %d rows", first, len(rows(after.body)))
+		}
+		if strings.Contains(after.body, "<main") {
+			t.Errorf("the swap is more than the panel")
+		}
+	})
+
+	t.Run("The last row of the last page", func(t *testing.T) {
+		s := newSite(t)
+		for i := range 31 {
+			addWork(t, s, store.NewIssue{Title: fmt.Sprintf("item %02d", i)})
+		}
+		var only int64
+		for id := range rows(s.hx("GET", "/backlog?page=2", nil).body) {
+			only = id
+		}
+		post := s.hx("POST", idPath(only, "pick"), url.Values{"next": {"/backlog?page=2"}})
+		land := s.hx("GET", post.header.Get("Location"), nil)
+		if land.status != http.StatusFound || land.header.Get("Location") != "/backlog?page=1" {
+			t.Fatalf("page 2 answered %d to %q", land.status, land.header.Get("Location"))
+		}
+		panel := s.hx("GET", land.header.Get("Location"), nil)
+		if len(rows(panel.body)) != 30 || !strings.Contains(panel.body, "30 found") {
+			t.Errorf("the panel after the clamp: %d rows", len(rows(panel.body)))
+		}
+	})
+}
+
+func TestSwapMarkup(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.pick(store.NewIssue{Title: "picked"})
+	addWork(t, s, store.NewIssue{Title: "plain"})
+	panel := regexp.MustCompile(`<section class="(?:today|work-list|problem)[^"]*" tabindex="-1">`)
+	template := regexp.MustCompile(`(?s)<template id="notice-template">(.*?)</template>`)
+
+	t.Run("A status region outside the panel", func(t *testing.T) {
+		for _, path := range []string{"/today", "/backlog", "/someday"} {
+			a := s.get(path)
+			region := strings.Index(a.body, `<p class="swap-status" id="swap-status" role="status"></p>`)
+			section := strings.Index(a.body, "<section")
+			if region < 0 || section < 0 || region > section || strings.Count(a.body, `class="swap-status"`) != 1 {
+				t.Errorf("%s: region at %d, panel at %d", path, region, section)
+			}
+			if !panel.MatchString(a.body) {
+				t.Errorf("%s: the panel cannot take focus", path)
+			}
+		}
+	})
+
+	t.Run("The notice template is the component", func(t *testing.T) {
+		m := template.FindStringSubmatch(s.get("/backlog").body)
+		if m == nil {
+			t.Fatal("no notice template")
+		}
+		want := renderNotice(t, noticeData{Failure: true, Retry: true})
+		if m[1] != want {
+			t.Errorf("template holds\n%s\nwant\n%s", m[1], want)
+		}
+		if d := s.get("/design").body; !strings.Contains(d, `<dialog class="notice notice--failure"`) {
+			t.Error("the design page draws no notice")
+		}
+	})
+
+	t.Run("Pages without rows", func(t *testing.T) {
+		for _, path := range []string{"/nowhere", "/design/experiments/notice"} {
+			if body := s.get(path).body; strings.Contains(body, "notice-template") || strings.Contains(body, "swap-status") {
+				t.Errorf("%s carries the swap parts", path)
+			}
+		}
+	})
+}
+
+func TestSwapScriptServed(t *testing.T) {
+	t.Parallel()
+	if a := newSite(t).get("/assets/swap.js"); a.status != http.StatusOK || !strings.Contains(a.header.Get("Content-Type"), "javascript") {
+		t.Errorf("answered %d %q", a.status, a.header.Get("Content-Type"))
+	}
+}

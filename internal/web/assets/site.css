@@ -401,7 +401,8 @@ body {
 
 /* Read out, since the icons are hidden from a screen reader. */
 .issue__action-name,
-.issue__action-status {
+.issue__action-status,
+.swap-status {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -650,6 +651,76 @@ body {
 }
 
 .problem__home {
+  color: var(--color-text);
+}
+
+/* A modal for a request that got no answer. Flat like the rest: a thin line,
+   the view's background, no shadow. A failure is dashed, the state edge used
+   elsewhere, never the alert colour. The design page draws it open and not
+   modal, in the flow. */
+.notice {
+  box-sizing: border-box;
+  width: min(420px, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-4);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-view);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.notice[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.notice:not(:modal) {
+  position: static;
+  margin: 0 auto;
+}
+
+.notice--failure {
+  border-style: dashed;
+}
+
+.notice::backdrop {
+  background: color-mix(in srgb, var(--color-frame) 70%, transparent);
+}
+
+.notice__title {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.notice__message {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.notice__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+}
+
+/* A name, not an icon: the choices must be read. A row of touch height. */
+.notice__button {
+  min-height: calc(var(--control-height) + var(--space-1));
+  margin: 0;
+  padding: 0 var(--space-3);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.notice__button:hover,
+.notice__button:focus-visible {
+  border-color: var(--color-muted);
   color: var(--color-text);
 }
 

@@ -77,7 +77,7 @@ ends with small icon actions: copy context puts the issue, with its notes, links
 relations and comments, on the clipboard as markdown to start a thread about it
 with an agent (`/issues/{id}/context` serves the same text); a Backlog row also
 offers pick, which moves it into Today, and a Today row offers unpick unless it is
-doing. Pick and unpick are form posts that work without script and record the
+doing. Pick and unpick are form posts that work without script (with it, htmx swaps just the list) and record the
 entry point `web`. Every other web control is read-only; use the CLI, HTTP API or
 MCP to change records. Someday
 still blocks unfinished dependents; changing it never moves related issues.

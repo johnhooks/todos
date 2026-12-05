@@ -26,6 +26,7 @@ type designData struct {
 	Doing       todayData
 	Empty       todayData
 	Problem     problemData
+	Notice      noticeData
 	Experiments []experiment
 }
 
@@ -43,6 +44,7 @@ type experiment struct {
 var experiments = []experiment{
 	{Name: "day-roll", Title: "Day roll: plan today like a piano roll", head: dayRollHead(), page: dayRoll},
 	{Name: "mixer", Title: "Mixer: the people you wait on and owe", head: mixerHead(), page: mixer},
+	{Name: "notice", Title: "Notice: a modal for a request that got no answer", head: noticeHead(), page: noticeExperiment},
 	{Name: "shell", Title: "Application shell: menu and issues", head: shellHead(), page: shellExperiment},
 	{Name: "timeline", Title: "Timeline: an arrangement of projects", head: timelineHead(), page: timeline},
 	{Name: "work-lists", Title: "Work lists: backlog and possibilities", head: workListsHead(), page: workLists},
@@ -156,6 +158,7 @@ func (p *pages) designData() designData {
 		Doing:       todayData{Day: today},
 		Empty:       todayData{Day: today},
 		Problem:     problemData{Title: "Not found", Message: "Nothing is at /example."},
+		Notice:      noticeData{Title: "Could not reach the server", Message: "The change was not sent. The issue may not have been updated.", Failure: true, Retry: true, Open: true},
 		Experiments: p.experiments,
 	}
 	for _, d := range variations(now) {

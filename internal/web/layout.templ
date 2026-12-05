@@ -1,7 +1,7 @@
 package web
 
 // document owns metadata and assets; each layout supplies its body landmarks.
-// A page that draws issues loads the one script, which only upgrades a link.
+// A page that draws issues loads htmx and the copy script, neither inline.
 templ document(title string, head templ.Component, script bool) {
 	<!DOCTYPE html>
 	<html lang="en">
@@ -15,10 +15,19 @@ templ document(title string, head templ.Component, script bool) {
 				@head
 			}
 			if script {
+				<meta name="htmx-config" content={ htmxConfig }/>
+				<script src="/assets/htmx.min.js" defer></script>
 				<script src="/assets/copy.js" defer></script>
+				<script src="/assets/swap.js" defer></script>
 			}
 		</head>
 		<body>
+			if script {
+				<p class="swap-status" id="swap-status" role="status"></p>
+				<template id="notice-template">
+					@notice(noticeData{Failure: true, Retry: true})
+				</template>
+			}
 			{ children... }
 		</body>
 	</html>

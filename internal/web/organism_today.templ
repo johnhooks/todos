@@ -5,7 +5,7 @@ templ today(d todayData) {
 }
 
 templ todayPanel(d todayData, wide bool) {
-	<section class={ "today", templ.KV("today--wide",wide) }>
+	<section class={ "today", templ.KV("today--wide",wide) } tabindex="-1">
 		@bar(d.Bar())
 		if doing := d.doing(); len(doing) > 0 {
 			@todayGroup("Doing", doing)

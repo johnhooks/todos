@@ -96,7 +96,7 @@ func TestDesignPage(t *testing.T) {
 		colorGroup := between(atoms, `<h3 class="design__label">Project colour</h3>`, `</ul>`)
 		variations := between(molecules, `<ul class="design__rows">`, `<h2 `)
 		bars := strings.Split(between(molecules, `<h3 class="design__label">Bar</h3>`, `<h3 `), `<header class="bar">`)[1:]
-		panels := strings.Split(organisms, `<section class="today">`)
+		panels := strings.Split(organisms, `<section class="today" tabindex="-1">`)
 		if len(panels) != 4 || len(bars) != 2 {
 			t.Fatalf("%d Today panels and %d bars:\n%s", len(panels)-1, len(bars), a.body)
 		}
@@ -157,7 +157,8 @@ func TestDesignPage(t *testing.T) {
 			{"Today panel with picks doing and next", strings.Contains(panels[2], `<h2 class="today__heading">Doing</h2>`) &&
 				strings.Contains(panels[2], `<h2 class="today__heading">Next</h2>`)},
 			{"Today panel with nothing picked", strings.Contains(panels[3], `<p class="today__empty">Nothing is picked for today.</p>`)},
-			{"error panel", strings.Contains(panels[3], `<section class="problem">`)},
+			{"error panel", strings.Contains(panels[3], `<section class="problem" tabindex="-1">`)},
+			{"open notice", strings.Contains(panels[3], `<dialog class="notice notice--failure"`) && strings.Contains(panels[3], " open")},
 		}
 		// The design page draws only the icons in icons, so an icon declared and
 		// left out of it would go unchecked.

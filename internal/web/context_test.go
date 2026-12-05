@@ -194,12 +194,10 @@ func TestIssueContext(t *testing.T) {
 
 func TestIssueActions(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	s := newSite(t)
 	picked := s.pick(store.NewIssue{Title: "picked"})
 	backlog := addWork(t, s, store.NewIssue{Title: "backlog"})
 	someday := addWork(t, s, store.NewIssue{Title: "someday", Status: store.StatusSomeday})
-	_ = ctx
 
 	t.Run("Actions on every issue", func(t *testing.T) {
 		for _, tt := range []struct {

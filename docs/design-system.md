@@ -215,7 +215,11 @@ link.
 
 Pick and unpick are the pages' first writes. Each is a form (`issue__form`) holding
 one action button, posting to `/issues/<id>/pick` or `/unpick` with a hidden `next`
-naming the page, and answered by a redirect back, so it needs no script. Pick
+naming the page, and answered by a redirect back, so it works without script; with
+script htmx boosts the form and swaps only the list panel (see Fragments). The
+button is disabled while the request is in flight and released however it ends, and
+a newer request replaces an older one's answer. After the swap focus is on the new
+panel and a status region says its name and count. Pick
 (Lucide's `calendar-plus`) is on an open or waiting issue not picked, as on Backlog;
 unpick (`calendar-minus`) is on a picked issue that is not doing, as on Today; a
 someday or doing row has neither, since the store refuses both. They come before copy
@@ -223,12 +227,49 @@ context. A row of the design page or an experiment draws them as a disabled butt
 in no form, with a dashed outline, because its ids are made up and can equal real
 ones: a part that writes must never be live there.
 
-**The script.** The pages run one script, `/assets/copy.js`, from the server. It
-only upgrades a link, so every action works without it. The policy allows scripts
-and `fetch` from the server itself and nothing else; no page holds inline code or an
-event-handler attribute, and an experiment's page allows no script at all, so its
-actions are plain links. Anything more than a link's upgrade is a reason to
-revisit how the pages are built.
+**The scripts.** The pages that draw rows run three scripts from the server:
+`/assets/htmx.min.js`, then `/assets/copy.js` and `/assets/swap.js`. They only
+upgrade a link or a form, so every action works without them. The policy allows
+scripts and `fetch` from the server itself and nothing else; no page holds inline
+code or an event-handler attribute, and the error page and an experiment's page load
+no script at all, so their actions are plain links. htmx is configured by a
+`htmx-config` meta tag, with no eval, no script tags in swapped content, no indicator
+styles, no history cache, only same-origin requests, and a 15 second timeout so a
+hung request ends as a failure. Only the pick and unpick forms carry `hx-`
+attributes (`hx-boost`, `hx-target="closest section"`, `hx-swap="outerHTML"`,
+`hx-push-url="false"`, `hx-disabled-elt="find button"`,
+`hx-sync="closest section:replace"`): a new boosted part is a design decision, not a
+habit.
+
+**Fragments.** A list panel is one component (`todayPanel`, `workListPanel`), a single
+`section` that the page embeds, with `tabindex="-1"` so a swap can give it focus. A
+request with `HX-Request` to `/today`, `/backlog` or `/someday` is answered with that
+panel alone, and an error to such a request with the `problem` section alone, with the
+same status; every answer carries `Vary: HX-Request`. Keep a panel one `section`: the
+swap replaces the form's closest one. Paging past the last page redirects to the last,
+so a pick that empties it lands on the page before.
+
+**Notices.** A notice is a modal `dialog.notice`: a heading, a message and a
+`method="dialog"` form of named buttons (Retry where a retry makes sense, Close). It
+is for a request that got no answer at all; an error status is an answer and stays
+the `problem` section in place of the panel. It is made two ways from one markup: the
+server renders the `notice` component (the design page draws it open and not modal;
+the layout renders it once into `<template id="notice-template">`), and `swap.js`
+clones that template, sets the title and message as text and calls `showModal()`, so
+the page behind is inert, focus stays inside, Escape closes it and focus returns. A
+server-rendered `dialog[open]` without script is not modal, which is all the platform
+gives. Draw it flat: a thin line, the view's background, no shadow or motion, a dashed
+outline for a failure, never the alert colour, buttons that are named, not icons, and
+a backdrop from the frame role. Retry resubmits the form, so a retried action must be
+safe to send twice; pick and unpick are, because picking a picked issue changes
+nothing. Show one at a time, and add a use only for a reason a status message cannot
+carry.
+
+**Vendoring htmx.** The file is vendored unchanged from the pinned npm release; its
+version, source, hash and licence are in `internal/web/htmx.go`. To upgrade: download
+the tarball into an empty directory, check it against the registry's integrity hash,
+copy `dist/htmx.min.js` over the asset, update the two constants, and check each key of
+the config is still one the release reads.
 
 ## The design page
 
@@ -324,8 +365,8 @@ and person; submitting has no page input, so a changed selection starts at page 
 `workPaging` keeps the filters in its links and offers a route to the first page.
 These molecules use text on surface, controls on control, and the existing focus
 ring. They wrap on narrow screens and require no script. Same-origin GET forms
-are allowed by the page policy; framing remains forbidden, and the only script is
-the one in Actions above.
+are allowed by the page policy; framing remains forbidden, and the only scripts are
+the three in Actions above.
 
 The `workListPanel` organism uses the existing issue row, including plain-text
 notes and links. Someday adds direct live blocks target IDs and titles as alert

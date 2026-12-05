@@ -38,11 +38,11 @@ Filtering SHALL use GET and work without JavaScript. Submitted controls and pagi
 ## ADDED Requirements
 
 ### Requirement: Page scripts
-A page that draws issues SHALL load exactly two scripts, `/assets/htmx.min.js` and `/assets/copy.js`, both from the server itself, and no other. The htmx script SHALL be the release the server records as pinned, byte for byte, with its version, SHA-256 and licence recorded beside it. Such a page SHALL carry a `htmx-config` meta tag whose JSON turns off `eval`, scripts in swapped content, the inline indicator styles, the history cache and scrolling on a boosted swap, restricts requests to the server itself, and has a response of status 4xx or 5xx swapped like any other, so an error section is shown. Only an element that opts in with `hx-boost` SHALL be handled by htmx; links, filter forms and every other form SHALL behave as without it. A page that draws no issues, and every experiment, SHALL load neither script.
+A page that draws issues SHALL load exactly two scripts, `/assets/htmx.min.js` and `/assets/copy.js`, both from the server itself, and no other. The htmx script SHALL be the release the server records as pinned, byte for byte, with its version, SHA-256 and licence recorded beside it. Such a page SHALL carry a `htmx-config` meta tag whose JSON turns off `eval`, scripts in swapped content, the inline indicator styles, the history cache, scrolling on a boosted swap and sending a history restore as an htmx request, restricts requests to the server itself, and has a response of status 4xx or 5xx swapped like any other, so an error section is shown. Only an element that opts in with `hx-boost` SHALL be handled by htmx; links, filter forms and every other form SHALL behave as without it. A page that draws no issues, and every experiment, SHALL load neither script.
 
 #### Scenario: Scripts on a page with rows
 - **WHEN** `GET /today`, `GET /backlog` and `GET /someday` are requested
-- **THEN** each loads `/assets/htmx.min.js` and `/assets/copy.js` and no other script, and carries a `htmx-config` whose JSON sets `allowEval`, `allowScriptTags`, `includeIndicatorStyles` and `scrollIntoViewOnBoost` to false, `historyCacheSize` to 0 and `selfRequestsOnly` to true, and has 4xx and 5xx responses swapped
+- **THEN** each loads `/assets/htmx.min.js` and `/assets/copy.js` and no other script, and carries a `htmx-config` whose JSON sets `allowEval`, `allowScriptTags`, `includeIndicatorStyles`, `scrollIntoViewOnBoost` and `historyRestoreAsHxRequest` to false, `historyCacheSize` to 0 and `selfRequestsOnly` to true, and has 4xx and 5xx responses swapped
 
 #### Scenario: The pinned release
 - **WHEN** `/assets/htmx.min.js` is requested

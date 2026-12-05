@@ -3,7 +3,7 @@ package web
 import "fmt"
 
 templ workListPanel(d workListData, wide bool) {
-	<section class={ "work-list", templ.KV("work-list--wide",wide) }>
+	<section class={ "work-list", templ.KV("work-list--wide",wide) } tabindex="-1">
 		@bar(barData{Name: d.Title, Count: fmt.Sprintf("%d found", d.Total)})
 		@workFilters(d)
 		if len(d.Issues)>0 {

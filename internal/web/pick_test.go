@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -166,6 +167,15 @@ func TestPickActionsOnRows(t *testing.T) {
 	picked := s.pick(store.NewIssue{Title: "picked"})
 	doing := s.pick(store.NewIssue{Title: "doing", Status: store.StatusDoing})
 	someday := addWork(t, s, store.NewIssue{Title: "maybe", Status: store.StatusSomeday})
+	// The boosting attributes are TestBoostedForms's; here a form is what it posts.
+	unboosted := regexp.MustCompile(` hx-[a-z-]+="[^"]*"`)
+	rows := func(body string) map[int64]string {
+		out := map[int64]string{}
+		for id, row := range rows(body) {
+			out[id] = unboosted.ReplaceAllString(row, "")
+		}
+		return out
+	}
 	form := func(id int64, verb, next string) string {
 		return `<form class="issue__form" method="post" action="/issues/` + strconv.FormatInt(id, 10) + `/` + verb + `"><input type="hidden" name="next" value="` + next + `">`
 	}

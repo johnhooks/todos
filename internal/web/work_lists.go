@@ -123,6 +123,12 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Total, d.TotalPages = found.Total, found.TotalPages
+	// A pick can empty the last page, so the page a boosted form returns to may
+	// no longer exist. An empty list has 0 pages and its page to show is 1.
+	if last := max(d.TotalPages, 1); d.Page > last {
+		http.Redirect(w, r, d.pageURL(last), http.StatusFound)
+		return
+	}
 	d.First = d.pageURL(1)
 	if d.Page > 1 {
 		d.Prev = d.pageURL(d.Page - 1)
@@ -178,6 +184,10 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 		row.Return = r.URL.RequestURI()
 		d.Issues = append(d.Issues, row)
 	}
+	if fragmentRequest(r) {
+		render(w, r, http.StatusOK, workListPanel(d, true))
+		return
+	}
 	render(w, r, http.StatusOK, workListPage(d))
 }
 
@@ -191,7 +201,7 @@ func workListError(w http.ResponseWriter, r *http.Request, err error) {
 	if field == "search" {
 		field = "q"
 	}
-	render(w, r, http.StatusBadRequest, errorPage(problemData{Title: "Invalid filter", Message: field + ": " + message}))
+	problemPage(w, r, http.StatusBadRequest, problemData{Title: "Invalid filter", Message: field + ": " + message})
 }
 
 // Options deliberately ask for every live entity, including closed projects.

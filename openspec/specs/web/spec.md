@@ -153,7 +153,7 @@ The icon SHALL be drawn in the page itself, loading nothing, and hidden from a s
 - **Tokens:** a swatch of each colour role, named, with what the role is for, in the mode the page is shown in; and a sample of each type, spacing, size and border token, drawn with that token, named, with its value and what it is for;
 - **Atoms:** each icon, each priority on its own, a display of a date and of a count, and each project colour, named;
 - **Molecules:** a panel's bar, with a name alone and with a date and a count; and rows on their own, one for each variation: no priority and nothing else, each priority, waiting with no one named, waiting on someone, owed to someone, a due date, an overdue due date, blocked by another issue, a pick carried over from an earlier day, doing since a time today, doing since an earlier day, a project and labels, a web link and a file link, notes, and a title long enough to wrap across two lines at the page's full width, with ids of one, two and three digits;
-- **Organisms:** a Today panel holding made-up picks, a Today panel with picks doing and next, a Today panel with nothing picked, and an error panel;
+- **Organisms:** a Today panel holding made-up picks, a Today panel with picks doing and next, a Today panel with nothing picked, an error panel, and a notice, drawn open and not modal so the page stays usable;
 - **Experiments:** a link to each experiment, by its title, or a note that there are none yet.
 
 The page SHALL read nothing from the database and change nothing, so it shows the same over any database. It SHALL be served whenever the pages are.
@@ -168,7 +168,7 @@ The page SHALL read nothing from the database and change nothing, so it shows th
 
 #### Scenario: Every state on one page
 - **WHEN** `GET /design` is requested
-- **THEN** the response is status 200 with an HTML page holding each icon, each priority, a display of a date and of a count, each project colour, a bar with a name alone and with displays, a row for each variation above, a Today panel with picks, a Today panel with picks doing and next, a Today panel saying nothing is picked, and an error panel, each on the background it sits on in the pages
+- **THEN** the response is status 200 with an HTML page holding each icon, each priority, a display of a date and of a count, each project colour, a bar with a name alone and with displays, a row for each variation above, a Today panel with picks, a Today panel with picks doing and next, a Today panel saying nothing is picked, an error panel, and an open notice, each on the background it sits on in the pages
 
 #### Scenario: Nothing from the database
 - **WHEN** the store cannot be read and `GET /design` is requested
@@ -225,7 +225,7 @@ Backlog and Someday SHALL accept `q`, `project`, `person` and `page` query param
 
 The page SHALL provide a labelled search input and project/person selectors with an all-values option. Options SHALL include every nondeleted project and person, without silently truncating at the service's default page size; a selected existing deleted entity SHALL remain identified as deleted so retained associations can be filtered. A well-formed ID that does not exist SHALL produce an empty result and a visible selected-ID label rather than silently dropping the filter.
 
-Filtering SHALL use GET and work without JavaScript. Submitted controls and paging links SHALL preserve active filters; submitting changed filters SHALL reset to page 1. Paging SHALL expose previous/next navigation where applicable and the matching total. A page beyond the last SHALL return an empty page with a way back to page 1. Unknown or repeated parameters, malformed IDs, invalid page values, paging overflow and invalid search input SHALL return status 400 with an HTML explanation naming the input. User-provided values SHALL be escaped as text. Non-GET requests to a page route SHALL retain the existing method-not-allowed behavior, except the POST routes `pick-actions` describes. Reads SHALL record no mutation history.
+Filtering SHALL use GET and work without JavaScript. Submitted controls and paging links SHALL preserve active filters; submitting changed filters SHALL reset to page 1. Paging SHALL expose previous/next navigation where applicable and the matching total. A page beyond the last SHALL redirect, with status 302, to the last valid page, which is page 1 when nothing matches, keeping every filter. Unknown or repeated parameters, malformed IDs, invalid page values, paging overflow and invalid search input SHALL return status 400 with an HTML explanation naming the input. User-provided values SHALL be escaped as text. Non-GET requests to a page route SHALL retain the existing method-not-allowed behavior, except the POST routes `pick-actions` describes. Reads SHALL record no mutation history.
 
 #### Scenario: Combined filters
 - **WHEN** `/backlog?q=review&project=2&person=3` is opened
@@ -244,8 +244,16 @@ Filtering SHALL use GET and work without JavaScript. Submitted controls and pagi
 - **THEN** the selectors include those beyond the first service page
 
 #### Scenario: Missing selection and empty page
-- **WHEN** a valid unknown entity ID is selected or a valid page beyond the last is requested
+- **WHEN** a valid unknown entity ID is selected
 - **THEN** the page returns status 200 with no matching rows, retains the selection and offers a clear way to reset filters or return to page 1
+
+#### Scenario: Page beyond the last
+- **WHEN** 35 someday issues match a search and `/someday?q=maybe&page=99` is requested
+- **THEN** the response is status 302 with `Location` `/someday?page=2&q=maybe`, which shows the remaining 5 with the search kept
+
+#### Scenario: Page past an empty list
+- **WHEN** nothing matches and `/backlog?page=3` is requested
+- **THEN** the response is status 302 with `Location` `/backlog?page=1`, which shows the empty state
 
 ### Requirement: Work-list design examples
 The design page SHALL show the actual navigation, filter controls, paging controls, Backlog and Someday panels using made-up data, including empty, filtered, paged and blocking-dependency states. They SHALL follow the existing design system in light and dark, work at narrow widths, preserve keyboard focus visibility, and read or write no real records. New parts SHALL first be tried in an experiment before adoption.
@@ -324,3 +332,45 @@ Every issue on the Today, Backlog and Someday pages and on the design page's iss
 #### Scenario: Copying
 - **WHEN** the copy-context action is activated in a browser that runs scripts
 - **THEN** the clipboard holds exactly the text `/issues/{id}/context` serves, the page has not navigated, the icon shows a check until it reverts, and "Copied" is announced
+
+### Requirement: Page scripts
+A page that draws issues SHALL load exactly three scripts, `/assets/htmx.min.js`, `/assets/copy.js` and `/assets/swap.js`, in that order, all from the server itself, and no other. The htmx script SHALL be the release the server records as pinned, byte for byte, with its version, SHA-256 and licence recorded beside it. Such a page SHALL carry a `htmx-config` meta tag whose JSON turns off `eval`, scripts in swapped content, the inline indicator styles, the history cache, scrolling on a boosted swap and sending a history restore as an htmx request, restricts requests to the server itself, sets a request timeout of 15000 milliseconds, and has a response of status 4xx or 5xx swapped like any other, so an error section is shown. Only an element that opts in with `hx-boost` SHALL be handled by htmx; links, filter forms and every other form SHALL behave as without it. A page that draws no issues, and every experiment, SHALL load none of the scripts.
+
+#### Scenario: Scripts on a page with rows
+- **WHEN** `GET /today`, `GET /backlog` and `GET /someday` are requested
+- **THEN** each loads `/assets/htmx.min.js`, `/assets/copy.js` and `/assets/swap.js` in that order and no other script, and carries a `htmx-config` whose JSON sets `allowEval`, `allowScriptTags`, `includeIndicatorStyles`, `scrollIntoViewOnBoost` and `historyRestoreAsHxRequest` to false, `historyCacheSize` to 0, `selfRequestsOnly` to true and `timeout` to 15000, and has 4xx and 5xx responses swapped
+
+#### Scenario: The pinned release
+- **WHEN** `/assets/htmx.min.js` is requested
+- **THEN** it is served as JavaScript and its SHA-256 equals the pinned release's recorded SHA-256
+
+#### Scenario: Pages without rows
+- **WHEN** the error page and an experiment are requested
+- **THEN** neither loads a script
+
+#### Scenario: Only opt-in forms
+- **WHEN** a work page is requested
+- **THEN** the only elements carrying an `hx-` attribute are the pick and unpick forms
+
+#### Scenario: The swap script is served
+- **WHEN** `/assets/swap.js` is requested
+- **THEN** it is served as JavaScript
+
+### Requirement: List fragments
+A request with the header `HX-Request: true` to `GET /today`, `GET /backlog` or `GET /someday` SHALL be answered, with the status and content type the full page has, with only the list panel: the one `section` that holds the page's bar, its filters, its rows and its paging, exactly as the full page contains it, with no document, head, menu or layout around it. The same request without the header SHALL be answered with the full page. An error answered to a request with that header, whatever page route it was made to, SHALL be the error section alone with the status the full error page has. Every page answer SHALL carry `Vary: HX-Request`. A fragment SHALL carry the same Content-Security-Policy as a page, and reading one SHALL record no history.
+
+#### Scenario: Panel only
+- **WHEN** `GET /backlog?q=review` is requested with `HX-Request: true`
+- **THEN** the response is status 200 with content type `text/html; charset=utf-8`, begins with the work-list section, holds no `<html`, `<head` or menu, and appears verbatim inside the full page answer to the same request without the header
+
+#### Scenario: Each list
+- **WHEN** `/today`, `/backlog` and `/someday` are requested with `HX-Request: true`
+- **THEN** each answers its own panel, and a row's pick or unpick form in it posts with a `next` naming that request's path and query
+
+#### Scenario: Errors are sections
+- **WHEN** a pick of a doing issue's unpick, an unknown issue's pick and a malformed id are posted with `HX-Request: true`
+- **THEN** each answers its page's status with the problem section alone, and without the header answers the full error page
+
+#### Scenario: Cached apart
+- **WHEN** any page route is requested, with and without `HX-Request`
+- **THEN** both answers carry `Vary: HX-Request`
