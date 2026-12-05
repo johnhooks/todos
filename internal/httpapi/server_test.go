@@ -42,7 +42,7 @@ func newAPI(t *testing.T) *api {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	srv := NewServer(st, st.SchemaVersion)
-	srv.Mount("/", web.New(st, time.Now))
+	srv.Mount("/", web.New(st, st, time.Now))
 	return &api{t: t, path: path, st: st, srv: srv, log: &bytes.Buffer{}}
 }
 

@@ -422,6 +422,9 @@ func TestOlderDatabase(t *testing.T) {
 	if n := count(t, s, `SELECT COUNT(*) FROM issues WHERE today_since IS NOT NULL`); n != 1 {
 		t.Errorf("%d issues picked after the upgrade, want the one picked at version 4", n)
 	}
+	if n := count(t, s, `SELECT COUNT(*) FROM preferences`); n != 0 {
+		t.Errorf("%d preferences after the upgrade, want an empty table", n)
+	}
 }
 
 // migrationsThrough is the migrations up to and including last, for opening a

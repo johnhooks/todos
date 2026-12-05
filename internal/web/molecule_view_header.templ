@@ -55,9 +55,12 @@ templ viewHeader(h headerData, oob bool) {
 }
 
 // filterLink is what makes a filter, chip or Reset link swap the list and push
-// its address: a filter is a place, not an action, so it goes into history.
+// its address: a filter is a place, not an action, so it goes into history. Its
+// header marks the request as a choice made on the page, which the view saves
+// as its preference; an action's redirect back to the view does not carry it.
 func filterLink() templ.Attributes {
-	return templ.Attributes{"hx-boost": "true", "hx-target": "#list", "hx-swap": "outerHTML", "hx-push-url": "true", "hx-sync": "#list:replace"}
+	return templ.Attributes{"hx-boost": "true", "hx-target": "#list", "hx-swap": "outerHTML", "hx-push-url": "true", "hx-sync": "#list:replace",
+		"hx-headers": `{"Todos-View-Choice": "true"}`}
 }
 
 templ filterChip(c chipData, inert bool) {

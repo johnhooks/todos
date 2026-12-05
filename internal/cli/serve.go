@@ -54,7 +54,7 @@ func (a *app) serveCmd() *cobra.Command {
 			}
 			api := httpapi.NewServer(st, st.SchemaVersion)
 			api.Mount("/mcp", mcpserver.New(st, cmd.Root().Version))
-			api.Mount("/", web.New(st, a.now))
+			api.Mount("/", web.New(st, st, a.now))
 			srv := &http.Server{
 				Handler:           api,
 				ReadHeaderTimeout: 5 * time.Second,

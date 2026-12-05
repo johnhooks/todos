@@ -220,7 +220,7 @@ func TestBoostedForms(t *testing.T) {
 	})
 
 	t.Run("Filter and ordering links push their address", func(t *testing.T) {
-		want := []string{`hx-boost="true"`, `hx-target="#list"`, `hx-swap="outerHTML"`, `hx-push-url="true"`, `hx-sync="#list:replace"`}
+		want := []string{`hx-boost="true"`, `hx-target="#list"`, `hx-swap="outerHTML"`, `hx-push-url="true"`, `hx-sync="#list:replace"`, `hx-headers="{&#34;Todos-View-Choice&#34;: &#34;true&#34;}"`}
 		// An ordering, so the Display popover has its Reset too.
 		body := s.get("/backlog?order=due&priority=high").body
 		for _, class := range []string{"filter-sub__value", "chip__remove", "view-header__reset", "display-menu__reverse", "switch", "display-chip", "display-menu__reset"} {

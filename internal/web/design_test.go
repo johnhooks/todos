@@ -246,7 +246,7 @@ func TestDesignPage(t *testing.T) {
 	t.Run("Experiments listed and served", func(t *testing.T) {
 		s := newSite(t)
 		// An experiment made here, so the test needs none in the tree.
-		h := New(s.st, func() time.Time { return day }).(*pages)
+		h := New(s.st, s.st, func() time.Time { return day }).(*pages)
 		h.experiments = []experiment{{
 			Name:  "try-out",
 			Title: "Try out",
@@ -271,7 +271,7 @@ func TestDesignPage(t *testing.T) {
 
 	t.Run("No experiments yet", func(t *testing.T) {
 		s := newSite(t)
-		h := New(s.st, func() time.Time { return day }).(*pages)
+		h := New(s.st, s.st, func() time.Time { return day }).(*pages)
 		h.experiments = nil
 		s.h = h
 		if listed := level(s.get("/design").body+`<h2 class="design__title">`, "Experiments"); !strings.Contains(listed, "None yet.") {

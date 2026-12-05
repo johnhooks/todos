@@ -44,11 +44,15 @@ func positiveNumber(s string) (int64, error) {
 
 func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 	at, _ := viewAt(r.URL.Path)
+	if p.restore(w, r, at) {
+		return
+	}
 	f, err := parseFilters(r.URL.RawQuery, at)
 	if err != nil {
 		workListError(w, r, err)
 		return
 	}
+	p.remember(r, at, f)
 	now := p.now()
 	day := now.Format(time.DateOnly)
 	d := workListData{Path: at.Path, Title: at.Name, Page: f.Page, Live: true}

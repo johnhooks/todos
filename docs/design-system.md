@@ -299,7 +299,12 @@ habit. The view header's filter values, chip remove links, Reset link, ordering 
 one boosted part that
 pushes its address (`hx-target="#list"`, `hx-push-url="true"`,
 `hx-sync="#list:replace"`): a filter is a place, not an action, so it goes into history
-and Back returns to the list as it was. An ordering is a place too.
+and Back returns to the list as it was. An ordering is a place too. They also carry
+`hx-headers` with `Todos-View-Choice: true`, which marks the request as a choice made on
+the page: the server saves the view's state, without its search or page, as the view's
+preference. A page load of the view's bare path redirects to that state, so a view opens
+the way it was last left, while any address with a query shows exactly what it names
+and saves nothing, nor does an action's redirect back to the view.
 
 **Fragments.** A list panel is one component (`todayPanel`, `workListPanel`), a single
 `section` that the page embeds, with `tabindex="-1"` so it can take focus. A request

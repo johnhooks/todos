@@ -47,15 +47,16 @@ var methods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.Met
 
 type pages struct {
 	svc         store.Service
+	prefs       store.Preferences
 	now         func() time.Time
 	mux         *http.ServeMux
 	experiments []experiment
 }
 
-// New returns the pages over svc. now is the app's clock, which says what
-// day today is.
-func New(svc store.Service, now func() time.Time) http.Handler {
-	p := &pages{svc: svc, now: now, mux: http.NewServeMux(), experiments: experiments}
+// New returns the pages over svc, keeping how each view was last set up in
+// prefs. now is the app's clock, which says what day today is.
+func New(svc store.Service, prefs store.Preferences, now func() time.Time) http.Handler {
+	p := &pages{svc: svc, prefs: prefs, now: now, mux: http.NewServeMux(), experiments: experiments}
 	p.mux.HandleFunc("/", p.miss)
 	p.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/today", http.StatusFound)

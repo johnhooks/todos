@@ -12,9 +12,12 @@ import (
 func TestServiceHasEveryOperation(t *testing.T) {
 	t.Parallel()
 	service := reflect.TypeFor[Service]()
+	// Preferences are the pages' alone, so they stay out of Service and the
+	// HTTP client does not carry them.
+	prefs := reflect.TypeFor[Preferences]()
 	store := reflect.TypeFor[*Store]()
 	for m := range store.Methods() {
-		if m.Name == "Close" || m.Name == "SchemaVersion" {
+		if _, ok := prefs.MethodByName(m.Name); ok || m.Name == "Close" || m.Name == "SchemaVersion" {
 			continue
 		}
 		if _, ok := service.MethodByName(m.Name); !ok {

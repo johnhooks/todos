@@ -98,11 +98,15 @@ type linkRow struct {
 // page is a plan gone wrong. Each pick is read whole for its links.
 func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 	at, _ := viewAt("/today")
+	if p.restore(w, r, at) {
+		return
+	}
 	f, err := parseFilters(r.URL.RawQuery, at)
 	if err != nil {
 		workListError(w, r, err)
 		return
 	}
+	p.remember(r, at, f)
 	now := p.now()
 	picks, err := p.svc.ListIssues(r.Context(), f.view(now.Format(time.DateOnly)))
 	if err != nil {

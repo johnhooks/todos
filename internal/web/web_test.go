@@ -48,8 +48,9 @@ func newSite(t *testing.T) *site {
 	return s
 }
 
-// serve puts the pages over svc, so a test can wrap the store.
-func (s *site) serve(svc store.Service) { s.h = New(svc, func() time.Time { return day }) }
+// serve puts the pages over svc, so a test can wrap the store; preferences
+// are always the site's store.
+func (s *site) serve(svc store.Service) { s.h = New(svc, s.st, func() time.Time { return day }) }
 
 type answer struct {
 	status int
