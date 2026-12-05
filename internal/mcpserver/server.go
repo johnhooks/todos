@@ -35,7 +35,9 @@ When changing an item with update_todo, pass the revision last read as if_revisi
 
 Record events with add_comment, or as comment on update_todo if it changes; not in notes. update_comment only corrects.
 
-People are who items wait on or are owed to. waiting_on and owed_to take person ids, so find each person with list_people first, by email or another id, and add them with add_person only when no one matches. When a session learns someone's GitHub login, Linear id or Slack id, add it with update_person, giving that service's whole list with the new id in it. To change a person's notes or ids, pass their revision as if_revision; on person_stale, reread and re-evaluate the edit, never blindly retry.`
+One item per ticket; add each hand-off to someone as a sub-issue (parent_id) with status waiting and waiting_on, and close it when they answer. Never overwrite the ticket item's waiting_on or due_on. Propose a due_on; set only one the owner gave.
+
+waiting_on and owed_to take person ids: find each person with list_people first, and add_person only when no one matches. When a session learns someone's GitHub login, Linear id or Slack id, add it with update_person (on person_stale, reread first).`
 
 // Service is what the tools use of the list.
 type Service interface {

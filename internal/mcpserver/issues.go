@@ -75,7 +75,7 @@ func (t tools) issue(ctx context.Context, id int64) ([]byte, error) {
 func issueProps() map[string]any {
 	return map[string]any{
 		"title":    map[string]any{"type": "string", "description": "One line that says what to do."},
-		"notes":    map[string]any{"type": "string", "description": "Detail the title leaves out."},
+		"notes":    map[string]any{"type": "string", "description": "Detail the title leaves out: what the item is, written once. Never append updates; record what happens as a comment."},
 		"status":   map[string]any{"type": "string", "enum": store.Statuses(), "description": "doing picks it for today; waiting needs waiting_on; someday sets it aside as a possibility; done and dropped close the issue."},
 		"priority": map[string]any{"type": "string", "enum": store.Priorities()},
 		"waiting_on": map[string]any{"type": "array", "items": personID,
