@@ -3,7 +3,6 @@ package web
 import (
 	"net/http"
 	"strconv"
-	"strings"
 
 	"todos/internal/errs"
 	"todos/internal/store"
@@ -37,21 +36,4 @@ func (p *pages) setPick(w http.ResponseWriter, r *http.Request, today bool) {
 		return
 	}
 	http.Redirect(w, r, returnPath(r.PostFormValue("next")), http.StatusSeeOther)
-}
-
-// returnPath is where to send the browser after an action: the page it came
-// from, filters and all, when next is one of the work pages. Anything else, an
-// address elsewhere included, goes to Today, so next is never an open redirect.
-func returnPath(next string) string {
-	for _, c := range next {
-		if c < ' ' || c == 0x7f {
-			return "/today"
-		}
-	}
-	for _, page := range []string{"/today", "/backlog", "/someday"} {
-		if next == page || strings.HasPrefix(next, page+"?") {
-			return next
-		}
-	}
-	return "/today"
 }

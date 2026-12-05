@@ -23,7 +23,7 @@ func TestHTMXScripts(t *testing.T) {
 	meta := regexp.MustCompile(`<meta name="htmx-config" content="([^"]*)"`)
 
 	t.Run("Scripts on a page with rows", func(t *testing.T) {
-		for _, path := range []string{"/today", "/backlog", "/someday"} {
+		for _, path := range []string{"/today", "/backlog", "/someday", "/issues"} {
 			body := s.get(path).body
 			var got []string
 			for _, m := range src.FindAllStringSubmatch(body, -1) {
@@ -107,6 +107,7 @@ func TestListFragments(t *testing.T) {
 			{"/today", "Today, 1 picked"},
 			{"/backlog?q=review", "Backlog, 1 found"},
 			{"/someday", "Someday, 1 found"},
+			{"/issues?q=review", "Issues, 1 found"},
 		} {
 			full, part := s.get(tt.path), s.hx("GET", tt.path, nil)
 			if part.status != full.status || part.header.Get("Content-Type") != full.header.Get("Content-Type") ||
@@ -136,7 +137,7 @@ func TestListFragments(t *testing.T) {
 	})
 
 	t.Run("Each list", func(t *testing.T) {
-		for path, id := range map[string]int64{"/today": picked, "/backlog": review.ID, "/someday": someday.ID} {
+		for path, id := range map[string]int64{"/today": picked, "/backlog": review.ID, "/someday": someday.ID, "/issues": review.ID} {
 			if _, ok := rows(s.hx("GET", path, nil).body)[id]; !ok {
 				t.Errorf("%s panel holds no row %d", path, id)
 			}
@@ -212,7 +213,7 @@ func TestBoostedForms(t *testing.T) {
 	})
 
 	t.Run("Only opt-in forms", func(t *testing.T) {
-		for _, path := range []string{"/today", "/backlog", "/someday", "/design"} {
+		for _, path := range []string{"/today", "/backlog", "/someday", "/issues", "/design"} {
 			body := s.get(path).body
 			for _, m := range hxAttr.FindAllStringIndex(body, -1) {
 				start := strings.LastIndex(body[:m[0]], "<")
@@ -288,7 +289,7 @@ func TestSwapMarkup(t *testing.T) {
 	template := regexp.MustCompile(`(?s)<template id="notice-template">(.*?)</template>`)
 
 	t.Run("A status region outside the panel", func(t *testing.T) {
-		for _, path := range []string{"/today", "/backlog", "/someday"} {
+		for _, path := range []string{"/today", "/backlog", "/someday", "/issues"} {
 			a := s.get(path)
 			region := strings.Index(a.body, `<p class="swap-status" id="swap-status" role="status"></p>`)
 			section := strings.Index(a.body, "<section")
@@ -302,7 +303,7 @@ func TestSwapMarkup(t *testing.T) {
 	})
 
 	t.Run("The dock is empty on a page", func(t *testing.T) {
-		for _, path := range []string{"/today", "/backlog", "/someday", "/design"} {
+		for _, path := range []string{"/today", "/backlog", "/someday", "/issues", "/design"} {
 			body := s.get(path).body
 			dock := strings.Index(body, `<div id="modal"></div>`)
 			if strings.Count(body, `id="modal"`) != 1 || dock < 0 {

@@ -469,15 +469,17 @@ are separate future changes.
 
 ## Application shell
 
-Today, Backlog and Someday use the same `shell` organism: the `shellMenu`
-molecule on the left and the selected view beside it. The document owns metadata;
+Today, Backlog, Someday and Issues use the same `shell` organism: the `shellMenu`
+molecule on the left and the selected view beside it. The menu lists the views in
+`views.go`, in their order, so a new view is one definition and no template edit. The document owns metadata;
 the application layout supplies one main landmark outside the menu. A Skip to
 issues link is visible on keyboard focus and targets that main region. The light
 focus cyan is dark enough to read on the menu surface as well as rows and controls.
 
 The shell owns outer spacing, a stable document scrollbar gutter and a 208px menu,
-drawn as Live's browser: a header bar with the name, a "Lists" label and dense,
-flat rows (see Shell menu above).
+drawn as Live's browser: a header bar with the name, a "Views" label and dense,
+flat rows (see Shell menu above). The menu shows no counts: actions swap only the
+list panel, so a count beside a view would go stale until the next full load.
 The `today--wide` and `work-list--wide` variants fill its main area. Standalone
 panel specimens retain the 720px cap. At container widths of 768px or less, the
 same labelled menu wraps above the list, with its section label hidden. There is one document scrollbar, no

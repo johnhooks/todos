@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -31,19 +32,11 @@ func (d workListData) Bar() barData {
 	return barData{Name: d.Title, Count: fmt.Sprintf("%d found", d.Total)}
 }
 
-// readWorkSelection accepts only the four public URL inputs. Fixed membership
-// is constructed separately so a query string cannot replace it.
-func readWorkSelection(r *http.Request) (workListData, query.View, error) {
-	d := workListData{Path: r.URL.Path, Title: "Backlog", Page: 1, Live: true}
-	status := store.StatusOpen
-	if d.Path == "/someday" {
-		d.Title = "Someday"
-		status = store.StatusSomeday
-	}
-	v := query.View{Page: 1, PerPage: 30, Filters: []query.Filter{query.Is("status", status), query.Is("deleted", false), query.Is("snoozed", false)}}
-	if status == store.StatusOpen {
-		v.Filters = append(v.Filters, query.Is("today", false))
-	}
+// readWorkSelection accepts only the four public URL inputs. The view's own
+// filters come from its definition, so a query string cannot replace them.
+func readWorkSelection(r *http.Request, at view) (workListData, query.View, error) {
+	d := workListData{Path: at.Path, Title: at.Name, Page: 1, Live: true}
+	v := query.View{Page: 1, PerPage: 30, Filters: slices.Concat(at.Locked, at.Defaults)}
 	values, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return d, v, errs.Field("query", "The query string is malformed.")
@@ -119,7 +112,8 @@ func (d workListData) pageURL(page int) string {
 }
 
 func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
-	d, v, err := readWorkSelection(r)
+	at, _ := viewAt(r.URL.Path)
+	d, v, err := readWorkSelection(r, at)
 	if err != nil {
 		workListError(w, r, err)
 		return
@@ -149,6 +143,7 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 	}
 	colors := map[int64]store.ProjectColor{}
 	now := p.now()
+	day := now.Format(time.DateOnly)
 	for _, is := range found.Items {
 		whole, e := p.svc.GetIssue(r.Context(), is.ID)
 		if errors.Is(e, errs.IssueNotFound) {
@@ -160,14 +155,7 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 		}
 		// The detail read may be newer than the list. Do not show work that has
 		// moved out of this list in the meantime. Totals describe the list read.
-		if !whole.DeletedAt.IsZero() {
-			continue
-		}
-		if d.Path == "/someday" {
-			if whole.Status != store.StatusSomeday {
-				continue
-			}
-		} else if whole.Status != store.StatusOpen || whole.TodaySince != "" || whole.SnoozedUntil > now.Format(time.DateOnly) {
+		if !whole.DeletedAt.IsZero() || !at.holds(whole, day) {
 			continue
 		}
 		if whole.ProjectID != 0 {
@@ -181,7 +169,7 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		row := newIssueRow(whole, now, colors[whole.ProjectID])
-		if d.Path == "/someday" {
+		if at.Blocks {
 			for _, rel := range whole.Relations {
 				if rel.Kind == store.RelationBlocks {
 					row.Details = append(row.Details, detail{Text: fmt.Sprintf("blocks %d: %s", rel.IssueID, rel.Title), Kind: "alert"})

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/a-h/templ"
@@ -307,6 +308,8 @@ func workExamples(d designData) []workListData {
 		{Path: "/backlog", Title: "Backlog", Page: 1, TotalPages: 1, Total: 3, Issues: d.Picked.Issues[:3]},
 		{Path: "/someday", Title: "Someday", Page: 2, TotalPages: 2, Total: 31, Search: "release", Project: "1", Person: "1", Projects: []selectOption{{"1", "Launch"}}, People: []selectOption{{"1", "Sam Lee"}}, Issues: rows, Prev: "/someday?q=release&project=1&person=1&page=1", First: "/someday?q=release&project=1&person=1&page=1"},
 		{Path: "/someday", Title: "Someday", Page: 1},
+		// Issues mixes the states the other views keep apart.
+		{Path: "/issues", Title: "Issues", Page: 1, TotalPages: 1, Total: 3, Issues: append(slices.Clip(d.Picked.Issues[:2]), rows...)},
 	}
 }
 

@@ -43,12 +43,19 @@ func TestWorkLists(t *testing.T) {
 	if err := s.st.DeleteIssue(ctx, gone.ID); err != nil {
 		t.Fatal(err)
 	}
+	added := map[string]int64{}
 	for _, is := range []store.NewIssue{
 		{Title: "picked", Today: true}, {Title: "snoozed", SnoozedUntil: "2099-01-01"},
 		{Title: "waiting", WaitingOn: []int64{person.ID}}, {Title: "doing", Status: store.StatusDoing},
 		{Title: "done", Status: store.StatusDone}, {Title: "dropped", Status: store.StatusDropped},
+		// Each matches every filter Backlog and Someday accept, so only their
+		// locked filters can keep the other two out.
+		{Title: "shared open", ProjectID: &project.ID, OwedTo: []int64{person.ID}},
+		{Title: "shared waiting", ProjectID: &project.ID, WaitingOn: []int64{person.ID}},
+		{Title: "shared someday", Status: store.StatusSomeday, ProjectID: &project.ID, OwedTo: []int64{person.ID}},
+		{Title: "review waiting", WaitingOn: []int64{person.ID}}, {Title: "review done", Status: store.StatusDone},
 	} {
-		addWork(t, s, is)
+		added[is.Title] = addWork(t, s, is).ID
 	}
 	for _, id := range []int64{backlog.ID, later.ID, other.ID} {
 		if err := s.st.AddRelation(ctx, someday.ID, store.RelationBlocks, id); err != nil {
@@ -68,10 +75,16 @@ func TestWorkLists(t *testing.T) {
 		path string
 		ids  []int64
 	}{
-		{"/backlog", []int64{backlog.ID, wrongProject.ID, wrongPerson.ID}}, {"/someday", []int64{someday.ID, later.ID}},
+		{"/backlog", []int64{backlog.ID, wrongProject.ID, wrongPerson.ID, added["shared open"]}},
+		{"/someday", []int64{someday.ID, later.ID, added["shared someday"]}},
+		{"/issues", []int64{backlog.ID, someday.ID, later.ID, wrongProject.ID, wrongPerson.ID, added["picked"], added["snoozed"], added["waiting"],
+			added["doing"], added["shared open"], added["shared waiting"], added["shared someday"], added["review waiting"]}},
+		{fmt.Sprintf("/backlog?q=shared&project=%d&person=%d", project.ID, person.ID), []int64{added["shared open"]}},
+		{fmt.Sprintf("/someday?q=shared&project=%d&person=%d", project.ID, person.ID), []int64{added["shared someday"]}},
+		{"/issues?q=review", []int64{backlog.ID, wrongProject.ID, wrongPerson.ID, added["review waiting"]}},
 		{fmt.Sprintf("/backlog?q=review&project=%d&person=%d", project.ID, person.ID), []int64{backlog.ID}},
 		{fmt.Sprintf("/backlog?q=other&project=%d&person=%d", project.ID, person.ID), nil},
-		{"/backlog?q=&person=&project=", []int64{backlog.ID, wrongProject.ID, wrongPerson.ID}},
+		{"/backlog?q=&person=&project=", []int64{backlog.ID, wrongProject.ID, wrongPerson.ID, added["shared open"]}},
 		{"/backlog?q=notes", []int64{backlog.ID}},
 	} {
 		a := s.get(tt.path)
@@ -88,6 +101,14 @@ func TestWorkLists(t *testing.T) {
 			t.Fatal("unsafe content")
 		}
 	}
+	for _, path := range []string{"/today", "/backlog", "/someday"} {
+		if rows(s.get(path).body)[added["waiting"]] != "" {
+			t.Errorf("%s lists the unpicked waiting issue", path)
+		}
+	}
+	if !strings.Contains(s.get("/issues").body, "<h1") || !strings.Contains(between(s.get("/issues").body, "<h1", "</h1>"), "Issues") {
+		t.Error("Issues has no Issues heading")
+	}
 	row := rows(s.get("/backlog").body)[backlog.ID]
 	for _, text := range []string{fmt.Sprintf("blocked by %d", someday.ID), "due 2020-01-01", "https://example.com/review", "&lt;script&gt;notes&lt;/script&gt;"} {
 		if !strings.Contains(row, text) {
@@ -103,9 +124,9 @@ func TestWorkLists(t *testing.T) {
 	if strings.Contains(row, "review other") {
 		t.Fatal("deleted target shown")
 	}
-	for _, path := range []string{"/today", "/backlog", "/someday", "/someday?q=maybe&page=1", "/backlog?person=1"} {
+	for _, path := range []string{"/today", "/backlog", "/someday", "/issues", "/someday?q=maybe&page=1", "/backlog?person=1", "/issues?q=review&page=1"} {
 		body := s.get(path).body
-		for _, destination := range []string{"/today", "/backlog", "/someday"} {
+		for _, destination := range []string{"/today", "/backlog", "/someday", "/issues"} {
 			if !strings.Contains(body, `href="`+destination+`"`) {
 				t.Errorf("%s lacks %s", path, destination)
 			}
@@ -115,8 +136,14 @@ func TestWorkLists(t *testing.T) {
 			t.Errorf("%s not current", path)
 		}
 
+		if !strings.Contains(body, `<p class="shell-menu__heading" aria-hidden="true">Views</p>`) {
+			t.Errorf("%s menu is not labelled Views", path)
+		}
 		menu := between(body, `<nav class="shell-menu__links"`, `</nav>`)
-		for _, destination := range []string{"/today", "/backlog", "/someday"} {
+		if strings.Index(menu, `href="/someday"`) > strings.Index(menu, `href="/issues"`) {
+			t.Errorf("%s menu does not end with Issues", path)
+		}
+		for _, destination := range []string{"/today", "/backlog", "/someday", "/issues"} {
 			if !strings.Contains(menu, `href="`+destination+`"`) {
 				t.Errorf("%s menu lost base link %s", path, destination)
 			}
@@ -146,14 +173,14 @@ func TestWorkListInputs(t *testing.T) {
 		{"page=0", "page"}, {"page=", "page"}, {"page=abc", "page"}, {"page=9223372036854775807", "page"},
 		{"q=%00", "q"}, {"q=" + strings.Repeat("x", 1001), "q"}, {"q=%xx", "query"}, {"%3Cscript%3E=1", "&lt;script&gt;"},
 	} {
-		for _, path := range []string{"/backlog", "/someday"} {
+		for _, path := range []string{"/backlog", "/someday", "/issues"} {
 			a := s.get(path + "?" + tt.query)
 			if a.status != 400 || !isHTML(a) || !strings.Contains(a.body, tt.field+":") || strings.Contains(a.body, "<script>") {
 				t.Errorf("%s?%s: %d %s", path, tt.query, a.status, a.body)
 			}
 		}
 	}
-	for _, path := range []string{"/backlog", "/someday"} {
+	for _, path := range []string{"/backlog", "/someday", "/issues"} {
 		for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
 			a := s.do(method, path)
 			if a.status != 405 || a.header.Get("Allow") != "GET, HEAD" {
@@ -185,6 +212,11 @@ func TestWorkListPaging(t *testing.T) {
 	secondURL := "/someday?" + q.Encode()
 	if len(rows(first.body)) != 30 || !strings.Contains(first.body, "35 found") || !strings.Contains(first.body, html.EscapeString(secondURL)) {
 		t.Fatalf("first page: %s", first.body)
+	}
+	// The same 35 someday issues are live work, so Issues pages them alike.
+	if issues := s.get("/issues"); len(rows(issues.body)) != 30 || !strings.Contains(issues.body, "35 found") ||
+		!strings.Contains(between(issues.body, "<h1", "</h1>"), "Issues") || !strings.Contains(issues.body, `href="/issues?page=2"`) {
+		t.Fatalf("Issues page: %s", issues.body)
 	}
 	second := s.get(secondURL)
 	if len(rows(second.body)) != 5 || !strings.Contains(second.body, `value="Maybe &amp;"`) || !strings.Contains(second.body, `value="1" selected`) || strings.Contains(second.body, `name="page"`) {
@@ -270,7 +302,7 @@ func TestWorkListDesign(t *testing.T) {
 			t.Errorf("%s has nested landmarks or specimen skip targets", path)
 		}
 		if path != "/design/experiments/work-lists" {
-			if strings.Count(a.body, `class="shell-menu"`) != 5 || !strings.Contains(a.body, `class="today today--wide"`) || !strings.Contains(a.body, `class="work-list work-list--wide"`) {
+			if strings.Count(a.body, `class="shell-menu"`) != 6 || !strings.Contains(a.body, `href="/issues" aria-current="page"`) || !strings.Contains(a.body, `class="today today--wide"`) || !strings.Contains(a.body, `class="work-list work-list--wide"`) {
 				t.Errorf("%s lacks actual shell specimens", path)
 			}
 		}

@@ -3,12 +3,12 @@ package web
 import "fmt"
 
 templ workNav(current string) {
-	<nav class="work-nav" aria-label="Work lists">
-		for _, item := range []selectOption{{ID:"/today",Name:"Today"},{ID:"/backlog",Name:"Backlog"},{ID:"/someday",Name:"Someday"}} {
+	<nav class="work-nav" aria-label="Views">
+		for _, item := range views {
 			<a
 				class="work-nav__link"
-				href={ item.ID }
-				if item.ID == current {
+				href={ item.Path }
+				if item.Path == current {
 					aria-current="page"
 				}
 			>{ item.Name }</a>

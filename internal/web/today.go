@@ -74,7 +74,8 @@ type linkRow struct {
 // today lists every pick at once, as todos today does: a Today long enough to
 // page is a plan gone wrong. Each pick is read whole for its links.
 func (p *pages) today(w http.ResponseWriter, r *http.Request) {
-	v := query.View{Filters: []query.Filter{query.Is("today", true)}, PerPage: query.EveryMatch}
+	at, _ := viewAt("/today")
+	v := query.View{Filters: at.Locked, PerPage: query.EveryMatch}
 	picks, err := p.svc.ListIssues(r.Context(), v)
 	if err != nil {
 		fail(w, r, err)
@@ -87,7 +88,7 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 		d, err := p.svc.GetIssue(r.Context(), is.ID)
 		// The list and detail reads are not one snapshot. Closing, snoozing
 		// or unpicking clears TodaySince; leave those out too.
-		if errors.Is(err, errs.IssueNotFound) || err == nil && (!d.DeletedAt.IsZero() || d.TodaySince == "") {
+		if errors.Is(err, errs.IssueNotFound) || err == nil && (!d.DeletedAt.IsZero() || !at.holds(d, data.Day)) {
 			continue
 		}
 		if err != nil {

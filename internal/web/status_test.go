@@ -303,7 +303,7 @@ func TestListPanelID(t *testing.T) {
 	s := newSite(t)
 	s.pick(store.NewIssue{Title: "picked"})
 	addWork(t, s, store.NewIssue{Title: "plain"})
-	for _, path := range []string{"/today", "/backlog", "/someday"} {
+	for _, path := range []string{"/today", "/backlog", "/someday", "/issues"} {
 		for name, a := range map[string]answer{"page": s.get(path), "fragment": s.hx("GET", path, nil)} {
 			if strings.Count(a.body, `<section id="list" `) != 1 || strings.Count(a.body, "<section") != 1 {
 				t.Errorf("%s %s: want one panel with id list", path, name)

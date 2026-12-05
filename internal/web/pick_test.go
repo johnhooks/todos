@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -64,6 +65,22 @@ func TestPickActions(t *testing.T) {
 		}
 	})
 
+	t.Run("An action returns to Issues", func(t *testing.T) {
+		s := newSite(t)
+		var last store.Issue
+		for i := range 31 {
+			last = addWork(t, s, store.NewIssue{Title: fmt.Sprintf("review %d", i)})
+		}
+		a := s.post(idPath(last.ID, "pick"), url.Values{"next": {"/issues?q=review&page=2"}})
+		if a.status != http.StatusSeeOther || a.header.Get("Location") != "/issues?q=review&page=2" {
+			t.Errorf("answered %d, Location %q", a.status, a.header.Get("Location"))
+		}
+		// A pick leaves the issue on Issues, so page 2 still exists.
+		if b := s.get(a.header.Get("Location")); b.status != http.StatusOK || len(rows(b.body)) != 1 {
+			t.Errorf("page 2 answered %d with %d rows", b.status, len(rows(b.body)))
+		}
+	})
+
 	t.Run("Unpick from Today", func(t *testing.T) {
 		s := newSite(t)
 		id := s.pick(store.NewIssue{Title: "carry on"})
@@ -94,7 +111,7 @@ func TestPickActions(t *testing.T) {
 	})
 
 	t.Run("Nowhere else to go", func(t *testing.T) {
-		for _, next := range []string{"https://example.com/", "//example.com/", "/design", "", "/today?a=1\r\nX-Injected: 1", "/todayish", "/backlog/../x"} {
+		for _, next := range []string{"https://example.com/", "//example.com/", "/design", "", "/today?a=1\r\nX-Injected: 1", "/todayish", "/issuesx", "/issues/4/pick", "/backlog/../x"} {
 			s := newSite(t)
 			is := addWork(t, s, store.NewIssue{Title: "go home"})
 			a := s.post(idPath(is.ID, "pick"), url.Values{"next": {next}})
@@ -103,7 +120,11 @@ func TestPickActions(t *testing.T) {
 			}
 		}
 		s := newSite(t)
-		is := addWork(t, s, store.NewIssue{Title: "none given"})
+		is := addWork(t, s, store.NewIssue{Title: "to issues"})
+		if a := s.post(idPath(is.ID, "pick"), url.Values{"next": {"/issues?q=x"}}); a.header.Get("Location") != "/issues?q=x" {
+			t.Errorf("next /issues?q=x answered Location %q", a.header.Get("Location"))
+		}
+		is = addWork(t, s, store.NewIssue{Title: "none given"})
 		if a := s.post(idPath(is.ID, "pick"), nil); a.header.Get("Location") != "/today" {
 			t.Errorf("no next answered Location %q", a.header.Get("Location"))
 		}
@@ -204,6 +225,26 @@ func TestPickActionsOnRows(t *testing.T) {
 		row := rows(s.get("/someday").body)[someday.ID]
 		if row == "" || strings.Contains(row, "/pick\"") || strings.Contains(row, "/unpick\"") || strings.Contains(row, "Pick for today") {
 			t.Errorf("row:\n%s", row)
+		}
+	})
+
+	t.Run("Actions follow each issue's state", func(t *testing.T) {
+		got := rows(s.get("/issues").body)
+		if row := got[open.ID]; !strings.Contains(row, form(open.ID, "pick", "/issues")) || strings.Contains(row, "/unpick") {
+			t.Errorf("open row:\n%s", row)
+		}
+		if row := got[picked]; !strings.Contains(row, form(picked, "unpick", "/issues")) || strings.Contains(row, "/pick\"") {
+			t.Errorf("picked row:\n%s", row)
+		}
+		for _, id := range []int64{doing, someday.ID} {
+			if row := got[id]; row == "" || strings.Contains(row, "/pick\"") || strings.Contains(row, "/unpick\"") {
+				t.Errorf("row %d:\n%s", id, row)
+			}
+		}
+		for id, row := range got {
+			if !strings.Contains(row, "priority--button") || !strings.Contains(row, "status--button") {
+				t.Errorf("row %d lacks its priority button or status menu:\n%s", id, row)
+			}
 		}
 	})
 
