@@ -227,6 +227,28 @@ context. A row of the design page or an experiment draws them as a disabled butt
 in no form, with a dashed outline, because its ids are made up and can equal real
 ones: a part that writes must never be live there.
 
+**Priority menu.** On a live row the priority badge is a button (`priority--button`)
+that opens the row's menu, so the priority can be changed where it is read. It keeps
+the badge's look and size, is named "Priority: high, change" by hidden text and a
+`title`, and has a row-tall touch area like an action. The menu is the platform's
+popover: the button carries `popovertarget` and the menu is `div.priority-menu[popover]`
+with the issue's id in its own, so opening, light dismiss, Escape and returning focus
+need no script and work with scripts blocked. It lists the five priorities in the
+order none, urgent, high, medium, low, each its own boosted `issue__form` posting
+`priority` to `/issues/<id>/priority` with the page as `next`, so a choice swaps the
+list panel exactly as a pick does (see Fragments); a row moves because lists sort by
+priority, so the panel is swapped and the row never edited in place. A choice is the
+icon and its name as text, so the icon is never the only meaning, at least a row tall;
+the current one carries a thin dashed edge and `aria-current`, the state mark used
+elsewhere, never the alert colour. The menu is flat: a thin line, the view's
+background, no shadow, no motion. The policy forbids an inline `style`, so the menu is
+placed in the stylesheet by the button's implicit anchor (`position-anchor: auto`,
+which this needs to resolve, then `top: anchor(bottom)` and `left: anchor(left)`),
+flipping above the button where there is no room below; where anchor positioning is
+missing the menu is centred in the window, which still works. The design page draws it
+once, open in the flow, with disabled choices in no form (`priority-menu--static`),
+and a row there keeps the plain badge for the same reason a pick is disabled.
+
 **The scripts.** The pages that draw rows run three scripts from the server:
 `/assets/htmx.min.js`, then `/assets/copy.js` and `/assets/swap.js`. They only
 upgrade a link or a form, so every action works without them. The policy allows
@@ -235,7 +257,7 @@ code or an event-handler attribute, and the error page and an experiment's page 
 no script at all, so their actions are plain links. htmx is configured by a
 `htmx-config` meta tag, with no eval, no script tags in swapped content, no indicator
 styles, no history cache, only same-origin requests, and a 15 second timeout so a
-hung request ends as a failure. Only the pick and unpick forms carry `hx-`
+hung request ends as a failure. Only the pick, unpick and priority forms carry `hx-`
 attributes (`hx-boost`, `hx-target="closest section"`, `hx-swap="outerHTML"`,
 `hx-push-url="false"`, `hx-disabled-elt="find button"`,
 `hx-sync="closest section:replace"`): a new boosted part is a design decision, not a

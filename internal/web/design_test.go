@@ -94,6 +94,7 @@ func TestDesignPage(t *testing.T) {
 		// A priority draws an icon too, so icons are looked for in their own group.
 		iconGroup := between(atoms, `<h3 class="design__label">Icons</h3>`, `<h3 `)
 		colorGroup := between(atoms, `<h3 class="design__label">Project colour</h3>`, `</ul>`)
+		menuGroup := between(molecules, `<h3 class="design__label">Priority menu</h3>`, `<h3 `)
 		variations := between(molecules, `<ul class="design__rows">`, `<h2 `)
 		bars := strings.Split(between(molecules, `<h3 class="design__label">Bar</h3>`, `<h3 `), `<header class="bar">`)[1:]
 		panels := strings.Split(organisms, `<section class="today" tabindex="-1">`)
@@ -136,6 +137,7 @@ func TestDesignPage(t *testing.T) {
 			{"display of a count", strings.Contains(atoms, `<p class="display">`)},
 			{"bar with a name alone", bareBar},
 			{"bar with a date and a count", fullBar},
+			{"priority menu with five choices and the current marked", strings.Count(menuGroup, "priority-menu__choice\"") == 5 && strings.Count(menuGroup, `aria-current="true"`) == 1},
 			{"row with no priority", noPriority},
 			{"ids of one, two and three digits", digits[1] && digits[2] && digits[3]},
 			{"title that wraps", long},

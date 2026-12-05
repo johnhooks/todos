@@ -1,0 +1,98 @@
+package web
+
+import (
+	"strconv"
+
+	"todos/internal/store"
+)
+
+// priorityChoices are the menu's choices, in the order the menu lists them.
+var priorityChoices = []store.Priority{store.PriorityNone, store.PriorityUrgent, store.PriorityHigh, store.PriorityMedium, store.PriorityLow}
+
+// priorityLabel is a priority's name as a choice shows it.
+func priorityLabel(p store.Priority) string {
+	switch p {
+	case store.PriorityUrgent:
+		return "Urgent"
+	case store.PriorityHigh:
+		return "High"
+	case store.PriorityMedium:
+		return "Medium"
+	case store.PriorityLow:
+		return "Low"
+	}
+	return "No priority"
+}
+
+// priorityKind is a priority with none for an issue that has none.
+func priorityKind(p store.Priority) store.Priority {
+	if p == "" {
+		return store.PriorityNone
+	}
+	return p
+}
+
+func priorityMenuID(id int64) string { return "priority-menu-" + strconv.FormatInt(id, 10) }
+
+// priorityButton is the badge of a live row: the button that opens its menu.
+// The menu is the row's own, so the id is the issue's.
+templ priorityButton(row issueRow) {
+	<button class={ "priority priority--" + string(priorityKind(row.Priority)) + " priority--button" } type="button" popovertarget={ priorityMenuID(row.ID) } title={ "Priority: " + priorityName(priorityKind(row.Priority)) + ", change" }>
+		@priorityIcon(priorityKind(row.Priority))
+		<span class="priority__name">{ "Priority: " + priorityName(priorityKind(row.Priority)) + ", change" }</span>
+	</button>
+}
+
+// priorityMenu lists the five priorities as forms that post the choice, the
+// row's own marked. Static draws it open in the flow, with the choices disabled
+// and in no form, for the design page, where a made-up issue must not write.
+templ priorityMenu(row issueRow, static bool) {
+	<div
+		class={ "priority-menu", templ.KV("priority-menu--static", static) }
+		popover?={ !static }
+		if !static {
+			id={ priorityMenuID(row.ID) }
+		}
+	>
+		<ul class="priority-menu__choices">
+			for _, c := range priorityChoices {
+				<li>
+					if static {
+						<button
+							class="priority-menu__choice"
+							type="button"
+							disabled
+							if c == priorityKind(row.Priority) {
+								aria-current="true"
+							}
+						>
+							@priorityChoiceBody(c)
+						</button>
+					} else {
+						<form class="issue__form" method="post" action={ templ.SafeURL("/issues/" + strconv.FormatInt(row.ID, 10) + "/priority") } hx-boost="true" hx-target="closest section" hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button" hx-sync="closest section:replace">
+							<input type="hidden" name="next" value={ row.Return }/>
+							<button
+								class="priority-menu__choice"
+								type="submit"
+								name="priority"
+								value={ string(c) }
+								if c == priorityKind(row.Priority) {
+									aria-current="true"
+								}
+							>
+								@priorityChoiceBody(c)
+							</button>
+						</form>
+					}
+				</li>
+			}
+		</ul>
+	</div>
+}
+
+templ priorityChoiceBody(p store.Priority) {
+	<span class={ "priority priority--" + string(p) }>
+		@priorityIcon(p)
+	</span>
+	<span class="priority-menu__name">{ priorityLabel(p) }</span>
+}

@@ -21,6 +21,7 @@ type designData struct {
 	Colors      []store.ProjectColor
 	Day         string
 	Bars        []barData
+	Menu        issueRow
 	Rows        []issueRow
 	Picked      todayData
 	Doing       todayData
@@ -45,6 +46,7 @@ var experiments = []experiment{
 	{Name: "day-roll", Title: "Day roll: plan today like a piano roll", head: dayRollHead(), page: dayRoll},
 	{Name: "mixer", Title: "Mixer: the people you wait on and owe", head: mixerHead(), page: mixer},
 	{Name: "notice", Title: "Notice: a modal for a request that got no answer", head: noticeHead(), page: noticeExperiment},
+	{Name: "priority", Title: "Priority menu: change a priority from a row", head: priorityHead(), page: priorityExperiment},
 	{Name: "shell", Title: "Application shell: menu and issues", head: shellHead(), page: shellExperiment},
 	{Name: "timeline", Title: "Timeline: an arrangement of projects", head: timelineHead(), page: timeline},
 	{Name: "work-lists", Title: "Work lists: backlog and possibilities", head: workListsHead(), page: workLists},
@@ -173,6 +175,8 @@ func (p *pages) designData() designData {
 		data.Doing.Issues = append(data.Doing.Issues, newIssueRow(d, now, projectColors[d.ProjectName]))
 	}
 	data.Bars = []barData{{Name: "Today"}, data.Picked.Bar()}
+	// Its own row, so the menu's current choice does not depend on the rows'.
+	data.Menu = issueRow{ID: 1, Priority: store.PriorityMedium, Inert: true}
 	// The made-up ids can equal real ones, so no action here may write.
 	for _, rows := range [][]issueRow{data.Rows, data.Picked.Issues, data.Doing.Issues} {
 		for i := range rows {
@@ -273,7 +277,7 @@ func link(raw string) store.Link {
 
 // workExamples exercise the real controls and panels without store reads.
 func workExamples(d designData) []workListData {
-	rows := []issueRow{{ID: 50, Title: "Explore the next release", Notes: "A possibility, not yet a commitment.", Details: []detail{{Text: "blocks 51: Draft the release checklist", Kind: "alert"}, {Text: "blocks 52: Prepare a very long announcement with enough detail to wrap on a narrow screen", Kind: "alert"}}}}
+	rows := []issueRow{{ID: 50, Inert: true, Title: "Explore the next release", Notes: "A possibility, not yet a commitment.", Details: []detail{{Text: "blocks 51: Draft the release checklist", Kind: "alert"}, {Text: "blocks 52: Prepare a very long announcement with enough detail to wrap on a narrow screen", Kind: "alert"}}}}
 	return []workListData{
 		{Path: "/backlog", Title: "Backlog", Page: 1, TotalPages: 1, Total: 3, Issues: d.Picked.Issues[:3]},
 		{Path: "/someday", Title: "Someday", Page: 2, TotalPages: 2, Total: 31, Search: "release", Project: "1", Person: "1", Projects: []selectOption{{"1", "Launch"}}, People: []selectOption{{"1", "Sam Lee"}}, Issues: rows, Prev: "/someday?q=release&project=1&person=1&page=1", First: "/someday?q=release&project=1&person=1&page=1"},

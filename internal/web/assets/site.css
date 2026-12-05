@@ -201,6 +201,28 @@ body {
   white-space: nowrap;
 }
 
+/* On a live row the badge is the button that opens the row's priority menu. It
+   keeps the badge's size, and its touch area is a row tall, reached past the
+   badge by an invisible extension, so the row does not grow. */
+.priority--button {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.priority--button::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--control-height) - var(--row-height)) / 2);
+}
+
+.priority--button:hover {
+  outline: var(--line) solid var(--color-muted);
+}
+
 .display {
   margin: 0;
   padding: 0 var(--space-2);
@@ -409,6 +431,75 @@ body {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The menu is the platform's popover, in the top layer, and is placed under the
+   button that opened it by that button's implicit anchor, flipping above it
+   where there is no room below. Where anchors are not supported it stays
+   centred in the window, which still works. A policy with no inline style
+   rules out placing it any other way. */
+.priority-menu {
+  inset: auto;
+  margin: 0;
+  padding: var(--space-1);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-view);
+  color: var(--color-text);
+}
+
+@supports (top: anchor(bottom)) {
+  .priority-menu {
+    position-anchor: auto;
+    top: anchor(bottom);
+    left: anchor(left);
+    position-try-fallbacks: flip-block;
+  }
+}
+
+/* The design page draws it open in the flow. */
+.priority-menu--static {
+  width: max-content;
+}
+
+.priority-menu__choices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The current choice has the thin dashed edge, which is the state mark used
+   elsewhere, so it does not rest on colour. */
+.priority-menu__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--row-height);
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: var(--line) dashed transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.priority-menu__choice[aria-current] {
+  border-color: var(--color-line);
+}
+
+.priority-menu__choice:hover,
+.priority-menu__choice:focus-visible {
+  background: var(--color-control);
+}
+
+.priority-menu__choice:disabled {
+  background: transparent;
+  color: var(--color-text);
+  cursor: default;
 }
 
 .issue__details,

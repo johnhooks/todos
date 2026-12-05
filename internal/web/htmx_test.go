@@ -166,7 +166,7 @@ func TestBoostedForms(t *testing.T) {
 	s := newSite(t)
 	picked := s.pick(store.NewIssue{Title: "picked"})
 	plain := addWork(t, s, store.NewIssue{Title: "plain"})
-	form := regexp.MustCompile(`<form[^>]*method="post"[^>]*>`)
+	form := regexp.MustCompile(`<form[^>]*action="/issues/\d+/(?:un)?pick"[^>]*>`)
 	hxAttr := regexp.MustCompile(`\shx-[a-z-]+=`)
 
 	t.Run("Boosted forms", func(t *testing.T) {
@@ -190,7 +190,7 @@ func TestBoostedForms(t *testing.T) {
 			for _, m := range hxAttr.FindAllStringIndex(body, -1) {
 				start := strings.LastIndex(body[:m[0]], "<")
 				if tag := body[start:m[0]]; !strings.HasPrefix(tag, `<form class="issue__form"`) {
-					t.Errorf("%s: hx- attribute outside a pick form: %s", path, tag)
+					t.Errorf("%s: hx- attribute outside an issue form: %s", path, tag)
 				}
 			}
 		}

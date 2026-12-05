@@ -168,15 +168,15 @@ func TestToday(t *testing.T) {
 		none := s.pick(store.NewIssue{Title: "none"})
 		got := rows(s.get("/today").body)
 		for p, icon := range icons {
-			// The priority is what comes before the id; the row's actions hold icons too.
-			row, _, _ := strings.Cut(got[ids[p]], `<span class="issue__id">`)
+			// The badge is what comes before the menu; the menu draws every icon.
+			row, _, _ := strings.Cut(got[ids[p]], `<div class="priority-menu"`)
 			if strings.Count(row, "<svg") != 1 || !strings.Contains(row, `<svg class="icon icon--`+icon+`" `) || !strings.Contains(row, `aria-hidden="true"`) ||
-				!strings.Contains(row, `<span class="priority__name">`+string(p)+`</span>`) ||
-				!strings.Contains(row, `<span class="priority priority--`+string(p)+`" title="`+string(p)+`">`) {
+				!strings.Contains(row, `<span class="priority__name">Priority: `+string(p)+`, change</span>`) ||
+				!strings.Contains(row, `class="priority priority--`+string(p)+` priority--button"`) || !strings.Contains(row, `title="Priority: `+string(p)+`, change"`) {
 				t.Errorf("%s row:\n%s", p, row)
 			}
 		}
-		if row := got[none]; row == "" || !strings.Contains(row, `icon--minus`) || !strings.Contains(row, `title="No priority"`) || !strings.Contains(row, `<span class="priority__name">No priority</span>`) {
+		if row := got[none]; row == "" || !strings.Contains(row, `icon--minus`) || !strings.Contains(row, `title="Priority: No priority, change"`) || !strings.Contains(row, `<span class="priority__name">Priority: No priority, change</span>`) {
 			t.Errorf("row with no priority:\n%s", row)
 		}
 	})

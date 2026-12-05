@@ -1,0 +1,71 @@
+package web
+
+import "todos/internal/store"
+
+// The priority menu is tried here before it becomes a part. An experiment runs
+// no script, so what is tried is the popover the platform opens by itself, its
+// placement under the button by anchor positioning, and the flat look.
+templ priorityHead() {
+	<style>
+		.px { background: var(--color-view); color: var(--color-text); }
+		.px__list { margin: 0; padding: 0; list-style: none; }
+		.px__row { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row-height); padding: var(--space-1) var(--space-3); border-top: var(--line) solid var(--color-line); }
+		.px__row:first-child { border-top: 0; }
+		.px__pad { height: 70vh; padding: var(--space-3); color: var(--color-muted); font-size: var(--text-sm); }
+		.px__button { position: relative; margin: 0; padding: 0; border: 0; font: inherit; cursor: pointer; background: none; }
+		.px__button::after { content: ""; position: absolute; inset: calc((var(--control-height) - var(--row-height)) / 2); }
+		.px__menu { inset: auto; margin: 0; padding: var(--space-1); border: var(--line) solid var(--color-line); border-radius: var(--radius-panel); background: var(--color-view); color: var(--color-text); }
+		@supports (top: anchor(bottom)) {
+			.px__menu { position-anchor: auto; top: anchor(bottom); left: anchor(left); position-try-fallbacks: flip-block; }
+		}
+		.px__choices { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+		.px__choice { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 24px; margin: 0; padding: 0 var(--space-2); border: var(--line) dashed transparent; border-radius: var(--radius-control); background: none; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
+		.px__choice[aria-current] { border-color: var(--color-line); }
+		.px__choice:disabled { color: var(--color-text); cursor: default; }
+	</style>
+}
+
+templ priorityExperiment(d designData) {
+	@stage("view") {
+		<div class="px">
+			<ul class="px__list">
+				for i, p := range d.Priorities {
+					<li class="px__row">
+						<button class="px__button" type="button" popovertarget={ "px-top-" + string(rune('a'+i)) } title={ "Priority: " + priorityName(p) + ", change" }>
+							@priority(p)
+						</button>
+						<span>Near the top, priority { priorityName(p) }</span>
+						@pxMenu("px-top-"+string(rune('a'+i)), d.Priorities, p)
+					</li>
+				}
+			</ul>
+			<p class="px__pad">Scroll down: the same buttons near the bottom of the window should open upward.</p>
+			<ul class="px__list">
+				for i, p := range d.Priorities {
+					<li class="px__row">
+						<button class="px__button" type="button" popovertarget={ "px-bottom-" + string(rune('a'+i)) } title={ "Priority: " + priorityName(p) + ", change" }>
+							@priority(p)
+						</button>
+						<span>Near the bottom, priority { priorityName(p) }</span>
+						@pxMenu("px-bottom-"+string(rune('a'+i)), d.Priorities, p)
+					</li>
+				}
+			</ul>
+		</div>
+	}
+}
+
+templ pxMenu(id string, all []store.Priority, current store.Priority) {
+	<div class="px__menu" id={ id } popover>
+		<ul class="px__choices">
+			for _, c := range all {
+				<li>
+					<button class="px__choice" type="button" disabled aria-current?={ c == current }>
+						@priority(c)
+						<span>{ priorityName(c) }</span>
+					</button>
+				</li>
+			}
+		</ul>
+	</div>
+}

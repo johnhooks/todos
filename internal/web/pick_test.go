@@ -169,10 +169,12 @@ func TestPickActionsOnRows(t *testing.T) {
 	someday := addWork(t, s, store.NewIssue{Title: "maybe", Status: store.StatusSomeday})
 	// The boosting attributes are TestBoostedForms's; here a form is what it posts.
 	unboosted := regexp.MustCompile(` hx-[a-z-]+="[^"]*"`)
+	// The priority menu's forms are priority_test.go's.
+	menu := regexp.MustCompile(`(?s)<div class="priority-menu".*?</div>`)
 	rows := func(body string) map[int64]string {
 		out := map[int64]string{}
 		for id, row := range rows(body) {
-			out[id] = unboosted.ReplaceAllString(row, "")
+			out[id] = unboosted.ReplaceAllString(menu.ReplaceAllString(row, ""), "")
 		}
 		return out
 	}

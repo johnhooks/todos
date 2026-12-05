@@ -65,7 +65,7 @@ A row SHALL carry the pick action when its issue is open or waiting and not pick
 
 #### Scenario: Boosted forms
 - **WHEN** `GET /backlog` and `GET /today` are requested with pickable and unpickable issues
-- **THEN** every pick and unpick form carries `hx-boost`, `hx-target` naming the closest `section`, `hx-swap` of `outerHTML`, `hx-push-url` set so that no history entry is added, `hx-disabled-elt` naming its own button, and `hx-sync` naming the closest `section` with the replace strategy, and no other element on the page carries an `hx-` attribute
+- **THEN** every pick and unpick form carries `hx-boost`, `hx-target` naming the closest `section`, `hx-swap` of `outerHTML`, `hx-push-url` set so that no history entry is added, `hx-disabled-elt` naming its own button, and `hx-sync` naming the closest `section` with the replace strategy, and no other element on the page carries an `hx-` attribute except the priority forms `priority-actions` describes
 
 #### Scenario: Design page is inert
 - **WHEN** `GET /design` and an experiment that draws rows are requested
