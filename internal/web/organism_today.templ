@@ -29,6 +29,7 @@ templ todayPanel(d todayData, wide, fragment bool) {
 templ todayFragment(d todayData) {
 	@todayPanel(d, true, true)
 	@swapStatus(d.Bar().announcement())
+	@clearModal()
 }
 
 templ todayGroup(heading string, rows []issueRow) {

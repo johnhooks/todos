@@ -129,7 +129,11 @@ templ designPage(d designData) {
 					@today(d.Empty)
 					@problem(d.Problem, false)
 					@notice(d.Notice)
+					@confirm(d.Confirm)
 				}
+				<h3 class="design__label">Confirm from the server</h3>
+				<p class="design__use">The button loads a made-up confirm into the page's modal dock and opens it as a modal. It writes nothing.</p>
+				<button class="design__button" type="button" hx-get="/design/confirm" hx-target="#modal" hx-swap="modal">Open a confirm</button>
 			</section>
 			<section class="design__section">
 				<h2 class="design__title">Experiments</h2>

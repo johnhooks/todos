@@ -21,4 +21,5 @@ templ workListPanel(d workListData, wide, fragment bool) {
 templ workListFragment(d workListData) {
 	@workListPanel(d, true, true)
 	@swapStatus(d.Bar().announcement())
+	@clearModal()
 }

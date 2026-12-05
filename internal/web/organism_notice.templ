@@ -5,7 +5,6 @@ package web
 type noticeData struct {
 	Title   string
 	Message string
-	Failure bool
 	Retry   bool
 	// Open draws it in place, not modal, as the design page does.
 	Open bool
@@ -14,7 +13,7 @@ type noticeData struct {
 // notice is a dialog the server draws and script clones from a template, so
 // both are the same markup.
 templ notice(n noticeData) {
-	<dialog class={ "notice", templ.KV("notice--failure", n.Failure) } aria-labelledby="notice-title" aria-describedby="notice-message" open?={ n.Open }>
+	<dialog class="notice" aria-labelledby="notice-title" aria-describedby="notice-message" open?={ n.Open }>
 		<h2 class="notice__title" id="notice-title">{ n.Title }</h2>
 		<p class="notice__message" id="notice-message">{ n.Message }</p>
 		<form class="notice__actions" method="dialog">

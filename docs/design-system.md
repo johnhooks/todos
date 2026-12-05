@@ -252,16 +252,19 @@ and a row there keeps the plain badge for the same reason a pick is disabled.
 **The scripts.** The pages that draw rows run three scripts from the server:
 `/assets/htmx.min.js`, then `/assets/copy.js` and `/assets/htmx-todos.js`, the app's
 own htmx extension, switched on by `hx-ext="todos"` on the body. The app's behaviour
-around htmx goes in that one extension (its `onEvent`, and later swap styles), not in
-listeners on `document`, and it finds nothing by a styling class. The forms still post
-as plain forms where that costs nothing. The policy allows
+around htmx goes in that one extension (its `onEvent` and its `modal` swap style), not
+in listeners on `document`, and it finds nothing by a styling class. Script is expected:
+a dialog comes from the server through that swap style and nothing falls back to a plain
+page for it; the pick, unpick and priority forms still post as plain forms, and a new
+part keeps such a fallback only where it costs nothing, never as a requirement. The policy allows
 scripts and `fetch` from the server itself and nothing else; no page holds inline
 code or an event-handler attribute, and the error page and an experiment's page load
 no script at all, so their actions are plain links. htmx is configured by a
 `htmx-config` meta tag, with no eval, no script tags in swapped content, no indicator
 styles, no history cache, only same-origin requests, and a 15 second timeout so a
-hung request ends as a failure. Only the pick, unpick and priority forms, and the
-body's `hx-ext`, carry `hx-` attributes (`hx-boost`, `hx-target="closest section"`, `hx-swap="outerHTML"`,
+hung request ends as a failure. Only the pick, unpick and priority forms, the body's
+`hx-ext`, a confirm dialog's form and the design page's opener button carry `hx-`
+attributes (`hx-boost`, `hx-target="closest section"`, `hx-swap="outerHTML"`,
 `hx-push-url="false"`, `hx-disabled-elt="find button"`,
 `hx-sync="closest section:replace"`): a new boosted part is a design decision, not a
 habit.
@@ -281,7 +284,10 @@ A fragment (`todayFragment`, `workListFragment`, `problemFragment`) is the panel
 region. The page's own panel carries neither, or a load would focus the panel and skip
 the menu. So a fragment is the page's panel plus `autofocus` and that element; no
 script moves focus or writes the announcement. The same words twice (a priority change
-leaves the count alone) may not be read again.
+leaves the count alone) may not be read again. A fragment ends with one more element,
+an empty `<div id="modal" hx-swap-oob="true">` (`clearModal`), that replaces the
+page's modal dock, so a panel swapped in by a confirmed action takes the dialog that
+confirmed it away.
 
 **Notices.** A notice is a modal `dialog.notice`: a heading, a message and a
 `method="dialog"` form of named buttons (Retry where a retry makes sense, Close). It
@@ -293,12 +299,31 @@ the layout renders it once into `<template id="notice-template">`), and the
 `showModal()`, so
 the page behind is inert, focus stays inside, Escape closes it and focus returns. A
 server-rendered `dialog[open]` without script is not modal, which is all the platform
-gives. Draw it flat: a thin line, the view's background, no shadow or motion, a dashed
-outline for a failure, never the alert colour, buttons that are named, not icons, and
+gives. Draw it flat: a thin line, the view's background, no shadow or motion, never
+the alert colour, buttons that are named, not icons, and
 a backdrop from the frame role. Retry resubmits the form, so a retried action must be
 safe to send twice; pick and unpick are, because picking a picked issue changes
 nothing. Show one at a time, and add a use only for a reason a status message cannot
 carry.
+
+**Confirm dialogs.** A confirm is a modal `dialog.confirm` that asks before an action
+on one issue: a heading, a message, an optional comment field (labelled, named
+`comment`), Cancel and a confirm button named for the action. The server draws it
+(`confirm`, from `confirmData`) because only the server knows the issue's title and
+route. A control opens one with `hx-get`, `hx-target="#modal"` and `hx-swap="modal"`:
+the `todos` extension puts the dialog into the empty `div#modal` dock the layout
+carries outside every panel, calls `showModal()` and removes it when it closes, so the
+page behind is inert, focus is in the dialog, and Escape or Cancel closes it with focus
+back on the opener. An answer with no dialog changes nothing, and the extension runs no
+script from an answer. The form posts to the caller's action, boosted like a pick form
+but with `hx-target` naming the list, which is outside the dialog; the swapped panel
+clears the dock. Cancel is `formmethod="dialog"`, so it makes no request. An inert
+confirm, drawn for made-up data, has `method="dialog"` and a disabled confirm button,
+so it posts nothing. Draw it flat like the notice and written separately, never in the
+alert colour. A modal stands out by dimming the page (the backdrop is the frame role at
+70%) and a brighter line while it is modal, never a shadow. If the request that loads a dialog gets no answer, the notice says the
+server did not answer and nothing was changed, and its Retry repeats the request.
+`/design/confirm` answers an inert one, and a button on the design page opens it.
 
 **Vendoring htmx.** The file is vendored unchanged from the pinned npm release; its
 version, source, hash and licence are in `internal/web/htmx.go`. To upgrade: download
@@ -320,7 +345,9 @@ group of parts sits on a stage, a framed box in the background the parts have in
 pages. Rows, icons, priorities, project colours and swatches stand on the view;
 displays and bars on the surface; whole panels on the frame. Its swatches follow the
 mode, so switch the system's light or dark setting to see the other. Check a change
-to a template or the stylesheet there, in light and in dark.
+to a template or the stylesheet there, in light and in dark. Its organisms include an
+open inert confirm and a button that loads one from the server into the modal dock,
+so the mechanism can be tried; both write nothing.
 
 ## Experiments
 

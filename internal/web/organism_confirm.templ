@@ -1,0 +1,61 @@
+package web
+
+// confirmField is a hidden field the confirm posts with the comment.
+type confirmField struct {
+	Name  string
+	Value string
+}
+
+// confirmData is what a confirm asks. The server fills it in for one action on
+// one issue.
+type confirmData struct {
+	// ID keeps the ids of the heading, message and comment unique when more
+	// than one confirm is on a page.
+	ID      string
+	Title   string
+	Message string
+	// CommentLabel names the comment field; empty draws no field.
+	CommentLabel string
+	Action       string
+	Fields       []confirmField
+	// Target is the selector of the element the answer replaces; the list is
+	// outside the dialog, so closest section would not find it.
+	Target       string
+	ConfirmLabel string
+	// Inert is for made-up data: the form cannot post whatever it holds.
+	Inert bool
+	// Open draws it in place, not modal, as the design page does.
+	Open bool
+}
+
+// confirm is a dialog that asks before an action, with an optional comment.
+// Cancel closes it without a request.
+templ confirm(c confirmData) {
+	<dialog class="confirm" aria-labelledby={ c.ID + "-title" } aria-describedby={ c.ID + "-message" } open?={ c.Open }>
+		<h2 class="confirm__title" id={ c.ID + "-title" }>{ c.Title }</h2>
+		<p class="confirm__message" id={ c.ID + "-message" }>{ c.Message }</p>
+		if c.Inert {
+			<form class="confirm__form" method="dialog">
+				@confirmBody(c)
+			</form>
+		} else {
+			<form class="confirm__form" method="post" action={ templ.SafeURL(c.Action) } hx-boost="true" hx-target={ c.Target } hx-swap="outerHTML" hx-push-url="false" hx-disabled-elt="find button">
+				@confirmBody(c)
+			</form>
+		}
+	</dialog>
+}
+
+templ confirmBody(c confirmData) {
+	for _, f := range c.Fields {
+		<input type="hidden" name={ f.Name } value={ f.Value }/>
+	}
+	if c.CommentLabel != "" {
+		<label class="confirm__label" for={ c.ID + "-comment" }>{ c.CommentLabel }</label>
+		<textarea class="confirm__comment" id={ c.ID + "-comment" } name="comment" rows="3"></textarea>
+	}
+	<div class="confirm__actions">
+		<button class="confirm__button" type="submit" formmethod="dialog" formnovalidate value="cancel">Cancel</button>
+		<button class="confirm__button" type="submit" value="confirm" disabled?={ c.Inert }>{ c.ConfirmLabel }</button>
+	</div>
+}

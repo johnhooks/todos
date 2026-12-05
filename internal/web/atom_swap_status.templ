@@ -6,3 +6,9 @@ package web
 templ swapStatus(text string) {
 	<p id="swap-status" hx-swap-oob="innerHTML">{ text }</p>
 }
+
+// clearModal empties the page's modal dock from the answer, so a panel
+// swapped in by a confirmed action takes the dialog that confirmed it away.
+templ clearModal() {
+	<div id="modal" hx-swap-oob="true"></div>
+}

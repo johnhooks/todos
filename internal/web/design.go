@@ -28,6 +28,7 @@ type designData struct {
 	Empty       todayData
 	Problem     problemData
 	Notice      noticeData
+	Confirm     confirmData
 	Experiments []experiment
 }
 
@@ -43,6 +44,7 @@ type experiment struct {
 
 // experiments are the experiment_<name>.templ files, in name order.
 var experiments = []experiment{
+	{Name: "confirm", Title: "Confirm: ask before an action, with a comment", head: confirmHead(), page: confirmExperiment},
 	{Name: "day-roll", Title: "Day roll: plan today like a piano roll", head: dayRollHead(), page: dayRoll},
 	{Name: "mixer", Title: "Mixer: the people you wait on and owe", head: mixerHead(), page: mixer},
 	{Name: "notice", Title: "Notice: a modal for a request that got no answer", head: noticeHead(), page: noticeExperiment},
@@ -160,7 +162,8 @@ func (p *pages) designData() designData {
 		Doing:       todayData{Day: today},
 		Empty:       todayData{Day: today},
 		Problem:     problemData{Title: "Not found", Message: "Nothing is at /example."},
-		Notice:      noticeData{Title: "Could not reach the server", Message: "The change was not sent. The issue may not have been updated.", Failure: true, Retry: true, Open: true},
+		Notice:      noticeData{Title: "Could not reach the server", Message: "The change was not sent. The issue may not have been updated.", Retry: true, Open: true},
+		Confirm:     madeUpConfirm(true),
 		Experiments: p.experiments,
 	}
 	for _, d := range variations(now) {
@@ -184,6 +187,25 @@ func (p *pages) designData() designData {
 		}
 	}
 	return data
+}
+
+// madeUpConfirm is the confirm the design page draws and serves, inert so that
+// it cannot write whatever ids it holds.
+func madeUpConfirm(open bool) confirmData {
+	id := "confirm-example"
+	if !open {
+		id = "confirm-loaded"
+	}
+	return confirmData{
+		ID: id, Title: "Mark this issue done", Message: "It leaves every list. The comment is optional.",
+		CommentLabel: "Comment, optional", ConfirmLabel: "Mark done", Inert: true, Open: open,
+	}
+}
+
+// designConfirm answers the made-up confirm alone, for the design page's
+// button to open as a modal. It writes nothing and reads nothing.
+func (p *pages) designConfirm(w http.ResponseWriter, r *http.Request) {
+	render(w, r, http.StatusOK, confirm(madeUpConfirm(false)))
 }
 
 // experiment serves one experiment with the policy that lets its styles be

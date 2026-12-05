@@ -1,0 +1,28 @@
+package web
+
+// The confirm is tried here, drawn open, before it becomes a shared part. An
+// experiment runs no script, so only the look is tried; the modal is checked
+// in a browser.
+templ confirmHead() {
+	<style>
+		.scene { position: relative; }
+		.scene__scrim { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--color-frame) 70%, transparent); }
+		.scene__scrim .confirm { margin: 0; border-color: var(--color-muted); }
+	</style>
+}
+
+templ confirmExperiment(d designData) {
+	@stage("frame") {
+		<div class="scene">
+			@shell("/today", false) {
+				@todayPanel(d.Doing, true, false)
+			}
+			<div class="scene__scrim">
+				@confirm(d.Confirm)
+			</div>
+		</div>
+		@confirm(d.Confirm)
+		@confirm(confirmData{ID: "confirm-plain", Title: "Drop this issue", Message: "A confirm with no comment field.", ConfirmLabel: "Drop", Inert: true, Open: true})
+		@confirm(confirmData{ID: "confirm-long", Title: "A longer title that has to wrap across more than one line at this width", Message: "A message long enough to wrap across several lines, so the spacing between the title, the message, the comment field and the buttons can be judged when the text is not short.", CommentLabel: "Comment, optional", ConfirmLabel: "Mark done", Inert: true, Open: true})
+	}
+}

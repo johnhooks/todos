@@ -160,7 +160,10 @@ func TestDesignPage(t *testing.T) {
 				strings.Contains(panels[2], `<h2 class="today__heading">Next</h2>`)},
 			{"Today panel with nothing picked", strings.Contains(panels[3], `<p class="today__empty">Nothing is picked for today.</p>`)},
 			{"error panel", strings.Contains(panels[3], `<section class="problem" tabindex="-1">`)},
-			{"open notice", strings.Contains(panels[3], `<dialog class="notice notice--failure"`) && strings.Contains(panels[3], " open")},
+			{"open notice", strings.Contains(panels[3], `<dialog class="notice"`) && strings.Contains(panels[3], " open")},
+			{"open inert confirm", strings.Contains(panels[3], `<dialog class="confirm" aria-labelledby="confirm-example-title" aria-describedby="confirm-example-message" open>`) &&
+				strings.Contains(panels[3], `<form class="confirm__form" method="dialog">`) && strings.Contains(panels[3], `value="confirm" disabled>`)},
+			{"button that opens a confirm from the server", strings.Contains(organisms, `<button class="design__button" type="button" hx-get="/design/confirm" hx-target="#modal" hx-swap="modal">`)},
 		}
 		// The design page draws only the icons in icons, so an icon declared and
 		// left out of it would go unchecked.
@@ -207,6 +210,28 @@ func TestDesignPage(t *testing.T) {
 		s.serve(struct{ store.Service }{})
 		if a := s.get("/design"); a.status != http.StatusOK || a.body != want {
 			t.Errorf("answered %d:\n%s", a.status, a.body)
+		}
+	})
+
+	t.Run("The confirm dialog from the server", func(t *testing.T) {
+		s := newSite(t)
+		check := func(a answer) {
+			t.Helper()
+			if a.status != http.StatusOK || !isHTML(a) || !strings.HasPrefix(a.body, `<dialog class="confirm"`) || !strings.HasSuffix(a.body, "</dialog>") ||
+				strings.Count(a.body, "<dialog") != 1 || strings.Contains(a.body, "<html") || strings.Contains(a.body, " open") ||
+				!strings.Contains(a.body, `value="confirm" disabled>`) || strings.Contains(a.body, "action=") || !strings.Contains(a.body, `method="dialog"`) {
+				t.Errorf("answered %d:\n%s", a.status, a.body)
+			}
+		}
+		a := s.get("/design/confirm")
+		check(a)
+		want := a.body
+		// Nothing is behind this service, so any call panics.
+		s.serve(struct{ store.Service }{})
+		b := s.get("/design/confirm")
+		check(b)
+		if b.body != want {
+			t.Errorf("differs over another database:\n%s", b.body)
 		}
 	})
 

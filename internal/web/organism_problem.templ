@@ -13,4 +13,5 @@ templ problem(p problemData, fragment bool) {
 templ problemFragment(p problemData) {
 	@problem(p, true)
 	@swapStatus(p.Title)
+	@clearModal()
 }

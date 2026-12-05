@@ -4,22 +4,27 @@
 const template = document.getElementById("notice-template");
 
 // No answer at all: the connection failed, or the request timed out. An error
-// status is an answer, and is shown in the panel instead.
-function failed(form) {
-  if (document.querySelector("dialog.notice[open]")) return;
+// status is an answer, and is shown in the panel instead. A form post says the
+// change may not have been made; anything else, such as the request that loads
+// a dialog, changed nothing, so it must not say that.
+function failed(elt, verb) {
+  // Only a modal one counts: the design page draws an open notice in the flow.
+  if (document.querySelector("dialog.notice:modal")) return;
+  const post = verb === "post";
   const dialog = template.content.firstElementChild.cloneNode(true);
   // Text only: nothing here is markup.
-  dialog.querySelector(".notice__title").textContent = "The change was not sent";
-  dialog.querySelector(".notice__message").textContent =
-    "The server did not answer. The page is as it was, and the issue may not have been updated.";
+  dialog.querySelector(".notice__title").textContent = post ? "The change was not sent" : "The server did not answer";
+  dialog.querySelector(".notice__message").textContent = post
+    ? "The server did not answer. The page is as it was, and the issue may not have been updated."
+    : "Nothing was changed. The page is as it was.";
   dialog.addEventListener("close", () => {
     dialog.remove();
-    if (!form.isConnected) return;
-    if (dialog.returnValue === "retry") return form.requestSubmit();
-    // The button lost focus when htmx disabled it for the request, so the
+    if (!elt.isConnected) return;
+    if (dialog.returnValue === "retry") return post ? elt.requestSubmit() : elt.click();
+    // A form's button lost focus when htmx disabled it for the request, so the
     // dialog has nothing of the page's to return to.
-    const button = form.querySelector("button");
-    if (button) button.focus();
+    const control = post ? elt.querySelector("button") : elt;
+    if (control) control.focus();
   });
   document.body.append(dialog);
   dialog.showModal();
@@ -28,6 +33,21 @@ function failed(form) {
 htmx.defineExtension("todos", {
   // Returning false would cancel the event, so nothing is returned.
   onEvent(name, evt) {
-    if (name === "htmx:sendError" || name === "htmx:timeout") failed(evt.target);
+    if (name === "htmx:sendError" || name === "htmx:timeout") failed(evt.target, evt.detail.requestConfig.verb);
+  },
+  // hx-swap="modal" with hx-target at the dock: the server's dialog goes in the
+  // dock and opens as a modal, so no dialog needs script of its own. showModal
+  // makes the page inert and returns focus to the opener when it closes.
+  handleSwap(style, target, fragment) {
+    if (style !== "modal") return false;
+    const dialog = fragment.querySelector("dialog");
+    // Handled with nothing inserted; a falsy return would fall through to the
+    // default swap.
+    if (!dialog) return [];
+    dialog.removeAttribute("open");
+    target.replaceChildren(dialog);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.showModal();
+    return [dialog];
   },
 });

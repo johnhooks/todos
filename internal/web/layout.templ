@@ -29,8 +29,9 @@ templ document(title string, head templ.Component, script bool) {
 		>
 			if script {
 				<p class="swap-status" id="swap-status" role="status"></p>
+				<div id="modal"></div>
 				<template id="notice-template">
-					@notice(noticeData{Failure: true, Retry: true})
+					@notice(noticeData{Retry: true})
 				</template>
 			}
 			{ children... }

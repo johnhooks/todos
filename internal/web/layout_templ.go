@@ -89,11 +89,11 @@ func document(title string, head templ.Component, script bool) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if script {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<p class=\"swap-status\" id=\"swap-status\" role=\"status\"></p><template id=\"notice-template\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<p class=\"swap-status\" id=\"swap-status\" role=\"status\"></p><div id=\"modal\"></div><template id=\"notice-template\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = notice(noticeData{Failure: true, Retry: true}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = notice(noticeData{Retry: true}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

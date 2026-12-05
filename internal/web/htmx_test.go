@@ -122,7 +122,7 @@ func TestListFragments(t *testing.T) {
 			if !strings.Contains(full.body, strings.Replace(panel, " autofocus", "", 1)) || !strings.Contains(panel, ` tabindex="-1" autofocus>`) {
 				t.Errorf("%s: the panel is not the page's own with autofocus", tt.path)
 			}
-			if want := `<p id="swap-status" hx-swap-oob="innerHTML">` + tt.said + `</p>`; after != want {
+			if want := `<p id="swap-status" hx-swap-oob="innerHTML">` + tt.said + `</p>` + clearDock; after != want {
 				t.Errorf("%s: after the panel %q, want %q", tt.path, after, want)
 			}
 			// The notice's template holds a Close with autofocus; a panel must not.
@@ -178,7 +178,7 @@ func TestListFragments(t *testing.T) {
 			}
 			// The title is what the status region is told.
 			title := regexp.MustCompile(`<h1 class="problem__heading">(.*?)</h1>`).FindStringSubmatch(tt.a.body)
-			if title == nil || !strings.HasSuffix(tt.a.body, `</section><p id="swap-status" hx-swap-oob="innerHTML">`+title[1]+`</p>`) {
+			if title == nil || !strings.HasSuffix(tt.a.body, `</section><p id="swap-status" hx-swap-oob="innerHTML">`+title[1]+`</p>`+clearDock) {
 				t.Errorf("%s: the status update is not the title: %s", tt.name, tt.a.body)
 			}
 			if panelFocus.MatchString(full.body) || strings.Contains(full.body, "hx-swap-oob") {
@@ -216,7 +216,9 @@ func TestBoostedForms(t *testing.T) {
 			body := s.get(path).body
 			for _, m := range hxAttr.FindAllStringIndex(body, -1) {
 				start := strings.LastIndex(body[:m[0]], "<")
-				if tag := body[start:m[0]]; !strings.HasPrefix(tag, `<form class="issue__form"`) && tag != "<body" {
+				tag := body[start:m[0]]
+				opener := path == "/design" && strings.HasPrefix(tag, `<button class="design__button"`)
+				if allowed := strings.HasPrefix(tag, `<form class="issue__form"`) || tag == "<body" || opener; !allowed {
 					t.Errorf("%s: hx- attribute outside an issue form and the body: %s", path, tag)
 				}
 			}
@@ -298,16 +300,31 @@ func TestSwapMarkup(t *testing.T) {
 		}
 	})
 
+	t.Run("The dock is empty on a page", func(t *testing.T) {
+		for _, path := range []string{"/today", "/backlog", "/someday", "/design"} {
+			body := s.get(path).body
+			dock := strings.Index(body, `<div id="modal"></div>`)
+			if strings.Count(body, `id="modal"`) != 1 || dock < 0 {
+				t.Errorf("%s: want one empty dock", path)
+				continue
+			}
+			// Outside every section, so a swapped panel does not take it.
+			if open, shut := strings.Count(body[:dock], "<section"), strings.Count(body[:dock], "</section>"); open != shut {
+				t.Errorf("%s: the dock is inside a section", path)
+			}
+		}
+	})
+
 	t.Run("The notice template is the component", func(t *testing.T) {
 		m := template.FindStringSubmatch(s.get("/backlog").body)
 		if m == nil {
 			t.Fatal("no notice template")
 		}
-		want := renderNotice(t, noticeData{Failure: true, Retry: true})
+		want := renderNotice(t, noticeData{Retry: true})
 		if m[1] != want {
 			t.Errorf("template holds\n%s\nwant\n%s", m[1], want)
 		}
-		if d := s.get("/design").body; !strings.Contains(d, `<dialog class="notice notice--failure"`) {
+		if d := s.get("/design").body; !strings.Contains(d, `<dialog class="notice"`) {
 			t.Error("the design page draws no notice")
 		}
 	})
@@ -320,6 +337,10 @@ func TestSwapMarkup(t *testing.T) {
 		}
 	})
 }
+
+// clearDock is what ends every fragment, so a swapped panel takes a dialog
+// away.
+const clearDock = `<div id="modal" hx-swap-oob="true"></div>`
 
 func TestExtensionServed(t *testing.T) {
 	t.Parallel()
