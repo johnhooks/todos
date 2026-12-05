@@ -46,6 +46,11 @@ let keptScroll = null;
 // several choices can be made in a row.
 let keptPopovers = null;
 
+// Today's Done and dropped fold is drawn folded, so a swap of the panel would
+// fold it again after every pick. Whether it was open is noted before the swap
+// and set on the new panel's fold in the same task, found by its id.
+let keptFold = false;
+
 function notePopovers() {
   const open = [...document.querySelectorAll("#view-header :popover-open")];
   if (open.length === 0) return null;
@@ -93,16 +98,22 @@ htmx.defineExtension("todos", {
     if (name === "htmx:beforeSwap") {
       keptScroll = window.scrollY;
       keptPopovers = notePopovers();
+      keptFold = document.getElementById("done-today")?.open === true;
     }
     if (name === "htmx:afterSwap" && keptScroll !== null && evt.target.hasAttribute("autofocus")) {
       const y = keptScroll;
       evt.target.addEventListener("focus", () => window.scrollTo(0, y), { once: true });
     }
     if (name === "htmx:afterSwap" && keptPopovers && evt.target.id === "view-header") reopenPopovers(keptPopovers);
+    if (name === "htmx:afterSwap" && keptFold) {
+      const fold = document.getElementById("done-today");
+      if (fold) fold.open = true;
+    }
     if (name === "htmx:afterSettle") {
       keptScroll = null;
       if (keptPopovers) focusChoice(keptPopovers);
       keptPopovers = null;
+      keptFold = false;
     }
   },
   // hx-swap="modal" with hx-target at the dock: the server's dialog goes in the

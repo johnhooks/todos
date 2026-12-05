@@ -17,7 +17,7 @@ Every view is a definition in `views.go` (locked filters, defaults, the filter f
 
 ### The view definition says what Today offers
 
-Today's `Offers` becomes `person` alone, and the definition gains two flags, `NoSearch` and `Bare` (no toggles, no properties), rather than special cases in the header: the parser refuses `q`, `subissues` and `props` where the view does not offer them, the header draws no search box, and the Display popover draws only Ordering. Today's status filter goes with the others, so `allows` has no status to check there; the locked "picked" still decides membership.
+Today's `Offers` becomes `person` alone, and the definition gains two flags, `NoSearch` and `Bare` (no toggles), rather than special cases in the header: the parser refuses `q` and `subissues` where the view does not offer them, the header draws no search box, and the Display popover draws Ordering and Display properties, so Today's rows can show more than their defaults when a day needs it. Today's status filter goes with the others, so `allows` has no status to check there; the locked "picked" still decides membership.
 
 ### Done and dropped is a second read of list items
 
@@ -29,7 +29,7 @@ The group is a `details` with an id, folded when drawn, so opening and closing n
 
 ### Condensed rows
 
-A closed row is its own small part: the status glyph as a mark, not a menu, the id and the title, struck through as the experiment drew them, with no actions. Nothing in it invites working from it.
+A closed row is its own small part: the status glyph as a mark, not a menu, the id and the title, muted, with no actions. The experiment struck the titles through; the glyph already says done or dropped, so they are left plain. Nothing in it invites working from it.
 
 ## Risks / Trade-offs
 

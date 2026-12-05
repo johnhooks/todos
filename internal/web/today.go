@@ -20,6 +20,11 @@ type todayData struct {
 	// Filtered counts the picks that match rather than every pick.
 	Filtered bool
 	Issues   []issueRow
+	// Closed is what was marked done or dropped today, picked or not, newest
+	// first: a record of the day, drawn folded under the picks.
+	Closed []closedRow
+	// FoldOpen draws the fold open, as the design page shows it.
+	FoldOpen bool
 	// Live is the page's own panel, which a dialog's form can name as its
 	// target; the design page and experiments draw several, so none has the id.
 	Live bool
@@ -42,6 +47,13 @@ func (d todayData) doing() []issueRow {
 
 func (d todayData) next() []issueRow {
 	return slices.DeleteFunc(slices.Clone(d.Issues), func(r issueRow) bool { return r.Doing })
+}
+
+// closedRow is one issue closed today, as the fold lists it.
+type closedRow struct {
+	ID     int64
+	Title  string
+	Status store.Status
 }
 
 // issueRow is one issue as the issue block shows it.
@@ -130,6 +142,14 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range data.Issues {
 		data.Issues[i].Return = r.URL.RequestURI()
+	}
+	closed, err := p.svc.ListIssues(r.Context(), f.closedToday(data.Day))
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	for _, is := range closed.Items {
+		data.Closed = append(data.Closed, closedRow{ID: is.ID, Title: is.Title, Status: is.Status})
 	}
 	if fragmentRequest(r) {
 		render(w, r, http.StatusOK, todayFragment(data))

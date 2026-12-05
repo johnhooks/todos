@@ -2,7 +2,9 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -241,7 +243,7 @@ func TestToday(t *testing.T) {
 		for _, purge := range []bool{false, true} {
 			s := newSite(t)
 			gone, kept := s.pick(store.NewIssue{Title: "gone"}), s.pick(store.NewIssue{Title: "kept"})
-			s.serve(goneAfterList{Service: s.st, id: gone, purge: purge})
+			s.serve(goneAfterList{Service: s.st, id: gone, purge: purge, done: new(bool)})
 			a := s.get("/today")
 			if got := rows(a.body); a.status != http.StatusOK || len(got) != 1 || got[kept] == "" {
 				t.Errorf("purge %v: answered %d:\n%s", purge, a.status, a.body)
@@ -284,19 +286,22 @@ func (g changedAfterList) ListIssues(ctx context.Context, v query.View) (query.P
 	return page, err
 }
 
-// goneAfterList deletes one pick once the list holds it, and purges it when
-// purge is set, as another client could between the list and its reads.
+// goneAfterList deletes one pick once the first list holds it, and purges it
+// when purge is set, as another client could between the list and its reads.
+// Today lists twice, its picks and what closed today; only the first acts.
 type goneAfterList struct {
 	store.Service
 	id    int64
 	purge bool
+	done  *bool
 }
 
 func (g goneAfterList) ListIssues(ctx context.Context, v query.View) (query.Page[store.Issue], error) {
 	page, err := g.Service.ListIssues(ctx, v)
-	if err != nil {
+	if err != nil || *g.done {
 		return page, err
 	}
+	*g.done = true
 	if err := g.DeleteIssue(ctx, g.id); err != nil {
 		return page, err
 	}
@@ -315,4 +320,77 @@ func (s *site) start(id int64, at time.Time) {
 		s.t.Fatal(err)
 	}
 	s.raw(`UPDATE changesets SET at = ? WHERE id = (SELECT MAX(changeset_id) FROM changes WHERE issue_id = ?)`, at.UTC().Format(time.RFC3339), id)
+}
+
+func TestDoneToday(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	sam := must(s.st.CreatePerson(context.Background(), store.NewPerson{Name: "Sam"}))
+	s.pick(store.NewIssue{Title: "still to do"})
+	s.pick(store.NewIssue{Title: "also to do"})
+	// Picked and then closed, which clears the pick.
+	done := store.Issue{ID: s.pick(store.NewIssue{Title: "wrapped up"})}
+	closed := store.StatusDone
+	if _, err := s.st.UpdateIssue(context.Background(), done.ID, store.IssuePatch{Status: &closed}); err != nil {
+		t.Fatal(err)
+	}
+	dropped := addWork(t, s, store.NewIssue{Title: "let go", Status: store.StatusDropped, OwedTo: []int64{sam.ID}})
+	yesterday := addWork(t, s, store.NewIssue{Title: "done before", Status: store.StatusDone})
+	// The store stamps closing on its own clock; the site's day is 2026-10-26.
+	s.raw("UPDATE issues SET closed_at = ? WHERE id = ?", "2026-10-26T09:00:00Z", done.ID)
+	s.raw("UPDATE issues SET closed_at = ? WHERE id = ?", "2026-10-26T11:00:00Z", dropped.ID)
+	s.raw("UPDATE issues SET closed_at = ? WHERE id = ?", "2026-10-25T11:00:00Z", yesterday.ID)
+	closedRows := regexp.MustCompile(`(?s)<li class="closed-row">(.*?)</li>`)
+	fold := func(body string) (string, []string) {
+		f := between(body, `<details class="today__closed"`, `</details>`)
+		var out []string
+		for _, m := range closedRows.FindAllStringSubmatch(f, -1) {
+			out = append(out, m[1])
+		}
+		return f, out
+	}
+
+	t.Run("Wrapped up today", func(t *testing.T) {
+		body := s.get("/today").body
+		f, closed := fold(body)
+		if !strings.Contains(body, "2 picked") || len(rows(body)) != 2 {
+			t.Errorf("the picks changed: %s", body)
+		}
+		if !strings.Contains(f, "Done and dropped, 2") || strings.Contains(between(body, `<details class="today__closed"`, `>`), " open") || len(closed) != 2 {
+			t.Fatalf("fold: %s", f)
+		}
+		// Newest first: the drop came after the done.
+		if !strings.Contains(closed[0], "let go") || !strings.Contains(closed[1], "wrapped up") {
+			t.Errorf("order: %v", closed)
+		}
+		for _, row := range closed {
+			if strings.Contains(row, "issue__action") || strings.Contains(row, "issue__detail") || strings.Contains(row, "popovertarget") || !strings.Contains(row, `class="status status--`) {
+				t.Errorf("a closed row is more than its glyph, id and title: %s", row)
+			}
+		}
+	})
+
+	t.Run("One person's wrap-up", func(t *testing.T) {
+		if _, closed := fold(s.get(fmt.Sprintf("/today?person=%d", sam.ID)).body); len(closed) != 1 || !strings.Contains(closed[0], "let go") {
+			t.Errorf("fold for Sam: %v", closed)
+		}
+	})
+
+	t.Run("Nothing wrapped up", func(t *testing.T) {
+		if body := newSite(t).get("/today").body; strings.Contains(body, "today__closed") {
+			t.Errorf("a fold with nothing in it: %s", body)
+		}
+	})
+}
+
+func TestDoneTodayDesignExample(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	if err := s.st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f := between(s.get("/design").body, `<details class="today__closed" open`, `</details>`)
+	if strings.Count(f, `<li class="closed-row">`) != 2 || strings.Contains(f, "<a ") || strings.Contains(f, "<form") {
+		t.Errorf("the design page's open fold: %s", f)
+	}
 }

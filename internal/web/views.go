@@ -27,13 +27,15 @@ type view struct {
 	// Snoozed is whether the view lists snoozed issues by default, show or
 	// hide, which the Show snoozed toggle replaces; empty offers no toggle.
 	Snoozed string
+	// NoSearch offers no search box, and Bare no toggles: a view set up in
+	// advance, as Today is, whose rows can still show more properties.
+	NoSearch, Bare bool
 }
 
 var (
-	everyFilter    = []string{"status", "priority", "project", "label", "person", "due", "blocked"}
-	allButStatus   = everyFilter[1:]
-	everyStatus    = []store.Status{store.StatusOpen, store.StatusDoing, store.StatusWaiting, store.StatusSomeday, store.StatusDone, store.StatusDropped}
-	pickableStatus = []store.Status{store.StatusOpen, store.StatusDoing, store.StatusWaiting}
+	everyFilter  = []string{"status", "priority", "project", "label", "person", "due", "blocked"}
+	allButStatus = everyFilter[1:]
+	everyStatus  = []store.Status{store.StatusOpen, store.StatusDoing, store.StatusWaiting, store.StatusSomeday, store.StatusDone, store.StatusDropped}
 )
 
 var issueStatuses = []store.Status{store.StatusOpen, store.StatusDoing, store.StatusWaiting, store.StatusSomeday}
@@ -41,12 +43,15 @@ var issueStatuses = []store.Status{store.StatusOpen, store.StatusDoing, store.St
 // views are the menu's destinations, in its order.
 var views = []view{
 	{
-		Name:     "Today",
-		Path:     "/today",
-		Locked:   []query.Filter{query.Is("today", true)},
-		holds:    func(d store.IssueDetail, _ string) bool { return d.TodaySince != "" },
-		Offers:   everyFilter,
-		Statuses: pickableStatus,
+		Name:   "Today",
+		Path:   "/today",
+		Locked: []query.Filter{query.Is("today", true)},
+		holds:  func(d store.IssueDetail, _ string) bool { return d.TodaySince != "" },
+		// A plan for the day: who it involves and in what order, nothing to set
+		// up. Doing and Next already split it by status.
+		Offers:   []string{"person"},
+		NoSearch: true,
+		Bare:     true,
 	},
 	{
 		Name:   "Backlog",

@@ -179,7 +179,11 @@ internal/web/
   a muted message saying nothing is picked; the error panel sits on the view, since
   its message is muted. When any pick is doing, Today's rows fall into two groups,
   Doing and Next, each under a heading on the surface, in the text colour since muted
-  text does not read there; with nothing doing there are no headings.
+  text does not read there; with nothing doing there are no headings. Under the picks,
+  what was done or dropped today, picked or not, is a fold (`doneToday`, a native
+  `details`) headed "Done and dropped" and its count, folded when drawn: one line an
+  issue, its status glyph as a mark, its id and its title, muted on the view, with
+  nothing to act on. It is a record of the day, not a list to work from.
 
 **Pages** fill the layout with a title and their content, drawing organisms.
 
@@ -323,7 +327,9 @@ as soon as the new header is in, before the next paint, each anchored to its but
 with focus back on the choice once the swap settles; this is the
 one place our script moves focus after a swap. Each button is focused just before its
 popover opens, so Escape returns focus to it, and a reopened popover puts focus on its
-button when it closes with focus inside it. The same words twice (a priority change
+button when it closes with focus inside it. Today's fold, opened, is kept open the same
+way: the extension notes it by its id before the swap and opens the new one in the same
+task, so a pick does not fold it. The same words twice (a priority change
 leaves the count alone) may not be read again. A fragment ends with one more element,
 an empty `<div id="modal" hx-swap-oob="true">` (`clearModal`), that replaces the
 page's modal dock, so a panel swapped in by a confirmed action takes the dialog that
@@ -478,6 +484,11 @@ a muted icon at their size that turns to the text colour when pointed at, and a 
 height to touch; a chip's remove link is muted the same way. The buttons are inline, so
 a menu the design page draws open in the flow goes below both. A choice in a popover
 leaves it open, so several can be made in a row.
+
+Today is a view set up in advance (its definition's `NoSearch` and `Bare`): its tools
+row has no search box, the browser's own find being enough on a list this short, its
+Filter popover offers Person alone, and its Display popover Ordering and Display
+properties, without the switches. Doing and Next already split it by status.
 The panel keeps the count, the rows and the paging. The search box is a GET form that
 carries the other parameters as hidden fields and starts again at page 1.
 

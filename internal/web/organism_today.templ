@@ -1,5 +1,10 @@
 package web
 
+import (
+	"fmt"
+	"strconv"
+)
+
 templ today(d todayData) {
 	@todayPanel(d, false, false)
 }
@@ -32,7 +37,34 @@ templ todayPanel(d todayData, wide, fragment bool) {
 				<p class="today__empty">Nothing is picked for today.</p>
 			}
 		}
+		if len(d.Closed) > 0 {
+			@doneToday(d)
+		}
 	</section>
+}
+
+// doneToday is what was wrapped up today, folded under the picks: a line each,
+// its glyph, id and title, and nothing to act on. The page's own fold has an id,
+// by which the extension keeps it open across a swap.
+templ doneToday(d todayData) {
+	<details
+		class="today__closed"
+		open?={ d.FoldOpen }
+		if d.Live {
+			id="done-today"
+		}
+	>
+		<summary class="today__closed-summary">{ fmt.Sprintf("Done and dropped, %d", len(d.Closed)) }</summary>
+		<ol class="today__closed-list">
+			for _, c := range d.Closed {
+				<li class="closed-row">
+					@statusMark(c.Status)
+					<span class="closed-row__id">{ strconv.FormatInt(c.ID, 10) }</span>
+					<span class="closed-row__title">{ c.Title }</span>
+				</li>
+			}
+		</ol>
+	</details>
 }
 
 // todayFragment is what a request htmx made gets: the panel, which takes focus

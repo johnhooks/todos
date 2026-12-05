@@ -112,23 +112,39 @@ func TestDefaultFilters(t *testing.T) {
 func TestTodayFilters(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
-	var doing []int64
-	for i := range 5 {
-		in := store.NewIssue{Title: fmt.Sprintf("pick %d", i), Today: true}
-		if i < 2 {
-			in.Status = store.StatusDoing
-		}
-		is := addWork(t, s, in)
-		if i < 2 {
-			doing = append(doing, is.ID)
-		}
-	}
+	sam := must(s.st.CreatePerson(context.Background(), store.NewPerson{Name: "Sam"}))
+	doing := addWork(t, s, store.NewIssue{Title: "doing for Sam", Status: store.StatusDoing, OwedTo: []int64{sam.ID}, Today: true})
+	next := addWork(t, s, store.NewIssue{Title: "next for Sam", OwedTo: []int64{sam.ID}, Today: true})
+	addWork(t, s, store.NewIssue{Title: "someone else's", Today: true})
 
-	t.Run("Doing only", func(t *testing.T) {
-		a := s.get("/today?status=doing")
-		group := between(a.body, `<h2 class="today__heading">Doing</h2>`, `</ol>`)
-		if got := listed(a.body); !slices.Equal(got, doing) || len(rows(group)) != 2 || !strings.Contains(a.body, "2 match") {
-			t.Errorf("listed %v: %s", got, a.body)
+	t.Run("Only Person on Today", func(t *testing.T) {
+		for _, tt := range []struct{ path, param string }{
+			{"/today?priority=high", "priority"}, {"/today?status=doing", "status"}, {"/today?q=plan", "q"},
+			{"/today?label=review", "label"}, {"/today?subissues=hide", "subissues"},
+		} {
+			if a := s.get(tt.path); a.status != http.StatusBadRequest || !isHTML(a) || !strings.Contains(a.body, tt.param+":") {
+				t.Errorf("%s answered %d: %s", tt.path, a.status, a.body)
+			}
+		}
+	})
+
+	t.Run("One person's picks", func(t *testing.T) {
+		a := s.get(fmt.Sprintf("/today?person=%d", sam.ID))
+		doingGroup := between(a.body, `<h2 class="today__heading">Doing</h2>`, `</ol>`)
+		nextGroup := between(a.body, `<h2 class="today__heading">Next</h2>`, `</ol>`)
+		if rows(doingGroup)[doing.ID] == "" || rows(nextGroup)[next.ID] == "" || len(listed(a.body)) != 2 || !strings.Contains(a.body, "2 match") {
+			t.Errorf("answered %d: %s", a.status, a.body)
+		}
+	})
+
+	t.Run("A plan to read, not set up", func(t *testing.T) {
+		body := s.get("/today").body
+		if strings.Contains(body, `name="q"`) || strings.Contains(body, `class="switch`) || !strings.Contains(body, `class="display-chip`) {
+			t.Errorf("Today offers a search box or a switch, or no property chips: %s", between(body, `<div class="view-header__tools">`, `<section`))
+		}
+		// Its rows can show more than the defaults when a day needs it.
+		if a := s.get("/today?props=id,labels"); a.status != http.StatusOK {
+			t.Errorf("props on Today answered %d", a.status)
 		}
 	})
 
@@ -196,7 +212,7 @@ func TestFilterPopover(t *testing.T) {
 	t.Run("Fields per view", func(t *testing.T) {
 		name := regexp.MustCompile(`<span class="filter-menu__name">([^<]*)</span>`)
 		for path, want := range map[string][]string{
-			"/today":   {"Status", "Priority", "Project", "Label", "Person", "Due date", "Blocked"},
+			"/today":   {"Person"},
 			"/issues":  {"Status", "Priority", "Project", "Label", "Person", "Due date", "Blocked"},
 			"/backlog": {"Priority", "Project", "Label", "Person", "Due date", "Blocked"},
 			"/someday": {"Priority", "Project", "Label", "Person", "Due date", "Blocked"},

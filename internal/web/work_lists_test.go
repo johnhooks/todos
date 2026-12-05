@@ -339,7 +339,7 @@ func TestWorkListChangedAfterList(t *testing.T) {
 			s := newSite(t)
 			is := addWork(t, s, store.NewIssue{Title: "changing", Status: tt.status})
 			if tt.gone {
-				s.serve(goneAfterList{Service: s.st, id: is.ID, purge: tt.purge})
+				s.serve(goneAfterList{Service: s.st, id: is.ID, purge: tt.purge, done: new(bool)})
 			} else {
 				s.serve(changedAfterList{Service: s.st, id: is.ID, patch: tt.patch})
 			}

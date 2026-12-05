@@ -225,7 +225,7 @@ Rows SHALL show the same applicable issue details, external links and expandable
 - **THEN** the page shows zero matching issues and an empty-state message
 
 ### Requirement: Filtering and paging work lists
-Today, Backlog, Someday and Issues SHALL accept `q` and the filter parameters `view-filters` describes, and Backlog, Someday and Issues SHALL also accept `page`. Search SHALL match title and notes using the store's search rules. An empty search SHALL mean no search. Missing page SHALL mean 1. Each page of Backlog, Someday and Issues SHALL contain at most 30 issues; Today SHALL NOT page. Filters SHALL combine with AND and SHALL never replace the view's locked filters that `views` describes. An issue without a project, labels, people or a due date SHALL remain visible when those filters are unset.
+Today, Backlog, Someday and Issues SHALL accept the filter parameters `view-filters` describes, and Backlog, Someday and Issues SHALL also accept `q` and `page`. Search SHALL match title and notes using the store's search rules. An empty search SHALL mean no search. Missing page SHALL mean 1. Each page of Backlog, Someday and Issues SHALL contain at most 30 issues; Today SHALL NOT page. Filters SHALL combine with AND and SHALL never replace the view's locked filters that `views` describes. An issue without a project, labels, people or a due date SHALL remain visible when those filters are unset.
 
 The page SHALL provide a labelled search input in the view header's tools row and the filter popover and chips `view-filters` describes. The search input SHALL submit by GET, keeping every other parameter of the request but `page`, and SHALL reset to page 1.
 

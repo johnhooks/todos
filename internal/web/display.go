@@ -426,6 +426,9 @@ type displayChip struct {
 
 // toggles are the switch rows the view offers, each linked to its other state.
 func (f filterSet) toggles() []displayToggle {
+	if f.at.Bare {
+		return nil
+	}
 	out := []displayToggle{f.toggle("Show sub-issues", "subissues", f.subIssues(), show)}
 	if f.at.Snoozed != "" {
 		out = append(out, f.toggle("Show snoozed", "snoozed", f.snoozed(), f.at.Snoozed))

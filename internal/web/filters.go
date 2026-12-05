@@ -183,7 +183,7 @@ func parseFilters(raw string, at view) (filterSet, error) {
 		}
 		seen[key] = true
 		switch {
-		case key == "q":
+		case key == "q" && !at.NoSearch:
 			f.Search = val
 		case key == "page" && at.Paged:
 			n, e := positiveNumber(val)
@@ -199,6 +199,10 @@ func parseFilters(raw string, at view) (filterSet, error) {
 			if f.Dir, err = parseDir(val); err != nil {
 				return f, err
 			}
+		case key == "subissues" && at.Bare:
+			return f, errs.Field(key, "This view does not offer display options.")
+		case key == "q":
+			return f, errs.Field(key, "This view does not offer a search.")
 		case key == "props":
 			if f.props, err = parseProps(val, at); err != nil {
 				return f, err
@@ -308,6 +312,22 @@ func (f filterSet) view(day string) query.View {
 		default:
 			v.Filters = append(v.Filters, fd.filters(vals, day)...)
 		}
+	}
+	return v
+}
+
+// closedToday is what was marked done or dropped on day, picked or not,
+// newest first, narrowed by the person filter in effect, as Today's fold
+// lists it.
+func (f filterSet) closedToday(day string) query.View {
+	v := query.View{PerPage: query.EveryMatch, Sort: &query.Sort{Field: "closed_at", Direction: query.Desc}, Filters: []query.Filter{
+		query.IsAny("status", []store.Status{store.StatusDone, store.StatusDropped}),
+		query.Where("closed_at", query.OpOn, day),
+		query.Is("deleted", false),
+	}}
+	if vals := f.vals["person"]; vals != nil {
+		fd, _ := fieldAt("person")
+		v.Filters = append(v.Filters, fd.filters(vals, day)...)
 	}
 	return v
 }
@@ -595,6 +615,8 @@ type headerData struct {
 	// OpenField draws the menu open in the flow with that field's submenu, as
 	// the design page does; only an inert header has one.
 	OpenField string
+	// SearchBox draws the search box, which a view set up in advance lacks.
+	SearchBox bool
 	Search    string
 	Hidden    []confirmField
 	Chips     []chipData
@@ -616,7 +638,7 @@ type headerData struct {
 }
 
 func (f filterSet) header(name, day string, o filterOptions) headerData {
-	h := headerData{Name: name, Day: day, Path: f.at.Path, Live: true, Search: f.Search, Hidden: f.hidden(), Chips: f.chips(o), Menu: f.menu(o),
+	h := headerData{Name: name, Day: day, Path: f.at.Path, Live: true, SearchBox: !f.at.NoSearch, Search: f.Search, Hidden: f.hidden(), Chips: f.chips(o), Menu: f.menu(o),
 		Display: f.display(), Toggles: f.toggles(), Props: f.propertyChips()}
 	h.Changes = f.changes()
 	h.Changed = len(h.Changes) > 0

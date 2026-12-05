@@ -190,6 +190,9 @@ func (p *pages) designData() designData {
 		}
 		data.Doing.Issues = append(data.Doing.Issues, newIssueRow(d, now, projectColors[d.ProjectName], shows))
 	}
+	// The same day with two issues wrapped up, its fold drawn open.
+	data.Doing.Closed = []closedRow{{ID: 31, Title: "Send the invoice reminders", Status: store.StatusDone}, {ID: 32, Title: "Drop the old export script", Status: store.StatusDropped}}
+	data.Doing.FoldOpen = true
 	data.Bars = []barData{{Name: "Today"}, data.Picked.Bar()}
 	// Its own row, so the menu's current choice does not depend on the rows'.
 	data.Menu = issueRow{ID: 1, Priority: store.PriorityMedium, Status: store.StatusDoing, Inert: true}

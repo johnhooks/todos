@@ -19,15 +19,17 @@ templ viewHeader(h headerData, oob bool) {
 	>
 		@bar(barData{Name: h.Name, Day: h.Day})
 		<div class="view-header__tools">
-			<form class="view-search" method="get" action={ templ.SafeURL(h.Path) } role="search">
-				for _, f := range h.Hidden {
-					<input type="hidden" name={ f.Name } value={ f.Value }/>
-				}
-				<label class="view-search__field">
-					<span class="view-search__label">Search</span>
-					<input class="view-search__input" type="search" name="q" value={ h.Search } placeholder="Search" disabled?={ h.Inert }/>
-				</label>
-			</form>
+			if h.SearchBox {
+				<form class="view-search" method="get" action={ templ.SafeURL(h.Path) } role="search">
+					for _, f := range h.Hidden {
+						<input type="hidden" name={ f.Name } value={ f.Value }/>
+					}
+					<label class="view-search__field">
+						<span class="view-search__label">Search</span>
+						<input class="view-search__input" type="search" name="q" value={ h.Search } placeholder="Search" disabled?={ h.Inert }/>
+					</label>
+				</form>
+			}
 			if len(h.Chips) > 0 {
 				<ul class="chips">
 					for _, c := range h.Chips {
@@ -244,44 +246,48 @@ templ displaySections(h headerData, static bool) {
 			</div>
 		}
 	</div>
-	<div class="display-menu__section">
-		for _, t := range h.Toggles {
-			<div class="display-menu__row">
-				<span class="display-menu__label">{ t.Name }</span>
-				if static {
-					<span class={ "switch", templ.KV("switch--on", t.On) } title={ switchName(t) }>
-						<span class="switch__knob"></span>
-						<span class="tool__name">{ switchName(t) }</span>
-					</span>
-				} else {
-					<a class={ "switch", templ.KV("switch--on", t.On) } href={ templ.SafeURL(t.Href) } title={ switchName(t) } { filterLink()... }>
-						<span class="switch__knob"></span>
-						<span class="tool__name">{ switchName(t) }</span>
-					</a>
-				}
-			</div>
-		}
-	</div>
-	<div class="display-menu__section">
-		<div class="display-menu__row">
-			<span class="display-menu__label">Display properties</span>
-		</div>
-		<ul class="display-chips">
-			for _, c := range h.Props {
-				<li>
+	if len(h.Toggles) > 0 {
+		<div class="display-menu__section">
+			for _, t := range h.Toggles {
+				<div class="display-menu__row">
+					<span class="display-menu__label">{ t.Name }</span>
 					if static {
-						<span class={ "display-chip", templ.KV("display-chip--on", c.On) }>
-							@displayChipBody(c)
+						<span class={ "switch", templ.KV("switch--on", t.On) } title={ switchName(t) }>
+							<span class="switch__knob"></span>
+							<span class="tool__name">{ switchName(t) }</span>
 						</span>
 					} else {
-						<a class={ "display-chip", templ.KV("display-chip--on", c.On) } href={ templ.SafeURL(c.Href) } { filterLink()... }>
-							@displayChipBody(c)
+						<a class={ "switch", templ.KV("switch--on", t.On) } href={ templ.SafeURL(t.Href) } title={ switchName(t) } { filterLink()... }>
+							<span class="switch__knob"></span>
+							<span class="tool__name">{ switchName(t) }</span>
 						</a>
 					}
-				</li>
+				</div>
 			}
-		</ul>
-	</div>
+		</div>
+	}
+	if len(h.Props) > 0 {
+		<div class="display-menu__section">
+			<div class="display-menu__row">
+				<span class="display-menu__label">Display properties</span>
+			</div>
+			<ul class="display-chips">
+				for _, c := range h.Props {
+					<li>
+						if static {
+							<span class={ "display-chip", templ.KV("display-chip--on", c.On) }>
+								@displayChipBody(c)
+							</span>
+						} else {
+							<a class={ "display-chip", templ.KV("display-chip--on", c.On) } href={ templ.SafeURL(c.Href) } { filterLink()... }>
+								@displayChipBody(c)
+							</a>
+						}
+					</li>
+				}
+			</ul>
+		</div>
+	}
 	if h.DisplayReset != "" {
 		<div class="display-menu__section display-menu__row">
 			if static {

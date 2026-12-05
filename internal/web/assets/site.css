@@ -1307,6 +1307,43 @@ a.display-chip:hover {
   line-height: var(--control-height);
 }
 
+/* What was wrapped up today folds under the picks, one quiet line each, muted;
+   the glyph says done or dropped. */
+.today__closed {
+  border-top: var(--line) solid var(--color-line);
+}
+
+.today__closed-summary {
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+  font-weight: bold;
+  line-height: var(--control-height);
+  cursor: pointer;
+}
+
+.today__closed-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--color-view);
+}
+
+.closed-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-height);
+  padding: var(--space-1) var(--space-3);
+  border-top: var(--line) solid var(--color-line);
+  color: var(--color-muted);
+}
+
+.closed-row__id {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: bold;
+}
+
 .problem {
   display: flex;
   flex-direction: column;

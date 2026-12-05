@@ -7,17 +7,17 @@ Narrowing a view from its page: the filter popover and its submenus, the chips t
 ## Requirements
 
 ### Requirement: Filter parameters
-A view's page SHALL accept one query parameter per field it offers, each at most once, and `q` for search. Values SHALL be separated by commas and matched as follows, every filter combining with the view's locked filters, its remaining default filters and each other by AND:
+A view's page SHALL accept one query parameter per field it offers, each at most once, and, on Backlog, Someday and Issues, `q` for search. Values SHALL be separated by commas and matched as follows, every filter combining with the view's locked filters, its remaining default filters and each other by AND:
 
 | Parameter | Values | Matches | Offered on |
 |---|---|---|---|
-| `status` | one or more of the view's statuses, or `all` on Issues | status is any of them; `all` is no status filter | Today (open, doing, waiting), Issues (open, doing, waiting, someday, done, dropped) |
-| `priority` | one or more of urgent, high, medium, low, none | priority is any of them | every view |
-| `project` | one or more positive project ids | project is any of them | every view |
-| `label` | one or more label names | has any of the labels | every view |
+| `status` | one or more of the view's statuses, or `all` on Issues | status is any of them; `all` is no status filter | Issues (open, doing, waiting, someday, done, dropped) |
+| `priority` | one or more of urgent, high, medium, low, none | priority is any of them | Backlog, Someday, Issues |
+| `project` | one or more positive project ids | project is any of them | Backlog, Someday, Issues |
+| `label` | one or more label names | has any of the labels | Backlog, Someday, Issues |
 | `person` | one positive person id | waits on or is owed to that person | every view |
-| `due` | one of `overdue`, `today`, `week`, `none` | due before today; due today; due from today through six days later; no due date | every view |
-| `blocked` | one of `yes`, `no` | an open issue blocks it; none does | every view |
+| `due` | one of `overdue`, `today`, `week`, `none` | due before today; due today; due from today through six days later; no due date | Backlog, Someday, Issues |
+| `blocked` | one of `yes`, `no` | an open issue blocks it; none does | Backlog, Someday, Issues |
 
 An empty value SHALL mean no filter on that field. A parameter the view does not offer, a repeated parameter, an unknown or repeated value, more than one value where the field takes one, `all` beside another status or on a view other than Issues, and a malformed id SHALL each answer status 400 with an HTML explanation naming the parameter, and change nothing. A well-formed project or person id that does not exist, and a label name that no label has, SHALL match nothing and SHALL stay in the filter, as a chip naming it. Today SHALL be the day in the server's time zone, as the store reckons due dates.
 
@@ -29,12 +29,16 @@ An empty value SHALL mean no filter on that field. A parameter the view does not
 - **WHEN** `/issues?person=3,4` is requested
 - **THEN** the response is status 400 naming `person`
 
+#### Scenario: Only Person on Today
+- **WHEN** `/today?priority=high`, `/today?status=doing` and `/today?q=plan` are requested
+- **THEN** each answers status 400 naming its parameter, and `/today?person=3` lists the picks that wait on or are owed to person 3
+
 #### Scenario: Not offered here
 - **WHEN** `/backlog?status=waiting` is requested
 - **THEN** the response is status 400 naming `status`, and no waiting issue is listed on Backlog
 
 #### Scenario: Bad values
-- **WHEN** a view is requested with `priority=urgent,urgent`, `priority=soon`, `due=overdue,none`, `project=abc`, `status=all,open` and `status=all` on Today
+- **WHEN** a view is requested with `priority=urgent,urgent`, `priority=soon`, `due=overdue,none`, `project=abc`, `status=all,open` and `status=all` on Backlog
 - **THEN** each answers status 400 naming its parameter
 
 #### Scenario: A filter that matches nothing
@@ -53,7 +57,7 @@ A view's default filter SHALL apply only while its parameter is absent. A parame
 - **THEN** only done issues are listed
 
 ### Requirement: View header
-Each view's page SHALL show, above its list panel and outside it, a header with the `id` `view-header` holding: a header bar with the view's name as the page's heading, and on Today the day, whose height matches the menu's header bar; and under it a tools row, present even when no filter is set, holding the search box, the chips and their Reset link on the left and the Filter button on the right. The list panel SHALL keep the view's count, its rows and its paging, and no heading. Every answer to a request htmx made that holds the list panel SHALL hold the header as well, after the panel, with `hx-swap-oob="true"`, so a pick, a status or priority change and a filter each refresh the search box, the chips and the popover's marks with the list. A full page SHALL carry the header in place, without `hx-swap-oob`.
+Each view's page SHALL show, above its list panel and outside it, a header with the `id` `view-header` holding: a header bar with the view's name as the page's heading, and on Today the day, whose height matches the menu's header bar; and under it a tools row, present even when no filter is set, holding the search box, on every view but Today, the chips and their Reset link on the left and the Filter button on the right. The list panel SHALL keep the view's count, its rows and its paging, and no heading. Every answer to a request htmx made that holds the list panel SHALL hold the header as well, after the panel, with `hx-swap-oob="true"`, so a pick, a status or priority change and a filter each refresh the search box, where there is one, the chips and the popover's marks with the list. A full page SHALL carry the header in place, without `hx-swap-oob`.
 
 #### Scenario: Header above the panel
 - **WHEN** `GET /backlog` is requested
@@ -72,7 +76,7 @@ Each view's header SHALL hold, at the right of its tools row, a Filter button, w
 
 #### Scenario: Fields per view
 - **WHEN** Today, Backlog, Someday and Issues are requested
-- **THEN** Today's and Issues' popovers list Status first and Backlog's and Someday's list no Status, each then listing Priority, Project, Label, Person, Due date and Blocked
+- **THEN** Today's popover lists Person only, Issues' lists Status first and Backlog's and Someday's list no Status, Backlog's, Someday's and Issues' then listing Priority, Project, Label, Person, Due date and Blocked
 
 #### Scenario: A value toggles
 - **WHEN** `/backlog?priority=urgent&q=plan&page=2` is requested
@@ -109,11 +113,15 @@ In the header's tools row, each filter in effect that came from a parameter or a
 - **THEN** neither shows a chip or a Reset link
 
 ### Requirement: Filters on Today
-Today SHALL accept `q` and the parameters of the fields it offers, and list the picks that match them, keeping its Doing and Next split over those picks and never paging; `page` SHALL answer status 400 naming `page`. Its count SHALL be of the picks that match.
+Today SHALL accept `person`, the one filter it offers, and no `q`, and list the picks that match it, keeping its Doing and Next split over those picks and never paging; `page` SHALL answer status 400 naming `page`. Its count SHALL be of the picks that match.
 
 #### Scenario: Doing only
-- **WHEN** two picks are doing and three are open, and `/today?status=doing` is requested
-- **THEN** the page lists the two doing picks under Doing, and says two match
+- **WHEN** `/today?status=doing` is requested
+- **THEN** it answers status 400 naming `status`, since Doing and Next already split the picks
+
+#### Scenario: One person's picks
+- **WHEN** two picks wait on Sam, one doing and one open, a third pick does not, and `/today?person=` with Sam's id is requested
+- **THEN** the page lists the doing pick under Doing and the open one under Next, and says two match
 
 ### Requirement: Filter design examples
 The design page SHALL draw the Filter button, the popover and a submenu open in the flow, and chips including a deleted and a missing project, from made-up data, with their values and remove controls drawn without links, so nothing on the design page leads to a real view. A filter experiment SHALL precede adoption, checked in light and dark at desktop width and at 360 CSS pixels.
