@@ -1,6 +1,6 @@
-# make dev: rebuild and restart `todos serve` when Go code, a template or the
-# stylesheet changes. It serves whatever database TODOS_DB names, the real one
-# when unset.
+# make dev: rebuild and restart `todos serve` when Go code, a template, the
+# stylesheet or a script changes; the assets are embedded in the binary. It
+# serves whatever database TODOS_DB names, the real one when unset.
 root = "."
 # Not tmp/, which holds personal notes.
 tmp_dir = ".air"
@@ -10,7 +10,7 @@ tmp_dir = ".air"
   cmd = "make build BINARY=.air/todos"
   bin = ".air/todos"
   args_bin = ["serve"]
-  include_ext = ["go", "templ", "css"]
+  include_ext = ["go", "templ", "css", "js"]
   exclude_dir = [".air", "tmp", "openspec", "docs", "testdata"]
   # Generated code is written by the build, so watching it could rebuild in a loop.
   exclude_regex = ["_test\\.go$", "_templ\\.go$"]
