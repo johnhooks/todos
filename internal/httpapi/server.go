@@ -263,30 +263,6 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, body any) {
 	_, _ = w.Write(append(data, '\n'))
 }
 
-// statuses is keyed by a code's kind, so a new domain code needs no row.
-// usage, address_in_use and upgrade_needed arise outside a request.
-var statuses = map[string]int{
-	"invalid":            http.StatusBadRequest,
-	"not_found":          http.StatusNotFound,
-	"deleted":            http.StatusConflict,
-	"not_deleted":        http.StatusConflict,
-	"exists":             http.StatusConflict,
-	"stale":              http.StatusConflict,
-	"cycle":              http.StatusConflict,
-	"chain":              http.StatusConflict,
-	"forbidden":          http.StatusForbidden,
-	"method_not_allowed": http.StatusMethodNotAllowed,
-	"too_large":          http.StatusRequestEntityTooLarge,
-	"internal":           http.StatusInternalServerError,
-}
-
-func status(code errs.Code) int {
-	if s, ok := statuses[errs.Kind(code)]; ok {
-		return s
-	}
-	return http.StatusInternalServerError
-}
-
 // fail answers err in the error shape. An internal error's cause is logged and
 // never sent.
 func fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -295,7 +271,7 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		logging.LoggerFromContext(r.Context()).LogAttrs(r.Context(), slog.LevelError, "request failed",
 			slog.String("route", r.Pattern), slog.Any("err", err))
 	}
-	writeErrorBody(w, status(body.Code), body)
+	writeErrorBody(w, errs.Status(body.Code), body)
 }
 
 func errorBodyOf(err error) errorBody {
@@ -324,7 +300,7 @@ type filterJSON struct {
 }
 
 func writeError(w http.ResponseWriter, code errs.Code, msg, field string) {
-	writeErrorBody(w, status(code), errorBody{Code: code, Message: msg, Field: field})
+	writeErrorBody(w, errs.Status(code), errorBody{Code: code, Message: msg, Field: field})
 }
 
 func writeErrorBody(w http.ResponseWriter, status int, body errorBody) {

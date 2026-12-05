@@ -15,6 +15,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"todos/internal/errs"
 	"todos/internal/logging"
 	"todos/internal/store"
 )
@@ -174,6 +175,26 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		Message: "The detail is in the server's log.",
 	}).Render(renderContext(r), &b)
 	write(w, http.StatusInternalServerError, policy, b.Bytes())
+}
+
+// refuse answers a refusal as a problem page with the status its code's kind
+// sets, as the API does. The issue in the path missing or deleted is the
+// pages' not-found, since no page shows a deleted issue; an internal error is
+// fail's.
+func refuse(w http.ResponseWriter, r *http.Request, title string, err error) {
+	code, message := errs.Public(err)
+	field := errs.FieldOf(err)
+	switch {
+	case code == errs.Internal:
+		fail(w, r, err)
+	case field == "" && (code == errs.IssueNotFound || code == errs.IssueDeleted):
+		notFound(w, r)
+	default:
+		if field != "" {
+			message = field + ": " + message
+		}
+		problemPage(w, r, errs.Status(code), problemData{Title: title, Message: message})
+	}
 }
 
 // problemPage answers an error as a page, or as the problem section alone to

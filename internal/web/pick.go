@@ -1,7 +1,6 @@
 package web
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,7 +14,7 @@ import (
 func issueID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
-		problemPage(w, r, http.StatusBadRequest, problemData{Title: "Invalid issue", Message: "id: must be a positive whole number"})
+		refuse(w, r, "Invalid issue", errs.Field("id", "The issue id must be a positive whole number."))
 		return 0, false
 	}
 	return id, true
@@ -33,18 +32,11 @@ func (p *pages) setPick(w http.ResponseWriter, r *http.Request, today bool) {
 		return
 	}
 	ctx := store.WithVia(r.Context(), "web")
-	_, err := p.svc.UpdateIssue(ctx, id, store.IssuePatch{Today: &today})
-	switch {
-	case errors.Is(err, errs.IssueNotFound), errors.Is(err, errs.IssueDeleted):
-		notFound(w, r)
-	case errors.Is(err, errs.Invalid):
-		_, message := errs.Public(err)
-		problemPage(w, r, http.StatusBadRequest, problemData{Title: "Cannot change the pick", Message: errs.FieldOf(err) + ": " + message})
-	case err != nil:
-		fail(w, r, err)
-	default:
-		http.Redirect(w, r, returnPath(r.PostFormValue("next")), http.StatusSeeOther)
+	if _, err := p.svc.UpdateIssue(ctx, id, store.IssuePatch{Today: &today}); err != nil {
+		refuse(w, r, "Cannot change the pick", err)
+		return
 	}
+	http.Redirect(w, r, returnPath(r.PostFormValue("next")), http.StatusSeeOther)
 }
 
 // returnPath is where to send the browser after an action: the page it came

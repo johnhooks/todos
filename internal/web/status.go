@@ -1,7 +1,6 @@
 package web
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -26,11 +25,11 @@ func (p *pages) setStatus(w http.ResponseWriter, r *http.Request) {
 	err := r.ParseForm()
 	given := r.PostForm["status"]
 	if err != nil || len(given) != 1 || !statusChosen(given[0]) {
-		message := "status: must be given once, as open, doing, someday, done or dropped"
+		message := "Give the status once, as open, doing, someday, done or dropped."
 		if len(given) == 1 && given[0] == string(store.StatusWaiting) {
-			message = "status: waiting needs someone to wait on, which this does not take"
+			message = "Waiting needs someone to wait on, which this does not take."
 		}
-		problemPage(w, r, http.StatusBadRequest, problemData{Title: "Cannot change the status", Message: message})
+		refuse(w, r, "Cannot change the status", errs.Field("status", message))
 		return
 	}
 	patch := store.IssuePatch{}
@@ -38,25 +37,18 @@ func (p *pages) setStatus(w http.ResponseWriter, r *http.Request) {
 	patch.Status = &chosen
 	comments := r.PostForm["comment"]
 	if len(comments) > 1 {
-		problemPage(w, r, http.StatusBadRequest, problemData{Title: "Cannot change the status", Message: "comment: must be given at most once"})
+		refuse(w, r, "Cannot change the status", errs.Field("comment", "Give the comment at most once."))
 		return
 	}
 	if len(comments) == 1 && strings.TrimSpace(comments[0]) != "" {
 		patch.Comment = &comments[0]
 	}
 	ctx := store.WithVia(r.Context(), "web")
-	_, err = p.svc.UpdateIssue(ctx, id, patch)
-	switch {
-	case errors.Is(err, errs.IssueNotFound), errors.Is(err, errs.IssueDeleted):
-		notFound(w, r)
-	case errors.Is(err, errs.Invalid):
-		_, message := errs.Public(err)
-		problemPage(w, r, http.StatusBadRequest, problemData{Title: "Cannot change the status", Message: errs.FieldOf(err) + ": " + message})
-	case err != nil:
-		fail(w, r, err)
-	default:
-		http.Redirect(w, r, returnPath(r.PostFormValue("next")), http.StatusSeeOther)
+	if _, err = p.svc.UpdateIssue(ctx, id, patch); err != nil {
+		refuse(w, r, "Cannot change the status", err)
+		return
 	}
+	http.Redirect(w, r, returnPath(r.PostFormValue("next")), http.StatusSeeOther)
 }
 
 func statusChosen(s string) bool {
@@ -78,16 +70,17 @@ func (p *pages) issueConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	given := r.URL.Query()["status"]
 	if len(given) != 1 || (given[0] != string(store.StatusDone) && given[0] != string(store.StatusDropped)) {
-		problemPage(w, r, http.StatusBadRequest, problemData{Title: "Cannot confirm", Message: "status: must be given once, as done or dropped"})
+		refuse(w, r, "Cannot confirm", errs.Field("status", "Give the status once, as done or dropped."))
 		return
 	}
 	d, err := p.svc.GetIssue(r.Context(), id)
-	switch {
-	case errors.Is(err, errs.IssueNotFound), errors.Is(err, errs.IssueDeleted):
-		notFound(w, r)
+	if err != nil {
+		refuse(w, r, "Cannot confirm", err)
 		return
-	case err != nil:
-		fail(w, r, err)
+	}
+	// A read answers a deleted issue; no page asks to close one.
+	if !d.DeletedAt.IsZero() {
+		notFound(w, r)
 		return
 	}
 	next := returnPath(r.URL.Query().Get("next"))

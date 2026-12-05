@@ -139,7 +139,7 @@ func TestPickActions(t *testing.T) {
 
 	t.Run("Malformed id", func(t *testing.T) {
 		a := newSite(t).post("/issues/abc/pick", nil)
-		if a.status != http.StatusBadRequest || !isHTML(a) || !strings.Contains(a.body, "id: must be a positive whole number") {
+		if a.status != http.StatusBadRequest || !isHTML(a) || !strings.Contains(a.body, "id: The issue id must be a positive whole number.") {
 			t.Errorf("answered %d: %s", a.status, a.body)
 		}
 	})

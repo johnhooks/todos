@@ -198,17 +198,13 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 	render(w, r, http.StatusOK, workListPage(d))
 }
 
+// workListError names the search by its URL input, q, which the view calls
+// search.
 func workListError(w http.ResponseWriter, r *http.Request, err error) {
-	if !errors.Is(err, errs.Invalid) {
-		fail(w, r, err)
-		return
+	if code, message := errs.Public(err); code == errs.Invalid && errs.FieldOf(err) == "search" {
+		err = errs.Field("q", message)
 	}
-	_, message := errs.Public(err)
-	field := errs.FieldOf(err)
-	if field == "search" {
-		field = "q"
-	}
-	problemPage(w, r, http.StatusBadRequest, problemData{Title: "Invalid filter", Message: field + ": " + message})
+	refuse(w, r, "Invalid filter", err)
 }
 
 // Options deliberately ask for every live entity, including closed projects.

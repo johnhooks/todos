@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -144,6 +145,46 @@ func TestPageErrors(t *testing.T) {
 
 // brokenService fails listing issues with an unexpected error.
 type brokenService struct{ store.Service }
+
+// refusingService refuses every issue update with err, for refusals the store
+// cannot be made to give on a page's route.
+type refusingService struct {
+	store.Service
+	err error
+}
+
+func (r refusingService) UpdateIssue(context.Context, int64, store.IssuePatch) (store.Issue, error) {
+	return store.Issue{}, r.err
+}
+
+// TestRefusalStatus checks that a page answers a store refusal with the status
+// its code's kind sets, as a problem and not a failure, and keeps the
+// not-found page for the issue in the path.
+func TestRefusalStatus(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		err    error
+		status int
+		shown  string
+	}{
+		{"stale", errs.NewField(errs.IssueStale, "if_revision", "Issue 1 has changed since it was read."), http.StatusConflict, "if_revision: Issue 1 has changed since it was read."},
+		{"another issue deleted", errs.NewField(errs.IssueDeleted, "parent_id", "Parent issue 2 is deleted."), http.StatusConflict, "parent_id: Parent issue 2 is deleted."},
+		{"the issue deleted", errs.New(errs.IssueDeleted, "Issue 1 is deleted."), http.StatusNotFound, "Nothing is at /issues/1/status."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newSite(t)
+			s.serve(refusingService{s.st, tt.err})
+			a := s.post("/issues/1/status", url.Values{"status": {"open"}})
+			if a.status != tt.status || !isHTML(a) || !strings.Contains(a.body, tt.shown) {
+				t.Errorf("answered %d: %s", a.status, a.body)
+			}
+			if strings.Contains(s.log.String(), "page failed") {
+				t.Errorf("a refusal logged as a failure:\n%s", s.log)
+			}
+		})
+	}
+}
 
 func (brokenService) ListIssues(context.Context, query.View) (query.Page[store.Issue], error) {
 	return query.Page[store.Issue]{}, errs.Unexpected(errors.New("disk on fire"))

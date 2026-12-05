@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -247,19 +246,6 @@ func TestErrors(t *testing.T) {
 			t.Errorf("comment on a deleted issue: %d %s", r.status, r.raw)
 		}
 	})
-}
-
-// TestEveryCodeHasAStatus fails when a code is added whose kind has no
-// status, which would answer 500. internal is meant to; the others arise
-// only outside a request.
-func TestEveryCodeHasAStatus(t *testing.T) {
-	t.Parallel()
-	outside := []errs.Code{errs.Internal, errs.Usage, errs.AddressInUse, errs.UpgradeNeeded}
-	for _, code := range errs.Codes {
-		if !slices.Contains(outside, code) && status(code) == http.StatusInternalServerError {
-			t.Errorf("%s answers 500", code)
-		}
-	}
 }
 
 // TestInvalidUTF8Answers checks that an answer stays JSON when a message

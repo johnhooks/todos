@@ -1,6 +1,9 @@
 package errs
 
-import "strings"
+import (
+	"net/http"
+	"strings"
+)
 
 // Code says what went wrong. It is a general code, or a domain, `_` and a
 // kind. A Code is its own errors.Is target: errors.Is(err, errs.IssueDeleted).
@@ -80,4 +83,30 @@ func Kind(c Code) string {
 		}
 	}
 	return string(c)
+}
+
+// statuses is keyed by a code's kind, so a new domain code needs no row.
+// usage, address_in_use and upgrade_needed arise outside a request.
+var statuses = map[string]int{
+	"invalid":            http.StatusBadRequest,
+	"not_found":          http.StatusNotFound,
+	"deleted":            http.StatusConflict,
+	"not_deleted":        http.StatusConflict,
+	"exists":             http.StatusConflict,
+	"stale":              http.StatusConflict,
+	"cycle":              http.StatusConflict,
+	"chain":              http.StatusConflict,
+	"forbidden":          http.StatusForbidden,
+	"method_not_allowed": http.StatusMethodNotAllowed,
+	"too_large":          http.StatusRequestEntityTooLarge,
+	"internal":           http.StatusInternalServerError,
+}
+
+// Status is the HTTP status that answers a code, set by its kind, for the API
+// and the pages alike.
+func Status(code Code) int {
+	if s, ok := statuses[Kind(code)]; ok {
+		return s
+	}
+	return http.StatusInternalServerError
 }

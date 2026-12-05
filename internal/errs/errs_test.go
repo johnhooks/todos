@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -111,6 +113,19 @@ func TestLogValue(t *testing.T) {
 	for k, v := range want {
 		if line.Err[k] != v {
 			t.Errorf("err.%s = %v, want %v (line %s)", k, line.Err[k], v, strings.TrimSpace(buf.String()))
+		}
+	}
+}
+
+// TestEveryCodeHasAStatus fails when a code is added whose kind has no
+// status, which would answer 500. internal is meant to; the others arise
+// only outside a request.
+func TestEveryCodeHasAStatus(t *testing.T) {
+	t.Parallel()
+	outside := []Code{Internal, Usage, AddressInUse, UpgradeNeeded}
+	for _, code := range Codes {
+		if !slices.Contains(outside, code) && Status(code) == http.StatusInternalServerError {
+			t.Errorf("%s answers 500", code)
 		}
 	}
 }

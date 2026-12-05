@@ -81,8 +81,8 @@ issue to restore first.
 Add a code only when a client would act differently from every code that exists.
 Otherwise reuse the nearest one and make the message say more. A code is two lines in
 `codes.go`, the constant and its place in `Codes`, and its line in the `errors` spec.
-A new kind also needs a status in `httpapi`; `TestEveryCodeHasAStatus` fails until it
-has one.
+A new kind also needs a status in `errs.Status`, which the API and the pages share;
+`TestEveryCodeHasAStatus` fails until it has one.
 
 ## Messages
 
@@ -102,8 +102,8 @@ find the `*errs.Error` the same way.
 ## Logging
 
 An `internal` error is logged once, at `error`, with its cause and attrs, where it is
-handled: the store for its own operations, the HTTP server and MCP for a request,
-the HTTP client for a failure to reach the server. A refusal is routine: the store
+handled: the store for its own operations, the HTTP server, the pages and MCP for a
+request, the HTTP client for a failure to reach the server. A refusal is routine: the store
 logs the write at `info` with its code as the outcome and the field, but never the
 message, which may quote what a person wrote.
 
@@ -117,3 +117,6 @@ message, which may quote what a person wrote.
   status, and `filter` for an error about one filter of a view.
 - MCP answers a tool error holding the same body, so an agent reads the code and the
   field and can correct its call.
+- The pages answer a problem section with the kind's status, the field before the
+  message ("status: Give the status once, ..."), through `refuse`. The issue in the
+  path missing or deleted is the pages' not-found, as no page shows a deleted issue.

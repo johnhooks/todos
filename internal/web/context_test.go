@@ -155,7 +155,7 @@ func TestIssueContext(t *testing.T) {
 		s := newSite(t)
 		for _, id := range []string{"abc", "0", "-3", "1.5"} {
 			a := s.get("/issues/" + id + "/context")
-			if a.status != http.StatusBadRequest || !isHTML(a) || !strings.Contains(a.body, "id: must be a positive whole number") {
+			if a.status != http.StatusBadRequest || !isHTML(a) || !strings.Contains(a.body, "id: The issue id must be a positive whole number.") {
 				t.Errorf("%s answered %d %q: %s", id, a.status, a.header.Get("Content-Type"), a.body)
 			}
 		}

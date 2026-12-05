@@ -179,7 +179,7 @@ func TestStatusRoute(t *testing.T) {
 		if a := s.post(path, form); !notFoundPage(a, path) {
 			t.Errorf("deleted answered %d: %s", a.status, a.body)
 		}
-		if a := s.post("/issues/abc/status", form); a.status != http.StatusBadRequest || !strings.Contains(a.body, "id: must be a positive whole number") {
+		if a := s.post("/issues/abc/status", form); a.status != http.StatusBadRequest || !strings.Contains(a.body, "id: The issue id must be a positive whole number.") {
 			t.Errorf("malformed answered %d: %s", a.status, a.body)
 		}
 	})
@@ -285,7 +285,14 @@ func TestConfirmRoute(t *testing.T) {
 		if a := s.get("/issues/9999/confirm?status=done"); !notFoundPage(a, "/issues/9999/confirm") {
 			t.Errorf("unknown answered %d: %s", a.status, a.body)
 		}
-		if a := s.get("/issues/abc/confirm?status=done"); a.status != http.StatusBadRequest || !strings.Contains(a.body, "id: must be a positive whole number") {
+		gone := addWork(t, s, store.NewIssue{Title: "gone"})
+		if err := s.st.DeleteIssue(context.Background(), gone.ID); err != nil {
+			t.Fatal(err)
+		}
+		if a := s.get(idPath(gone.ID, "confirm") + "?status=done"); !notFoundPage(a, idPath(gone.ID, "confirm")) {
+			t.Errorf("deleted answered %d: %s", a.status, a.body)
+		}
+		if a := s.get("/issues/abc/confirm?status=done"); a.status != http.StatusBadRequest || !strings.Contains(a.body, "id: The issue id must be a positive whole number.") {
 			t.Errorf("malformed answered %d: %s", a.status, a.body)
 		}
 	})

@@ -115,7 +115,7 @@ func TestPriorityRoute(t *testing.T) {
 		if a := s.post(path, form); !notFoundPage(a, path) {
 			t.Errorf("deleted answered %d: %s", a.status, a.body)
 		}
-		if a := s.post("/issues/abc/priority", form); a.status != http.StatusBadRequest || !strings.Contains(a.body, "id: must be a positive whole number") {
+		if a := s.post("/issues/abc/priority", form); a.status != http.StatusBadRequest || !strings.Contains(a.body, "id: The issue id must be a positive whole number.") {
 			t.Errorf("malformed answered %d: %s", a.status, a.body)
 		}
 	})
