@@ -1,10 +1,8 @@
 package web
 
-import "fmt"
-
-templ workListPanel(d workListData, wide bool) {
-	<section class={ "work-list", templ.KV("work-list--wide",wide) } tabindex="-1">
-		@bar(barData{Name: d.Title, Count: fmt.Sprintf("%d found", d.Total)})
+templ workListPanel(d workListData, wide, fragment bool) {
+	<section class={ "work-list", templ.KV("work-list--wide",wide) } tabindex="-1" autofocus?={ fragment }>
+		@bar(d.Bar())
 		@workFilters(d)
 		if len(d.Issues)>0 {
 			<ol class="work-list__rows">
@@ -17,4 +15,10 @@ templ workListPanel(d workListData, wide bool) {
 		}
 		@workPaging(d)
 	</section>
+}
+
+// workListFragment is what a request htmx made gets, as todayFragment.
+templ workListFragment(d workListData) {
+	@workListPanel(d, true, true)
+	@swapStatus(d.Bar().announcement())
 }

@@ -41,7 +41,7 @@ func workListPage(d workListData) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = workListPanel(d, true).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = workListPanel(d, true, false).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

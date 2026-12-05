@@ -41,7 +41,7 @@ func todayPage(d todayData) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = todayPanel(d, true).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = todayPanel(d, true, false).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

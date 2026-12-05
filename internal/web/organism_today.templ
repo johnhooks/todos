@@ -1,11 +1,11 @@
 package web
 
 templ today(d todayData) {
-	@todayPanel(d, false)
+	@todayPanel(d, false, false)
 }
 
-templ todayPanel(d todayData, wide bool) {
-	<section class={ "today", templ.KV("today--wide",wide) } tabindex="-1">
+templ todayPanel(d todayData, wide, fragment bool) {
+	<section class={ "today", templ.KV("today--wide",wide) } tabindex="-1" autofocus?={ fragment }>
 		@bar(d.Bar())
 		if doing := d.doing(); len(doing) > 0 {
 			@todayGroup("Doing", doing)
@@ -22,6 +22,13 @@ templ todayPanel(d todayData, wide bool) {
 			<p class="today__empty">Nothing is picked for today.</p>
 		}
 	</section>
+}
+
+// todayFragment is what a request htmx made gets: the panel, which takes focus
+// when it is swapped in, and what the status region should now say.
+templ todayFragment(d todayData) {
+	@todayPanel(d, true, true)
+	@swapStatus(d.Bar().announcement())
 }
 
 templ todayGroup(heading string, rows []issueRow) {

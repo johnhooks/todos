@@ -106,7 +106,7 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 		data.Issues[i].Return = r.URL.RequestURI()
 	}
 	if fragmentRequest(r) {
-		render(w, r, http.StatusOK, todayPanel(data, true))
+		render(w, r, http.StatusOK, todayFragment(data))
 		return
 	}
 	render(w, r, http.StatusOK, todayPage(data))

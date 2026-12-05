@@ -250,34 +250,47 @@ once, open in the flow, with disabled choices in no form (`priority-menu--static
 and a row there keeps the plain badge for the same reason a pick is disabled.
 
 **The scripts.** The pages that draw rows run three scripts from the server:
-`/assets/htmx.min.js`, then `/assets/copy.js` and `/assets/swap.js`. They only
-upgrade a link or a form, so every action works without them. The policy allows
+`/assets/htmx.min.js`, then `/assets/copy.js` and `/assets/htmx-todos.js`, the app's
+own htmx extension, switched on by `hx-ext="todos"` on the body. The app's behaviour
+around htmx goes in that one extension (its `onEvent`, and later swap styles), not in
+listeners on `document`, and it finds nothing by a styling class. The forms still post
+as plain forms where that costs nothing. The policy allows
 scripts and `fetch` from the server itself and nothing else; no page holds inline
 code or an event-handler attribute, and the error page and an experiment's page load
 no script at all, so their actions are plain links. htmx is configured by a
 `htmx-config` meta tag, with no eval, no script tags in swapped content, no indicator
 styles, no history cache, only same-origin requests, and a 15 second timeout so a
-hung request ends as a failure. Only the pick, unpick and priority forms carry `hx-`
-attributes (`hx-boost`, `hx-target="closest section"`, `hx-swap="outerHTML"`,
+hung request ends as a failure. Only the pick, unpick and priority forms, and the
+body's `hx-ext`, carry `hx-` attributes (`hx-boost`, `hx-target="closest section"`, `hx-swap="outerHTML"`,
 `hx-push-url="false"`, `hx-disabled-elt="find button"`,
 `hx-sync="closest section:replace"`): a new boosted part is a design decision, not a
 habit.
 
 **Fragments.** A list panel is one component (`todayPanel`, `workListPanel`), a single
-`section` that the page embeds, with `tabindex="-1"` so a swap can give it focus. A
-request with `HX-Request` to `/today`, `/backlog` or `/someday` is answered with that
-panel alone, and an error to such a request with the `problem` section alone, with the
-same status; every answer carries `Vary: HX-Request`. Keep a panel one `section`: the
-swap replaces the form's closest one. Paging past the last page redirects to the last,
-so a pick that empties it lands on the page before.
+`section` that the page embeds, with `tabindex="-1"` so it can take focus. A request
+with `HX-Request` to `/today`, `/backlog` or `/someday` is answered with that panel
+alone, and an error to such a request with the `problem` section alone, with the same
+status; every answer carries `Vary: HX-Request`. Keep a panel one `section`: the swap
+replaces the form's closest one. Paging past the last page redirects to the last, so a
+pick that empties it lands on the page before.
+
+A fragment (`todayFragment`, `workListFragment`, `problemFragment`) is the panel with
+`autofocus`, which htmx moves focus to when it is swapped in, and then
+`<p id="swap-status" hx-swap-oob="innerHTML">` with the bar's name and count ("Backlog,
+31 found") or the error's title, which htmx puts into the layout's `role="status"`
+region. The page's own panel carries neither, or a load would focus the panel and skip
+the menu. So a fragment is the page's panel plus `autofocus` and that element; no
+script moves focus or writes the announcement. The same words twice (a priority change
+leaves the count alone) may not be read again.
 
 **Notices.** A notice is a modal `dialog.notice`: a heading, a message and a
 `method="dialog"` form of named buttons (Retry where a retry makes sense, Close). It
 is for a request that got no answer at all; an error status is an answer and stays
 the `problem` section in place of the panel. It is made two ways from one markup: the
 server renders the `notice` component (the design page draws it open and not modal;
-the layout renders it once into `<template id="notice-template">`), and `swap.js`
-clones that template, sets the title and message as text and calls `showModal()`, so
+the layout renders it once into `<template id="notice-template">`), and the
+`todos` extension clones that template, sets the title and message as text and calls
+`showModal()`, so
 the page behind is inert, focus stays inside, Escape closes it and focus returns. A
 server-rendered `dialog[open]` without script is not modal, which is all the platform
 gives. Draw it flat: a thin line, the view's background, no shadow or motion, a dashed

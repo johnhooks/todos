@@ -136,6 +136,14 @@ type barData struct {
 	Count string
 }
 
+// announcement is the bar read aloud: its name and count, not its date.
+func (b barData) announcement() string {
+	if b.Count == "" {
+		return b.Name
+	}
+	return b.Name + ", " + b.Count
+}
+
 // render writes the page only once it has rendered whole, so a part that
 // fails answers a clean 500 instead of half a page.
 func render(w http.ResponseWriter, r *http.Request, status int, page templ.Component) {
@@ -173,7 +181,7 @@ func problemPage(w http.ResponseWriter, r *http.Request, status int, p problemDa
 
 func problemComponent(r *http.Request, p problemData) templ.Component {
 	if fragmentRequest(r) {
-		return problem(p)
+		return problemFragment(p)
 	}
 	return errorPage(p)
 }

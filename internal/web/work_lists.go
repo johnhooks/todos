@@ -24,6 +24,11 @@ type workListData struct {
 	Prev, Next, First                    string
 }
 
+// Bar is the panel's bar: its name and how many issues the filters match.
+func (d workListData) Bar() barData {
+	return barData{Name: d.Title, Count: fmt.Sprintf("%d found", d.Total)}
+}
+
 // readWorkSelection accepts only the four public URL inputs. Fixed membership
 // is constructed separately so a query string cannot replace it.
 func readWorkSelection(r *http.Request) (workListData, query.View, error) {
@@ -185,7 +190,7 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 		d.Issues = append(d.Issues, row)
 	}
 	if fragmentRequest(r) {
-		render(w, r, http.StatusOK, workListPanel(d, true))
+		render(w, r, http.StatusOK, workListFragment(d))
 		return
 	}
 	render(w, r, http.StatusOK, workListPage(d))

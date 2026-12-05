@@ -1,0 +1,8 @@
+package web
+
+// swapStatus is the new text for the layout's status region, which htmx puts
+// into it from the answer. The region stays where it is, so it is still a live
+// region that changes, not one that is replaced.
+templ swapStatus(text string) {
+	<p id="swap-status" hx-swap-oob="innerHTML">{ text }</p>
+}

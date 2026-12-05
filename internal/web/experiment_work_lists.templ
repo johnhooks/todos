@@ -7,6 +7,6 @@ templ workListsHead() {
 templ workLists(d designData) {
 	for _,list := range workExamples(d) {
 		@workNav(list.Path)
-		@workListPanel(list, false)
+		@workListPanel(list, false, false)
 	}
 }

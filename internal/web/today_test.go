@@ -186,7 +186,7 @@ func TestToday(t *testing.T) {
 		s.pick(store.NewIssue{Title: "<img src=x onerror=alert(1)>", Notes: "<script>alert(1)</script>"})
 		// The page's own scripts are the only <script> it may hold.
 		body := s.get("/today").body
-		for _, own := range []string{"htmx.min.js", "copy.js", "swap.js"} {
+		for _, own := range []string{"htmx.min.js", "copy.js", "htmx-todos.js"} {
 			body = strings.Replace(body, `<script src="/assets/`+own+`" defer></script>`, "", 1)
 		}
 		if strings.Contains(body, "<img") || strings.Contains(body, "<script") ||

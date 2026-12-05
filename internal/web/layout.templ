@@ -1,7 +1,8 @@
 package web
 
 // document owns metadata and assets; each layout supplies its body landmarks.
-// A page that draws issues loads htmx and the copy script, neither inline.
+// A page that draws issues loads htmx, the copy script and the todos extension
+// for htmx, none inline, and switches the extension on at the body.
 templ document(title string, head templ.Component, script bool) {
 	<!DOCTYPE html>
 	<html lang="en">
@@ -18,10 +19,14 @@ templ document(title string, head templ.Component, script bool) {
 				<meta name="htmx-config" content={ htmxConfig }/>
 				<script src="/assets/htmx.min.js" defer></script>
 				<script src="/assets/copy.js" defer></script>
-				<script src="/assets/swap.js" defer></script>
+				<script src="/assets/htmx-todos.js" defer></script>
 			}
 		</head>
-		<body>
+		<body
+			if script {
+				hx-ext="todos"
+			}
+		>
 			if script {
 				<p class="swap-status" id="swap-status" role="status"></p>
 				<template id="notice-template">

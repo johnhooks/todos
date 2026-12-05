@@ -1,9 +1,16 @@
 package web
 
-templ problem(p problemData) {
-	<section class="problem" tabindex="-1">
+templ problem(p problemData, fragment bool) {
+	<section class="problem" tabindex="-1" autofocus?={ fragment }>
 		<h1 class="problem__heading">{ p.Title }</h1>
 		<p class="problem__message">{ p.Message }</p>
 		<a class="problem__home" href="/today">Go to Today</a>
 	</section>
+}
+
+// problemFragment is an error answered to a request htmx made: the section
+// takes focus where the panel was, and the status region says its title.
+templ problemFragment(p problemData) {
+	@problem(p, true)
+	@swapStatus(p.Title)
 }

@@ -29,8 +29,11 @@ func TestHTMXScripts(t *testing.T) {
 			for _, m := range src.FindAllStringSubmatch(body, -1) {
 				got = append(got, m[1])
 			}
-			if strings.Join(got, " ") != "/assets/htmx.min.js /assets/copy.js /assets/swap.js" {
+			if strings.Join(got, " ") != "/assets/htmx.min.js /assets/copy.js /assets/htmx-todos.js" {
 				t.Errorf("%s loads %v", path, got)
+			}
+			if !strings.Contains(body, `<body hx-ext="todos">`) {
+				t.Errorf("%s does not switch the extension on at the body", path)
 			}
 			m := meta.FindStringSubmatch(body)
 			if m == nil {
@@ -70,7 +73,7 @@ func TestHTMXScripts(t *testing.T) {
 	t.Run("Pages without rows", func(t *testing.T) {
 		for _, path := range []string{"/nowhere", "/design/experiments/shell"} {
 			body := s.get(path).body
-			if strings.Contains(body, "<script") || strings.Contains(body, "htmx-config") {
+			if strings.Contains(body, "<script") || strings.Contains(body, "htmx-config") || strings.Contains(body, "hx-ext") {
 				t.Errorf("%s loads a script", path)
 			}
 		}
@@ -90,6 +93,8 @@ func (s *site) hx(method, path string, form url.Values) answer {
 	return answer{status: w.Code, header: w.Header(), body: w.Body.String()}
 }
 
+var panelFocus = regexp.MustCompile(`<section[^>]*autofocus`)
+
 func TestListFragments(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
@@ -98,17 +103,31 @@ func TestListFragments(t *testing.T) {
 	someday := addWork(t, s, store.NewIssue{Title: "someday thing", Status: store.StatusSomeday})
 
 	t.Run("Panel only", func(t *testing.T) {
-		for _, path := range []string{"/today", "/backlog?q=review", "/someday"} {
-			full, part := s.get(path), s.hx("GET", path, nil)
+		for _, tt := range []struct{ path, said string }{
+			{"/today", "Today, 1 picked"},
+			{"/backlog?q=review", "Backlog, 1 found"},
+			{"/someday", "Someday, 1 found"},
+		} {
+			full, part := s.get(tt.path), s.hx("GET", tt.path, nil)
 			if part.status != full.status || part.header.Get("Content-Type") != full.header.Get("Content-Type") ||
 				part.header.Get("Content-Security-Policy") != full.header.Get("Content-Security-Policy") {
-				t.Errorf("%s: answered %d %q, the page %d %q", path, part.status, part.header, full.status, full.header)
+				t.Errorf("%s: answered %d %q, the page %d %q", tt.path, part.status, part.header, full.status, full.header)
 			}
-			if !strings.HasPrefix(part.body, "<section ") || !strings.HasSuffix(part.body, "</section>") || strings.Count(part.body, "<section") != 1 {
-				t.Errorf("%s: not one section alone: %s", path, part.body)
+			panel, after, _ := strings.Cut(part.body, "</section>")
+			panel += "</section>"
+			if !strings.HasPrefix(panel, "<section ") || strings.Count(part.body, "<section") != 1 || strings.Contains(part.body, "<html") {
+				t.Errorf("%s: not one section and its status: %s", tt.path, part.body)
 			}
-			if !strings.Contains(full.body, part.body) {
-				t.Errorf("%s: the panel is not the page's own", path)
+			// The panel is the page's own once it takes focus; the page must not.
+			if !strings.Contains(full.body, strings.Replace(panel, " autofocus", "", 1)) || !strings.Contains(panel, ` tabindex="-1" autofocus>`) {
+				t.Errorf("%s: the panel is not the page's own with autofocus", tt.path)
+			}
+			if want := `<p id="swap-status" hx-swap-oob="innerHTML">` + tt.said + `</p>`; after != want {
+				t.Errorf("%s: after the panel %q, want %q", tt.path, after, want)
+			}
+			// The notice's template holds a Close with autofocus; a panel must not.
+			if panelFocus.MatchString(full.body) || strings.Contains(full.body, "hx-swap-oob") {
+				t.Errorf("%s: the page itself asks for focus or a status update", tt.path)
 			}
 		}
 		if a := s.hx("GET", "/backlog?q=review", nil); !strings.Contains(a.body, "review the thing") || strings.Contains(a.body, "someday thing") {
@@ -153,9 +172,17 @@ func TestListFragments(t *testing.T) {
 			{"bad filter", s.hx("GET", "/backlog?page=abc", nil), http.StatusBadRequest},
 		} {
 			full := s.get("/nowhere")
-			if tt.a.status != tt.status || !strings.HasPrefix(tt.a.body, `<section class="problem" tabindex="-1">`) || strings.Count(tt.a.body, "<section") != 1 ||
+			if tt.a.status != tt.status || !strings.HasPrefix(tt.a.body, `<section class="problem" tabindex="-1" autofocus>`) || strings.Count(tt.a.body, "<section") != 1 ||
 				strings.Contains(tt.a.body, "<!doctype") || !isHTML(tt.a) || tt.a.header.Get("Content-Security-Policy") != full.header.Get("Content-Security-Policy") {
 				t.Errorf("%s: answered %d: %s", tt.name, tt.a.status, tt.a.body)
+			}
+			// The title is what the status region is told.
+			title := regexp.MustCompile(`<h1 class="problem__heading">(.*?)</h1>`).FindStringSubmatch(tt.a.body)
+			if title == nil || !strings.HasSuffix(tt.a.body, `</section><p id="swap-status" hx-swap-oob="innerHTML">`+title[1]+`</p>`) {
+				t.Errorf("%s: the status update is not the title: %s", tt.name, tt.a.body)
+			}
+			if panelFocus.MatchString(full.body) || strings.Contains(full.body, "hx-swap-oob") {
+				t.Errorf("%s: the full error page asks for focus", tt.name)
 			}
 		}
 	})
@@ -189,8 +216,8 @@ func TestBoostedForms(t *testing.T) {
 			body := s.get(path).body
 			for _, m := range hxAttr.FindAllStringIndex(body, -1) {
 				start := strings.LastIndex(body[:m[0]], "<")
-				if tag := body[start:m[0]]; !strings.HasPrefix(tag, `<form class="issue__form"`) {
-					t.Errorf("%s: hx- attribute outside an issue form: %s", path, tag)
+				if tag := body[start:m[0]]; !strings.HasPrefix(tag, `<form class="issue__form"`) && tag != "<body" {
+					t.Errorf("%s: hx- attribute outside an issue form and the body: %s", path, tag)
 				}
 			}
 		}
@@ -294,9 +321,25 @@ func TestSwapMarkup(t *testing.T) {
 	})
 }
 
-func TestSwapScriptServed(t *testing.T) {
+func TestExtensionServed(t *testing.T) {
 	t.Parallel()
-	if a := newSite(t).get("/assets/swap.js"); a.status != http.StatusOK || !strings.Contains(a.header.Get("Content-Type"), "javascript") {
+	s := newSite(t)
+	if a := s.get("/assets/htmx-todos.js"); a.status != http.StatusOK || !strings.Contains(a.header.Get("Content-Type"), "javascript") {
 		t.Errorf("answered %d %q", a.status, a.header.Get("Content-Type"))
+	}
+	// The extension replaced it; a stale page asking for it must not get a script.
+	if a := s.get("/assets/swap.js"); a.status != http.StatusNotFound {
+		t.Errorf("the old script answered %d", a.status)
+	}
+}
+
+func TestPanelsKeepTheirPlace(t *testing.T) {
+	t.Parallel()
+	rules := readSheet(t).rules
+	// A swapped panel takes focus; without room above it the browser scrolls
+	// the page to put its top at the window's.
+	rule := regexp.MustCompile(`(?s)\.today,\s*\.work-list,\s*\.problem\s*\{[^}]*\}`).FindString(rules)
+	if !strings.Contains(rule, "scroll-margin-top: var(--space-2)") {
+		t.Errorf("the panels' rule is %q", rule)
 	}
 }

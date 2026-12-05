@@ -4,19 +4,19 @@ templ shellExamples(d designData) {
 	<div class="shell-examples">
 		<div class="shell-examples__item">
 			@shell("/today", false) {
-				@todayPanel(d.Doing, true)
+				@todayPanel(d.Doing, true, false)
 			}
 		</div>
 		for _,list := range workExamples(d) {
 			<div class="shell-examples__item">
 				@shell(list.Path, false) {
-					@workListPanel(list, true)
+					@workListPanel(list, true, false)
 				}
 			</div>
 		}
 		<div class="shell-examples__item">
 			@shell("/someday", false) {
-				@workListPanel(longShellExample(d), true)
+				@workListPanel(longShellExample(d), true, false)
 			}
 		</div>
 	</div>
