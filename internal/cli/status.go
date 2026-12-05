@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"io"
 	"strconv"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -98,7 +100,9 @@ func (a *app) waitCmd() *cobra.Command {
 }
 
 // todayCmd lists every pick at once: a Today long enough to page is a plan
-// gone wrong. Picking is a field of the issue, set by add and edit.
+// gone wrong. Picking is a field of the issue, set by add and edit. Every
+// issue it lists is picked, so a pick's day shows only once it has carried
+// over, which is what is piling up; the JSON keeps it on every pick.
 func (a *app) todayCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "today",
@@ -106,7 +110,19 @@ func (a *app) todayCmd() *cobra.Command {
 		Args:  args(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			v := query.View{Filters: []query.Filter{query.Is("today", true)}, PerPage: query.EveryMatch}
-			return listPage(cmd.Context(), a, issueLister, v, nil)
+			day := a.now().Format(time.DateOnly)
+			picks := issueLister
+			picks.rows = func(w io.Writer, issues []store.Issue, header bool) {
+				shown := make([]store.Issue, len(issues))
+				for i, is := range issues {
+					if is.TodaySince >= day {
+						is.TodaySince = ""
+					}
+					shown[i] = is
+				}
+				issueRows(w, shown, header)
+			}
+			return listPage(cmd.Context(), a, picks, v, nil)
 		},
 	}
 }

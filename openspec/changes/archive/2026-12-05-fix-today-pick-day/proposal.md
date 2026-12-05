@@ -1,6 +1,6 @@
 ## Why
 
-`todos today` prints `picked <day>` on every pick, so a pick made this morning and one that has carried over for a week look alike at a glance. The Today page in `add-web-today` shows the day only once a pick has carried over, which points straight at what is piling up. The terminal should say the same.
+`todos today` prints `picked <day>` on every pick, so a pick made this morning and one that has carried over for a week look alike at a glance. The pages show a pick's day only once it has carried over, in the issue panel and on the issue page, which points straight at what is piling up. The terminal should say the same.
 
 ## What Changes
 

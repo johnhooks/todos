@@ -64,8 +64,9 @@ todos person edit 3 --private-notes "Ready for a lead role"   # for you alone, n
 ```
 
 Today is what you picked, all of it on one page. A pick stays until the issue
-is unpicked, snoozed, set aside as someday, or closed, and shows the day it was made, so what keeps
-carrying over is plain. Picking and snoozing clear each other.
+is unpicked, snoozed, set aside as someday, or closed. `todos today` shows a pick's day
+only once it has carried over from an earlier day, so what keeps carrying over is plain;
+`todos list` and `todos show` always show it. Picking and snoozing clear each other.
 
 The application shell has a left menu for `/today`, `/backlog` and `/someday`,
 with the issue list filling the area beside it. On narrow screens the labelled

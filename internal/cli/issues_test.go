@@ -414,6 +414,47 @@ func TestToday(t *testing.T) {
 		}
 	})
 
+	// The day is read from the pick's own today_since, so neither case can
+	// fail across midnight: today is that day, or the day after it.
+	pickDay := func(t *testing.T) (issueOut, time.Time) {
+		t.Helper()
+		is := addJSON(t, "picked", "--today")
+		day, err := time.ParseInLocation(time.DateOnly, is.TodaySince, time.Local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is, day.Add(12 * time.Hour)
+	}
+	at := func(when time.Time) func() time.Time { return func() time.Time { return when } }
+
+	t.Run("Carried over", func(t *testing.T) {
+		newDB(t)
+		is, day := pickDay(t)
+		r := runWith(t, context.Background(), "", at(day.AddDate(0, 0, 1)), "today")
+		if r.code != 0 || !strings.Contains(r.stdout, "picked "+is.TodaySince) {
+			t.Errorf("today the day after prints\n%s\nwant picked %s", r.stdout, is.TodaySince)
+		}
+	})
+
+	t.Run("Picked today", func(t *testing.T) {
+		newDB(t)
+		is, day := pickDay(t)
+		r := runWith(t, context.Background(), "", at(day), "today")
+		if r.code != 0 || !strings.Contains(r.stdout, "picked") || strings.Contains(r.stdout, "picked "+is.TodaySince) {
+			t.Errorf("today on the pick's day prints\n%s\nwant the pick with no day", r.stdout)
+		}
+		page := decode[pageOut[issueOut]](t, runWith(t, context.Background(), "", at(day), "today", "--json").stdout)
+		if len(page.Items) != 1 || page.Items[0].TodaySince != is.TodaySince {
+			t.Errorf("today --json gives %+v, want today_since %s", page.Items, is.TodaySince)
+		}
+		if out := mustRun(t, "list").stdout; !strings.Contains(out, "picked "+is.TodaySince) {
+			t.Errorf("list prints\n%s\nwant picked %s", out, is.TodaySince)
+		}
+		if out := mustRun(t, "show", itoa(is.ID)).stdout; !strings.Contains(out, "since "+is.TodaySince) {
+			t.Errorf("show prints\n%s\nwant the day it was picked", out)
+		}
+	})
+
 	t.Run("Every pick on one page", func(t *testing.T) {
 		newDB(t)
 		for range 35 {
@@ -457,21 +498,6 @@ func TestToday(t *testing.T) {
 		}
 	})
 
-	t.Run("Carried over", func(t *testing.T) {
-		newDB(t)
-		before := time.Now()
-		is := addJSON(t, "Reply on ABC-123", "--today")
-		day := is.TodaySince
-		if !slices.Contains(spanDays(before), day) {
-			t.Fatalf("today_since = %q, want today", day)
-		}
-		if out := mustRun(t, "today").stdout; !strings.Contains(out, "picked "+day) {
-			t.Errorf("today prints\n%s\nwant the day it was picked", out)
-		}
-		if out := mustRun(t, "show", itoa(is.ID)).stdout; !strings.Contains(out, "since "+day) {
-			t.Errorf("show prints\n%s\nwant the day it was picked", out)
-		}
-	})
 }
 
 func TestStatusCommands(t *testing.T) {
