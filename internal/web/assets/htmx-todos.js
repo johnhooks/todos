@@ -51,6 +51,36 @@ let keptPopovers = null;
 // and set on the new panel's fold in the same task, found by its id.
 let keptFold = false;
 
+// The issue selected on a view's page is page state, not part of the address:
+// its panel names it, and every request from the page carries it, so a list
+// swapped by a pick or a filter keeps the panel on it. A panel a page load
+// drew names none, so a list swap may move it on.
+function selectedIssue() {
+  return document.getElementById("issue-panel")?.dataset.selected || null;
+}
+
+// Choosing an issue marks its row at once, before the answer, and the answer
+// only brings the panel. If no answer comes, the mark goes back to the row
+// that had it. Rows and titles are found by their data attributes. A slow
+// answer dims the panel, but only after a delay, so a quick one shows nothing.
+let markedBefore;
+let waiting = null;
+
+function markedIssue() {
+  return document.querySelector("#list a[data-select][aria-current]")?.dataset.select ?? null;
+}
+
+function mark(id) {
+  for (const row of document.querySelectorAll("#list li[data-issue]")) {
+    const on = row.dataset.issue === id;
+    row.classList.toggle("issue--opened", on);
+    const title = row.querySelector("a[data-select]");
+    if (!title) continue;
+    if (on) title.setAttribute("aria-current", "true");
+    else title.removeAttribute("aria-current");
+  }
+}
+
 function notePopovers() {
   const open = [...document.querySelectorAll("#view-header :popover-open")];
   if (open.length === 0) return null;
@@ -94,6 +124,22 @@ function focusChoice(kept) {
 htmx.defineExtension("todos", {
   // Returning false would cancel the event, so nothing is returned.
   onEvent(name, evt) {
+    if (name === "htmx:configRequest") {
+      const id = selectedIssue();
+      if (id) evt.detail.headers["Todos-Issue"] = id;
+    }
+    if (name === "htmx:beforeRequest" && evt.detail.elt?.dataset?.select) {
+      markedBefore = markedIssue();
+      mark(evt.detail.elt.dataset.select);
+      clearTimeout(waiting);
+      waiting = setTimeout(() => document.getElementById("issue-panel")?.setAttribute("data-waiting", ""), 150);
+    }
+    if (name === "htmx:afterRequest" && markedBefore !== undefined) {
+      clearTimeout(waiting);
+      document.getElementById("issue-panel")?.removeAttribute("data-waiting");
+      if (!evt.detail.successful) mark(markedBefore);
+      markedBefore = undefined;
+    }
     if (name === "htmx:sendError" || name === "htmx:timeout") failed(evt.target, evt.detail.requestConfig.verb);
     if (name === "htmx:beforeSwap") {
       keptScroll = window.scrollY;

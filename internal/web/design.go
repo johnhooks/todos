@@ -215,8 +215,6 @@ func (p *pages) designData() designData {
 // madeUpPanels are a full issue panel and an empty one, drawn inert from
 // made-up issues by the real builder.
 func madeUpPanels(now time.Time) (full, empty panelData) {
-	backlog, _ := viewAt("/backlog")
-	f := must(parseFilters("", backlog))
 	day := func(days int) string { return now.AddDate(0, 0, days).Format(time.DateOnly) }
 	d := store.IssueDetail{
 		Issue: store.Issue{ID: 7, Title: "Draft the migration plan for moving every project's history", Status: store.StatusWaiting,
@@ -231,8 +229,8 @@ func madeUpPanels(now time.Time) (full, empty panelData) {
 		Relations: []store.Relation{{Kind: store.RelationBlocks, IssueID: 11, Title: "Switch the export over", Status: store.StatusOpen}, {Kind: store.RelationBlockedBy, IssueID: 38, Title: "Answer the pricing question", Status: store.StatusWaiting}},
 		DoingTime: 2*time.Hour + 5*time.Minute,
 	}
-	full = newPanel(d, now, projectColors["Launch"], f, "")
-	empty = newPanel(store.IssueDetail{Issue: store.Issue{ID: 9, Title: "Write the rollback for each stage", Status: store.StatusOpen, CreatedAt: at(now, -3, 11, 0), UpdatedAt: at(now, -3, 11, 0)}}, now, "", f, "")
+	full = newPanel(d, now, projectColors["Launch"], "", placePanel)
+	empty = newPanel(store.IssueDetail{Issue: store.Issue{ID: 9, Title: "Write the rollback for each stage", Status: store.StatusOpen, CreatedAt: at(now, -3, 11, 0), UpdatedAt: at(now, -3, 11, 0)}}, now, "", "", placePanel)
 	for _, p := range []*panelData{&full, &empty} {
 		p.Live, p.Inert, p.Row.Inert = false, true, true
 	}

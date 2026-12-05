@@ -60,6 +60,15 @@ func statusChosen(s string) bool {
 	return false
 }
 
+// confirmTarget is what a confirmed close swaps: the issue page's issue when
+// it returns there, else the list.
+func confirmTarget(next string) string {
+	if isIssuePage(next) {
+		return "#issue"
+	}
+	return "#list"
+}
+
 // issueConfirm answers the confirm dialog for closing an issue, to be loaded
 // into the modal dock. It reads and writes nothing else, so a stale page can
 // ask without changing anything.
@@ -90,7 +99,7 @@ func (p *pages) issueConfirm(w http.ResponseWriter, r *http.Request) {
 		CommentLabel: "Comment, optional",
 		Action:       fmt.Sprintf("/issues/%d/status", id),
 		Fields:       []confirmField{{"status", given[0]}, {"next", next}},
-		Target:       "#list",
+		Target:       confirmTarget(next),
 		ConfirmLabel: "Mark done",
 	}
 	if given[0] == string(store.StatusDropped) {

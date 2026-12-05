@@ -65,6 +65,8 @@ func New(svc store.Service, prefs store.Preferences, now func() time.Time) http.
 	p.mux.HandleFunc("GET /backlog", p.workList)
 	p.mux.HandleFunc("GET /someday", p.workList)
 	p.mux.HandleFunc("GET /issues", p.workList)
+	p.mux.HandleFunc("GET /issues/{id}", p.issuePage)
+	p.mux.HandleFunc("GET /issues/{id}/panel", p.selectIssue)
 	p.mux.HandleFunc("GET /issues/{id}/context", p.issueContext)
 	p.mux.HandleFunc("POST /issues/{id}/pick", p.pick)
 	p.mux.HandleFunc("POST /issues/{id}/unpick", p.unpick)

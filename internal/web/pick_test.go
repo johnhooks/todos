@@ -124,6 +124,16 @@ func TestPickActions(t *testing.T) {
 		if a := s.post(idPath(is.ID, "pick"), url.Values{"next": {"/issues?q=x"}}); a.header.Get("Location") != "/issues?q=x" {
 			t.Errorf("next /issues?q=x answered Location %q", a.header.Get("Location"))
 		}
+		// Back to an issue page, but to no other route under /issues/.
+		page := idPath(is.ID, "")[:len(idPath(is.ID, ""))-1]
+		if a := s.post(idPath(is.ID, "unpick"), url.Values{"next": {page}}); a.header.Get("Location") != page {
+			t.Errorf("next %s answered Location %q", page, a.header.Get("Location"))
+		}
+		for _, next := range []string{page + "/context", page + "?x=1", "/issues/0", "/issues/abc"} {
+			if a := s.post(idPath(is.ID, "unpick"), url.Values{"next": {next}}); a.header.Get("Location") != "/today" {
+				t.Errorf("next %s answered Location %q", next, a.header.Get("Location"))
+			}
+		}
 		is = addWork(t, s, store.NewIssue{Title: "none given"})
 		if a := s.post(idPath(is.ID, "pick"), nil); a.header.Get("Location") != "/today" {
 			t.Errorf("no next answered Location %q", a.header.Get("Location"))

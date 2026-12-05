@@ -5,9 +5,6 @@ templ workListPanel(d workListData, wide, fragment bool) {
 		if d.Live {
 			id="list"
 		}
-		if d.OOB {
-			hx-swap-oob="true"
-		}
 		class={ "work-list", templ.KV("work-list--wide",wide) }
 		tabindex="-1"
 		autofocus?={ fragment }

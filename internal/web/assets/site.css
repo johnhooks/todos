@@ -1631,9 +1631,36 @@ a.display-chip:hover {
 .issue-panel__bar {
   display: flex;
   justify-content: flex-end;
+  gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
   border-bottom: var(--line) solid var(--color-line);
   background: var(--color-surface);
+}
+
+/* A selection whose answer is slow dims the panel; the extension marks it
+   waiting only after a short delay, so an answer that comes sooner shows
+   nothing. */
+.issue-panel[data-waiting] > * {
+  opacity: 0.55;
+}
+
+.issue-panel__open {
+  color: var(--color-text);
+  line-height: var(--control-height);
+}
+
+/* The issue page: the panel's parts as a page's content, at a panel's width,
+   in the flow rather than stuck beside a list. */
+.issue-page {
+  position: static;
+  max-height: none;
+  max-width: var(--page-width);
+  margin: 0 auto;
+  scroll-margin-top: var(--space-2);
+}
+
+.issue-page .issue-panel__head {
+  padding-top: var(--space-3);
 }
 
 /* Close is the toggle's form, drawn as the text link it reads as. */

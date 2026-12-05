@@ -7,7 +7,7 @@ Everything about one issue in a panel beside its view's list, opened from a row 
 ## Requirements
 
 ### Requirement: The issue panel
-Today, Backlog, Someday and Issues SHALL show, unless the panel is hidden, a panel (`aside`, named by its heading) under the view header, on the right of the list panel and level with its top. It SHALL hold the issue the address names; with none named, the list's first issue as the list draws it (on Today, the first under Doing when any is doing), that row marked as the opened one; and with the list empty, that there is no issue to show. It SHALL hold its issue whole:
+Today, Backlog, Someday and Issues SHALL show, unless the panel is hidden, a panel (`aside`, named by its heading) under the view header, on the right of the list panel and level with its top. It SHALL hold the issue selected on the page, as `Selecting an issue` says; on a page load, the view's remembered selection while that issue exists and is not deleted, whether or not it is still in the list; else the list's first issue as the list draws it (on Today, the first under Doing when any is doing); and with the list empty, that there is no issue to show. The row of the issue the panel holds, when it is on the list, SHALL be marked as the selected one. The view's address SHALL NOT name the issue. The panel SHALL hold its issue whole:
 
 - a head with its priority, its status, its id and its title as the panel's heading;
 - the actions its row offers: the priority menu, the status menu, pick or unpick where the issue's state allows it, and copy context;
@@ -17,62 +17,52 @@ Today, Backlog, Someday and Issues SHALL show, unless the panel is hidden, a pan
 - its notes in full, keeping their line breaks, or that it has none;
 - its parent, if it has one, and its sub-issues with how many of them are closed;
 - the live issues it blocks and the live issues blocking it, each with its id and title, a blocker marked as needing attention;
-- its comments, oldest first, each with when it was written.
+- its comments, oldest first, each with when it was written;
+- an Open link to its issue page.
 
-Each parent, sub-issue and related issue SHALL be a link opening that issue in the panel. Text from the store SHALL be set as text. The panel SHALL be flat: the view's background, a thin line, no shadow and no transition, from the colour roles. Reading the panel SHALL record no history.
+Each parent, sub-issue and related issue SHALL select that issue, as a row's title does. Text from the store SHALL be set as text. The panel SHALL be flat: the view's background, a thin line, no shadow and no transition, from the colour roles. Reading the panel SHALL record no history.
 
 #### Scenario: Everything about an issue
-- **WHEN** issue 7 is in project Launch, labelled review, waits on Sam Lee, is due 2026-10-25, has a link, two lines of notes, two of three sub-issues closed, is blocked by issue 38 and has one comment, and `/backlog?issue=7` is requested on 2026-10-26
-- **THEN** the panel's heading is issue 7's title, and it shows Launch in its colour, review, Sam Lee marked as waiting, the due date marked as needing attention, the link, both lines of notes, "2 of 3" with the three sub-issues, blocked by 38 with its title, and the comment
+- **WHEN** issue 7 is in project Launch, labelled review, waits on Sam Lee, is due 2026-10-25, has a link, two lines of notes, two of three sub-issues closed, is blocked by issue 38 and has one comment, and it is selected on Backlog on 2026-10-26
+- **THEN** the panel's heading is issue 7's title, and it shows Launch in its colour, review, Sam Lee marked as waiting, the due date marked as needing attention, the link, both lines of notes, "2 of 3" with the three sub-issues, blocked by 38 with its title, the comment, and an Open link to `/issues/7`
 
 #### Scenario: What does not apply
-- **WHEN** issue 9 has no project, no due date and no notes, and is opened
+- **WHEN** issue 9 has no project, no due date and no notes, and is selected
 - **THEN** the panel says "No project", "No due date" and that it has no notes
 
 #### Scenario: Actions in the panel
-- **WHEN** an open unpicked issue is opened from Backlog
+- **WHEN** an open unpicked issue is selected on Backlog
 - **THEN** its panel offers its priority menu, its status menu, pick and copy context, and picking it from the panel acts as picking it from its row does
 
 #### Scenario: The first issue by default
-- **WHEN** Backlog lists issue 7 first and `/backlog` is requested with the panel shown
-- **THEN** the panel holds issue 7, issue 7's row is marked as the opened one, and the address names no issue
+- **WHEN** Backlog lists issue 7 first, it has no remembered selection, and `/backlog` is requested with the panel shown
+- **THEN** the panel holds issue 7, issue 7's row is marked as the selected one, and the address names no issue
 
 #### Scenario: An empty list
-- **WHEN** no issue is someday and `/someday` is requested with the panel shown
+- **WHEN** no issue is someday, Someday has no remembered selection, and `/someday` is requested with the panel shown
 - **THEN** the panel says there is no issue to show
 
-### Requirement: Choosing an issue
-A view's page SHALL accept `issue`, at most once, a positive issue id; a malformed or repeated `issue` SHALL answer status 400 naming `issue`. With `issue`, the page SHALL show that issue's panel, whether or not the issue is in the view's list and whether or not the panel is hidden; an issue that does not exist, or is deleted, SHALL show a panel saying so, and the list as it is, with status 200. Each row's title SHALL be a link to the view with `issue` set to its id and every other parameter kept, `page` included. Every link the view draws (filter, chip, Reset, ordering, toggle, property, search and paging links, and an action's return) SHALL keep `issue`. A view's saved preference SHALL NOT hold `issue`.
+#### Scenario: Back as it was left
+- **WHEN** issue 12 was selected on Backlog, then picked so it left Backlog, and `/backlog` is loaded again
+- **THEN** the panel holds issue 12, and no row is marked
 
-#### Scenario: A row opens its issue
-- **WHEN** `/backlog?priority=high&page=2` is requested
-- **THEN** issue 7's title links to `/backlog?issue=7&page=2&priority=high`
-
-#### Scenario: Links keep the issue
-- **WHEN** `/backlog?issue=7&priority=high` is requested
-- **THEN** the filter, display and search links keep `issue=7`
-
-#### Scenario: An issue that is not there
-- **WHEN** `/today?issue=999` is requested and no issue 999 exists
-- **THEN** the page lists Today's picks with status 200 and the panel says issue 999 was not found
-
-#### Scenario: Bad issue
-- **WHEN** `/backlog?issue=abc` and `/backlog?issue=7&issue=8` are requested
-- **THEN** each answers status 400 naming `issue`
+#### Scenario: A remembered issue that is gone
+- **WHEN** issue 12 was selected on Backlog and has since been deleted, and `/backlog` is loaded
+- **THEN** the panel holds Backlog's first issue
 
 ### Requirement: Hiding the panel
-The view header SHALL hold, beside Filter and Display, a toggle that hides the panel while it shows and shows it while it is hidden, named by what it does ("Hide the issue panel", "Show the issue panel") and marked while the panel shows; the panel's Close SHALL hide it as the toggle does. Hidden or shown SHALL be one preference for every view, `panel`, kept as `view-preferences` keeps a view's state, and writing it SHALL record no history. The toggle SHALL be a form posting `state`, `hide` or `show`, and `next`, the view's address, to `POST /panel`, which SHALL save the choice and answer status 303 to `next` as an action does; any other `state` SHALL answer status 400 naming `state`. Hiding SHALL return to the view without `issue`, since an issue the address names is shown even while the panel is hidden, and with script SHALL put that address in the address bar. While hidden, a view SHALL draw the panel only for an issue its address names, and choosing one SHALL NOT change the preference.
+The view header SHALL hold, beside Filter and Display, a toggle that hides the panel while it shows and shows it while it is hidden, named by what it does ("Hide the issue panel", "Show the issue panel") and marked while the panel shows; the panel's Close SHALL hide it as the toggle does. Hidden or shown SHALL be one preference for every view, `panel`, kept as `view-preferences` keeps a view's state, and writing it SHALL record no history. The toggle SHALL be a form posting `state`, `hide` or `show`, and `next`, the view's address, to `POST /panel`, which SHALL save the choice and answer status 303 to `next` as an action does; any other `state` SHALL answer status 400 naming `state`. While hidden, a view loaded as a page SHALL draw no panel; selecting an issue SHALL show its panel and SHALL NOT change the preference, and a list request naming a selected issue SHALL keep its panel shown.
 
 #### Scenario: Hidden on every view
 - **WHEN** the panel is hidden from Backlog
 - **THEN** Backlog, Today and Issues draw no panel, each header offers to show it, and the history has no new entry
 
 #### Scenario: An issue chosen while hidden
-- **WHEN** the panel is hidden and `/backlog?issue=7` is requested
-- **THEN** the panel holds issue 7, and the panel is still hidden for the other views
+- **WHEN** the panel is hidden and issue 7's title is chosen on Backlog in a browser that runs scripts
+- **THEN** the panel holds issue 7, and the panel is still hidden for a page load of any view
 
 #### Scenario: Close
-- **WHEN** `/backlog?issue=7&priority=high` is requested and its Close is chosen
+- **WHEN** the panel holds an issue on `/backlog?priority=high` and its Close is chosen
 - **THEN** the panel is hidden and the browser returns to `/backlog?priority=high`
 
 #### Scenario: Bad state
@@ -80,21 +70,21 @@ The view header SHALL hold, beside Filter and Display, a toggle that hides the p
 - **THEN** it answers status 400 naming `state`
 
 ### Requirement: The panel updates in place
-With script, a row's title link and the panel's own issue links SHALL be boosted: following one SHALL replace the panel and refresh the list panel and the header in place, without moving focus to them or the page's scroll, so their links, the actions' return and the opened row's mark name the issue now opened; it SHALL put the link's address in the address bar and the browser's history, move focus to the new panel's heading and announce the issue's id and title. A request htmx made for the panel SHALL be answered with the panel, then the list panel and the header out of band as the page draws them, with the status and content type the full page has. Every list fragment answered while an issue is opened SHALL carry the panel out of band as well, so a pick, a status or priority change and a filter refresh it with the list; an action taken in the panel SHALL post as the row's does and refresh both. Without script, each link SHALL load the page at its address.
+With script, a row's title and the panel's parent, sub-issue and relation links SHALL select their issue without loading a page: choosing one SHALL mark its row as selected at once, before the answer, as `htmx-extension` says, and SHALL replace the panel alone with that issue's, leaving the address, the history, the list panel, its scroll and the header as they were; it SHALL move focus to the new panel's heading and announce the issue's id and title. While the answer is outstanding past a short delay, the panel SHALL dim its contents, without motion, so an answer that comes sooner shows nothing. Every list fragment SHALL carry the panel out of band, on the issue the request names as selected, so a pick, a status or priority change, a filter and an action taken in the panel refresh it with the list; an action taken in the panel SHALL post as the row's does. Without script, a row's title and the panel's issue links SHALL open the issue page.
 
 #### Scenario: Opening in a browser
 - **WHEN** a row's title is chosen on Backlog in a browser that runs scripts
-- **THEN** the panel holds that issue, the list keeps its scroll with the chosen row marked, the address gains `issue`, a history entry is added, focus is on the panel's heading, and Back returns the panel to the issue before
+- **THEN** the row is marked at once, the panel then holds that issue, the list keeps its scroll, the address and the history are unchanged, and focus is on the panel's heading
 
 #### Scenario: A change refreshes the panel
-- **WHEN** issue 7 is opened on Backlog and its priority is set to urgent from its row
-- **THEN** the list and the panel both show it urgent
+- **WHEN** issue 7 is selected on Backlog and its priority is set to urgent from its row
+- **THEN** the list and the panel both show it urgent, and the panel still holds issue 7
 
 ### Requirement: The panel on a narrow screen
-Below the width at which the list and the panel fit side by side, the panel of an issue the address names SHALL take the screen's width above the list panel, with Close first; the panel of the list's first issue, shown because the address names none, SHALL NOT be drawn there, as it would push the list below it, and the header's toggle SHALL NOT be drawn there either, as it would have nothing to hide; a chosen issue's panel keeps its Close. At 360 CSS pixels wide nothing in the panel SHALL scroll the page sideways.
+Below the width at which the list and the panel fit side by side, the panel of an issue selected on the page SHALL take the screen's width above the list panel, with Close first; the panel a page load draws (the remembered selection or the list's first issue) SHALL NOT be drawn there, as it would push the list below it, and the header's toggle SHALL NOT be drawn there either, as it would have nothing to hide; a selected issue's panel keeps its Close. At 360 CSS pixels wide nothing in the panel SHALL scroll the page sideways.
 
 #### Scenario: A phone
-- **WHEN** Backlog is opened at 360 CSS pixels wide, and then an issue is chosen
+- **WHEN** Backlog is opened at 360 CSS pixels wide, and then an issue's title is chosen
 - **THEN** the list shows with no panel above it and no panel toggle in the header, and then the chosen issue's panel fills the width above the list with Close first, and no part of the page scrolls sideways
 
 ### Requirement: Issue panel design examples
@@ -103,3 +93,34 @@ The design page SHALL draw an issue panel from made-up data with every section f
 #### Scenario: Inert panel
 - **WHEN** `/design` is requested
 - **THEN** it holds a full issue panel and an empty one, and neither holds a link or a form
+
+### Requirement: Selecting an issue
+Each row's title SHALL be a link to the issue's page, `/issues/{id}`, and with script SHALL select the issue instead: it SHALL request `GET /issues/{id}/panel`, which SHALL answer that issue's panel alone, not a page, with status 200 and the content type pages have, followed by the status region's text; an issue that does not exist, or is deleted, SHALL answer a panel saying so; a malformed id SHALL answer status 400 naming the id. A request from a view's page SHALL name the selected issue in the header `Todos-Issue`, a positive issue id; a view's page or list fragment SHALL draw the panel on that issue and mark its row, and SHALL ignore the header when it is malformed. Selecting an issue on a view's page SHALL save it as that view's remembered selection, a preference keyed by the view's path, recording no history; only a panel request htmx made from a view's page with `Todos-View-Choice: true` SHALL save it, and the view's address SHALL never hold it. A view's page SHALL NOT read an `issue` parameter: `issue` SHALL be refused as an unsupported parameter, as any parameter a view does not read is.
+
+#### Scenario: A row's title
+- **WHEN** `/backlog?priority=high&page=2` is requested
+- **THEN** issue 7's title links to `/issues/7`, and no link the page draws names an issue as a parameter
+
+#### Scenario: The panel's route
+- **WHEN** `GET /issues/7/panel` is requested with `HX-Request: true`
+- **THEN** it answers issue 7's panel alone with status 200, followed by the status region's text naming issue 7 and its title
+
+#### Scenario: An issue that is not there
+- **WHEN** `GET /issues/999/panel` is requested and no issue 999 exists, and `GET /issues/abc/panel` is requested
+- **THEN** the first answers a panel saying issue 999 was not found, with status 200, and the second answers status 400 naming the id
+
+#### Scenario: Kept across a list request
+- **WHEN** `/backlog?priority=high` is requested with `HX-Request: true` and `Todos-Issue: 7`
+- **THEN** the list fragment carries issue 7's panel out of band and marks issue 7's row
+
+#### Scenario: Remembered for the view
+- **WHEN** issue 7's panel is requested from Backlog's page with `HX-Request: true` and `Todos-View-Choice: true`, and `/backlog` is then loaded
+- **THEN** Backlog's remembered selection is issue 7, the page's panel holds issue 7, and Today's remembered selection is unchanged
+
+#### Scenario: Not remembered from elsewhere
+- **WHEN** `GET /issues/7/panel` is requested without `Todos-View-Choice`
+- **THEN** no view's remembered selection changes
+
+#### Scenario: The old parameter
+- **WHEN** `/backlog?issue=7` is requested
+- **THEN** it answers status 400 naming `issue`

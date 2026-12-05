@@ -109,7 +109,7 @@ func TestWorkLists(t *testing.T) {
 	if !strings.Contains(s.get("/issues").body, "<h1") || !strings.Contains(between(s.get("/issues").body, "<h1", "</h1>"), "Issues") {
 		t.Error("Issues has no Issues heading")
 	}
-	opened := s.get(fmt.Sprintf("/backlog?issue=%d", backlog.ID)).body
+	opened := s.listWith("/backlog", backlog.ID).body
 	if !strings.Contains(rows(opened)[backlog.ID], "due 2020-01-01") {
 		t.Errorf("row lacks its due date")
 	}
@@ -120,7 +120,7 @@ func TestWorkLists(t *testing.T) {
 			t.Errorf("panel lacks %s", text)
 		}
 	}
-	panel = issuePanelOf(s.get(fmt.Sprintf("/someday?q=maybe&issue=%d", someday.ID)).body)
+	panel = issuePanelOf(s.selectFrom("/someday?q=maybe", someday.ID).body)
 	for _, id := range []int64{backlog.ID, later.ID} {
 		title := must(s.st.GetIssue(ctx, id)).Title
 		if !strings.Contains(panel, fmt.Sprintf(`<span class="issue-panel__issue-id">%d</span> <span class="issue-panel__issue-title">%s</span>`, id, title)) {

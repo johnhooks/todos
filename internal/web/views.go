@@ -98,8 +98,9 @@ func viewAt(path string) (view, bool) {
 }
 
 // returnPath is where to send the browser after an action: the view it came
-// from, filters and all. Anything else, an address elsewhere included, goes to
-// Today, so next is never an open redirect.
+// from, filters and all, or the issue page it came from. Anything else, an
+// address elsewhere or another route under /issues/ included, goes to Today,
+// so next is never an open redirect.
 func returnPath(next string) string {
 	for _, c := range next {
 		if c < ' ' || c == 0x7f {
@@ -110,5 +111,18 @@ func returnPath(next string) string {
 	if _, ok := viewAt(path); ok {
 		return next
 	}
+	if isIssuePage(next) {
+		return next
+	}
 	return "/today"
+}
+
+// isIssuePage reports whether path is an issue's page and nothing more.
+func isIssuePage(path string) bool {
+	id, ok := strings.CutPrefix(path, "/issues/")
+	if !ok {
+		return false
+	}
+	_, err := positiveNumber(id)
+	return err == nil
 }

@@ -238,24 +238,24 @@ func TestBoostedForms(t *testing.T) {
 		}
 	})
 
-	t.Run("Issue links replace the panel and push their address", func(t *testing.T) {
-		// Opened from a list with a child, so the panel has an issue link.
+	t.Run("Issue links select without moving the address", func(t *testing.T) {
+		// Selected on a list with a child, so the panel has an issue link.
 		child := addWork(t, s, store.NewIssue{Title: "child", ParentID: plain.ID})
-		body := s.get(fmt.Sprintf("/backlog?issue=%d", plain.ID)).body
-		want := []string{`hx-boost="true"`, `hx-target="#issue-panel"`, `hx-swap="outerHTML"`, `hx-push-url="true"`, `hx-sync="#issue-panel:replace"`}
-		for _, class := range []string{"issue__title", "issue-panel__issue-link"} {
-			link := regexp.MustCompile(`<a class="` + class + `"[^>]*>`).FindString(body)
-			for _, w := range want {
-				if link == "" || !strings.Contains(link, w) || strings.Contains(link, "Todos-View-Choice") {
-					t.Errorf("%s lacks %s, or saves the view: %s", class, w, link)
+		body := s.get("/backlog").body + s.selectFrom("/backlog", plain.ID).body
+		for _, tt := range []struct {
+			class string
+			id    int64
+		}{{"issue__title", plain.ID}, {"issue-panel__issue-link", child.ID}} {
+			link := regexp.MustCompile(fmt.Sprintf(`<a class="%s" href="/issues/%d"[^>]*>`, tt.class, tt.id)).FindString(body)
+			for _, w := range []string{fmt.Sprintf(`hx-get="/issues/%d/panel"`, tt.id), `hx-target="#issue-panel"`, `hx-swap="outerHTML"`, `hx-sync="#issue-panel:replace"`,
+				`hx-headers="{&#34;Todos-View-Choice&#34;: &#34;true&#34;}"`, fmt.Sprintf(`data-select="%d"`, tt.id)} {
+				if link == "" || !strings.Contains(link, w) || strings.Contains(link, "hx-push-url") || strings.Contains(link, "hx-boost") {
+					t.Errorf("%s lacks %s, or moves the address: %s", tt.class, w, link)
 				}
 			}
 		}
-		if !strings.Contains(body, fmt.Sprintf(`href="/backlog?issue=%d"`, child.ID)) {
-			t.Errorf("no link opening the child")
-		}
 		// The panel's actions swap the list by its id, as no section holds them.
-		_, panel, _ := strings.Cut(body, `<aside class="issue-panel"`)
+		_, panel, _ := strings.Cut(body, `<aside class="issue-panel" id="issue-panel" aria-labelledby="issue-panel-heading" data-selected`)
 		f := form.FindString(panel)
 		for _, w := range []string{`hx-target="#list"`, `hx-sync="#list:replace"`} {
 			if !strings.Contains(f, w) {
@@ -265,14 +265,14 @@ func TestBoostedForms(t *testing.T) {
 	})
 
 	t.Run("Only opt-in forms", func(t *testing.T) {
-		for _, path := range []string{"/today", "/backlog", "/someday", "/issues", "/design", fmt.Sprintf("/backlog?issue=%d", plain.ID)} {
+		for _, path := range []string{"/today", "/backlog", "/someday", "/issues", "/design", fmt.Sprintf("/issues/%d", plain.ID)} {
 			body := s.get(path).body
 			for _, m := range hxAttr.FindAllStringIndex(body, -1) {
 				start := strings.LastIndex(body[:m[0]], "<")
 				tag := body[start:m[0]]
 				confirmLoad := strings.HasPrefix(tag, `<button class="status-menu__choice"`)
 				opener := path == "/design" && strings.HasPrefix(tag, `<button class="design__button"`)
-				issueLink := strings.HasPrefix(tag, `<a class="issue__title"`) || strings.HasPrefix(tag, `<a class="issue-panel__close"`) || strings.HasPrefix(tag, `<a class="issue-panel__issue-link"`)
+				issueLink := strings.HasPrefix(tag, `<a class="issue__title"`) || strings.HasPrefix(tag, `<a class="issue-panel__issue-link"`)
 				filter := strings.HasPrefix(tag, `<a class="filter-sub__value"`) || strings.HasPrefix(tag, `<a class="chip__remove"`) || strings.HasPrefix(tag, `<a class="view-header__reset"`) || strings.HasPrefix(tag, `<a class="display-menu__reverse"`) || strings.HasPrefix(tag, `<a class="switch`) || strings.HasPrefix(tag, `<a class="display-chip`) || strings.HasPrefix(tag, `<a class="display-menu__reset"`)
 				if allowed := strings.HasPrefix(tag, `<form class="issue__form"`) || strings.HasPrefix(tag, `<form class="panel-toggle"`) || tag == "<body" || opener || confirmLoad || filter || issueLink; !allowed {
 					t.Errorf("%s: hx- attribute outside an issue form and the body: %s", path, tag)

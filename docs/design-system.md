@@ -164,7 +164,8 @@ internal/web/
   fill moves nothing, where bold would widen the title and rewrap it. Waiting and the
   people waited on are in the waiting colour; an overdue due date and what blocks
   the issue are in the alert colour; the project carries its colour. The title is a
-  link that opens the issue in the issue panel; the opened issue's row takes the
+  link to the issue's page that, with script, selects the issue in the issue panel
+  instead; the selected issue's row takes the
   selected colour (`issue--opened`, see above) and its title carries `aria-current`. A row shows only the
   properties in effect, short by default (see Display); everything else about the
   issue is in its panel. A doing
@@ -197,8 +198,10 @@ internal/web/
 
 - **Issue panel** (`issuePanel`): one issue whole, an `<aside>` named by its heading,
   under the view header on the list's right, level with the list's top. It is always
-  there unless hidden: it holds the issue the address names, else the list's first
-  issue (`issue-panel--auto`, its row marked), else says there is no issue to show. It
+  there unless hidden: it holds the issue selected on the page, else, on a page load,
+  the view's remembered selection or the list's first issue (`issue-panel--auto`, its
+  row marked), else says there is no issue to show. The bar holds an Open link to the
+  issue's page. It
   is flat: the view's background, a thin line, panel
   corners, no shadow and no transition. A bar on the surface holds Close, which hides
   the panel as the header's toggle does; then a head
@@ -210,11 +213,11 @@ internal/web/
   day beside unpick); then boxes, each under a small-capitals heading, for
   links, notes in full, the parent, the sub-issues and how many are closed, the
   relations (a blocker in the alert colour) and the comments. Parent, sub-issues and
-  relations are links opening that issue in the panel. The boxes are `div`s, so the
+  relations select that issue, as a row's title does. The boxes are `div`s, so the
   list panel stays the page's one `section`. The actions' menus have ids of their own
   (`priority-menu-7-panel`), so they never share one with the row's, and their forms
   swap `#list`, as no section holds them. Hidden, the page draws an empty, `hidden`
-  slot, so an opening has a target. A missing or deleted issue's panel
+  slot, so a selection has a target. A missing or deleted issue's panel
   says so and shows nothing else. Made-up panels draw their actions disabled and their
   issues and links as text.
 
@@ -339,18 +342,29 @@ preference. A page load of the view's bare path redirects to that state, so a vi
 the way it was last left, while any address with a query shows exactly what it names
 and saves nothing, nor does an action's redirect back to the view.
 
-A row's title and the issue panel's issue links push their address too, but target
-the panel (`hx-target="#issue-panel"`, `hx-push-url="true"`,
-`hx-sync="#issue-panel:replace"`) and carry no `Todos-View-Choice`: the opened issue is
-`issue` in the address, kept by every link the view draws, but never saved as the view's
-state. Choosing an issue is a place, so Back returns to the one before.
+**Selecting an issue.** The selected issue is page state, never in the address. A
+row's title and the panel's issue links are links to the issue's page (`/issues/7`),
+so a page without script opens it, carrying `hx-get` to the panel's route
+(`/issues/7/panel`), `hx-target="#issue-panel"`, `hx-sync="#issue-panel:replace"`, no
+push, `Todos-View-Choice`, and `data-select` with the id. The route answers the panel
+alone and the status text ("Issue 7, Draft the plan"), its heading taking focus; its
+actions return to the page it was asked from (`HX-Current-URL`). The address, the
+history, the list and the header do not move. A choice made on a view's page is
+remembered for that view (the preference `selected:/backlog`), so a page load comes back
+on it while it exists, even once it has left the list. The `todos` extension marks the
+chosen row at once from `data-select` and puts the mark back if no answer comes, marks
+the panel `data-waiting` if the answer is still out after 150 ms, which the stylesheet
+dims without motion, and sends the selected issue as `Todos-Issue` with every request.
+The live panel names it in `data-selected` only when it was selected on the page, so
+after a page load nothing is sent, and a list fragment draws its panel on the issue the
+header names.
 
 The issue panel's toggle, in the header beside Filter and Display and as the panel's
 Close, is a form (`panel-toggle`) posting `state` and `next` to `POST /panel`, as
 an action does, since it writes: hidden or shown is one preference for every view. It
-swaps `#list` and the answer brings the header and the panel out of band. Hiding
-returns to the view without `issue`, pushing that address, since an issue the address
-names is shown even while the panel is hidden. The toggle is marked (`tool--on`, the
+swaps `#list` and the answer brings the header and the panel out of band. An issue
+selected on the page stays shown while hidden; a page load draws no panel. The toggle
+is marked (`tool--on`, the
 outline and icon in full) while the panel shows, and named by what it does.
 
 **Fragments.** A list panel is one component (`todayPanel`, `workListPanel`), a single
@@ -560,15 +574,19 @@ unescaped before it is split, since a form sends a comma escaped, so a label who
 name holds a comma cannot be filtered on. Made-up headers draw their controls disabled
 and their values and chips as text, never links.
 
-**The issue panel's answer.** A request whose `HX-Target` is `issue-panel` (an
-issue chosen) is answered with the panel, its heading carrying `autofocus`,
-then the list panel and the view header with `hx-swap-oob="true"` and no focus, then
-the status text ("Issue 7, Draft the plan"). The list and header
-are drawn again because their links and the actions' `next` were drawn before the
-opening and name the issue opened then; a pick from a stale row would close the
-panel. The list's height does not change, so the page keeps its scroll. Every list
-fragment carries the panel out of band as well, so a pick, a status or priority
-change or a filter refreshes it with the list.
+**The issue panel in a list fragment.** Every list fragment carries the panel out of
+band, so a pick, a status or priority change or a filter refreshes it with the list, on
+the issue `Todos-Issue` names.
+
+**The issue page.** `GET /issues/7` is the issue whole at an address of its own, the
+one to share: the shell with no view current, and a `section#issue` drawn by the
+panel's parts (`issueBody`), the title as the page's `h1`, without Close or the toggle.
+Its actions are a third placement of a row's: menus named for the page
+(`priority-menu-7-page`), forms targeting `#issue`, and `next` the page's address, which
+`returnPath` accepts (an issue page and nothing more under `/issues/`). A request htmx
+made answers the section alone, focused and announced, as a list fragment is; the
+confirm dialog targets `#issue` when it returns to an issue page. Its parent,
+sub-issues and relations link to their pages.
 
 **Display.** The Display button opens a popover of labelled rows, the label muted
 on the left and its controls on the right, in sections divided by a thin line:
@@ -637,7 +655,7 @@ puts its header, the issue panel and its list panel in a `view` grid: the header
 it, then the list and, while the panel shows, a second column `--panel-width` wide
 holding the panel level with the list's top, sticky so it stays in sight as the list
 scrolls and scrolling on its own when taller than the window. The list keeps
-`--column-width` at least. At shell widths of 1000px or less a chosen issue's panel
+`--column-width` at least. At shell widths of 1000px or less a selected issue's panel
 takes the width between the header and the list, Close first, and scrolls with the
 page; the list's first issue (`issue-panel--auto`) is not drawn there, so the list
 stays at the top, and neither is the header's toggle, which would have nothing to

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -14,18 +15,21 @@ import (
 	"todos/internal/store"
 )
 
-// panelData is the issue panel: one issue whole, beside its view's list. It
-// is always there unless hidden, holding the issue the address names or, with
-// none named, the list's first; hidden, it is the empty slot an opening swaps.
+// panelData is the issue panel: one issue whole, beside its view's list, or
+// the issue page's content. Beside a list it is always there unless hidden,
+// holding the issue selected on the page, else the view's remembered one,
+// else the list's first; hidden, it is the empty slot a selection swaps.
 type panelData struct {
 	ID int64
 	// Missing says the issue does not exist, and Deleted that it is deleted;
 	// either draws only that, and Close. Empty is the panel of a list with no
 	// issue to show.
 	Missing, Deleted, Empty bool
-	// Auto is the panel showing the list's first issue because the address
-	// names none; a phone leaves it out, as it would push the list down.
-	Auto bool
+	// Auto is the panel a page load draws, the remembered issue or the list's
+	// first, not one chosen on the page; a phone leaves it out, as it would
+	// push the list down. Selected is one chosen on the page, which the
+	// extension names on every request so list swaps keep it.
+	Auto, Selected bool
 	// Row is the issue's actions as its row draws them, placed in the panel.
 	Row        issueRow
 	Title      string
@@ -45,12 +49,13 @@ type panelData struct {
 	PickedSince string
 	// Close hides the panel, as the header's toggle does.
 	Close panelToggle
-	// Live is the page's own panel, with the id an opening targets; Inert
+	// Live is the page's own panel, with the id a selection targets; Inert
 	// draws it from made-up data with nothing linked. Fragment is the panel
 	// answered alone, whose heading takes focus.
 	Live, Inert, Fragment bool
-	// OOB carries the panel out of band in a list fragment.
-	OOB bool
+	// OOB carries the panel out of band in a list fragment. Page draws the
+	// issue page's content instead of the panel beside a list.
+	OOB, Page bool
 }
 
 // Shown reports whether the panel is drawn: an issue, found or not, or the
@@ -104,23 +109,23 @@ func (pr panelProperty) class() string {
 }
 
 // panelIssue is another issue the panel names: its parent, a sub-issue or a
-// relation, linked to open it in the panel.
+// relation, linked to its page and, beside a list, selecting it.
 type panelIssue struct {
 	ID     int64
 	Title  string
 	Status store.Status
-	Href   string
 }
 
 type panelComment struct {
 	Body, When string
 }
 
-// newPanel is d whole on now's day, its issue links opening in f's view.
-func newPanel(d store.IssueDetail, now time.Time, color store.ProjectColor, f filterSet, ret string) panelData {
-	p := panelData{ID: d.ID, Title: d.Title, Status: d.Status, Priority: d.Priority, Notes: d.Notes, Close: hideToggle(f), Live: true}
+// newPanel is d whole on now's day, its actions returning to ret and placed
+// in the panel or, for the issue page, the page.
+func newPanel(d store.IssueDetail, now time.Time, color store.ProjectColor, ret string, place string) panelData {
+	p := panelData{ID: d.ID, Title: d.Title, Status: d.Status, Priority: d.Priority, Notes: d.Notes, Close: hideToggle(ret), Live: true, Page: place == placePage}
 	p.Row = newIssueRow(d, now, color, func(string) bool { return false })
-	p.Row.Return, p.Row.InPanel = ret, true
+	p.Row.Return, p.Row.Place = ret, place
 	p.Properties = panelProperties(d, now, color)
 	if d.TodaySince != "" && d.TodaySince < now.Format(time.DateOnly) {
 		p.PickedSince = d.TodaySince
@@ -133,7 +138,7 @@ func newPanel(d store.IssueDetail, now time.Time, color store.ProjectColor, f fi
 		p.Links = append(p.Links, lr)
 	}
 	named := func(id int64, title string, status store.Status) panelIssue {
-		return panelIssue{ID: id, Title: title, Status: status, Href: f.opened(id)}
+		return panelIssue{ID: id, Title: title, Status: status}
 	}
 	if d.Parent != nil && d.Parent.DeletedAt.IsZero() {
 		pi := named(d.Parent.ID, d.Parent.Title, d.Parent.Status)
@@ -232,37 +237,64 @@ func doingTime(d time.Duration) string {
 	return fmt.Sprintf("%dh %dm", m/60, m%60)
 }
 
-// panel reads issue id whole for the view's panel. An issue that does not
-// exist or is deleted is a panel saying so, not an error: the address may be
-// old.
-func (p *pages) panel(ctx context.Context, id int64, f filterSet, ret string) (panelData, error) {
+// panel reads issue id whole for a view's panel, its actions returning to
+// ret. An issue that does not exist or is deleted is a panel saying so, not
+// an error: a selection or a remembered one may be old.
+func (p *pages) panel(ctx context.Context, id int64, ret string) (panelData, error) {
 	d, err := p.svc.GetIssue(ctx, id)
 	if errors.Is(err, errs.IssueNotFound) {
-		return panelData{ID: id, Missing: true, Close: hideToggle(f), Live: true}, nil
+		return panelData{ID: id, Missing: true, Close: hideToggle(ret), Live: true}, nil
 	}
 	if err != nil {
 		return panelData{}, err
 	}
 	if !d.DeletedAt.IsZero() {
-		return panelData{ID: id, Deleted: true, Close: hideToggle(f), Live: true}, nil
+		return panelData{ID: id, Deleted: true, Close: hideToggle(ret), Live: true}, nil
 	}
-	var color store.ProjectColor
-	if d.ProjectID != 0 {
-		proj, err := p.svc.GetProject(ctx, d.ProjectID)
-		if err != nil && !errors.Is(err, errs.ProjectNotFound) {
-			return panelData{}, err
-		}
-		color = proj.Color
+	color, err := p.projectColor(ctx, d.ProjectID)
+	if err != nil {
+		return panelData{}, err
 	}
-	return newPanel(d, p.now(), color, f, ret), nil
+	return newPanel(d, p.now(), color, ret, placePanel), nil
 }
 
-// viewPanel is the panel a view draws beside rows: the issue the address
-// names, shown even while the panel is hidden, since choosing it is asking
-// for it; else, unless hidden, the first row's issue, or that there is none.
-func (p *pages) viewPanel(ctx context.Context, f filterSet, rows []issueRow, ret string) (panelData, error) {
-	if f.Issue != 0 {
-		return p.panel(ctx, f.Issue, f, ret)
+// projectColor is project id's colour, none for no project or one purged.
+func (p *pages) projectColor(ctx context.Context, id int64) (store.ProjectColor, error) {
+	if id == 0 {
+		return "", nil
+	}
+	proj, err := p.svc.GetProject(ctx, id)
+	if err != nil && !errors.Is(err, errs.ProjectNotFound) {
+		return "", err
+	}
+	return proj.Color, nil
+}
+
+// selectedHeader names the issue selected on the page, which the extension
+// sends with every request; 0 when it names none or is malformed, since it
+// only chooses what to draw.
+const selectedHeader = "Todos-Issue"
+
+func selectedIssue(r *http.Request) int64 {
+	id, err := positiveNumber(r.Header.Get(selectedHeader))
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
+// selectionKey is the preference holding a view's remembered selection.
+func selectionKey(at view) string { return "selected:" + at.Path }
+
+// viewPanel is the panel a view draws beside rows: the issue selected on the
+// page, shown even while the panel is hidden, since choosing it asked for it;
+// else, unless hidden, the view's remembered issue while it exists, the
+// first row's issue, or that there is none.
+func (p *pages) viewPanel(ctx context.Context, r *http.Request, at view, rows []issueRow, ret string) (panelData, error) {
+	if id := selectedIssue(r); id != 0 {
+		d, err := p.panel(ctx, id, ret)
+		d.Selected = true
+		return d, err
 	}
 	hidden, err := p.panelHidden(ctx)
 	switch {
@@ -270,12 +302,69 @@ func (p *pages) viewPanel(ctx context.Context, f filterSet, rows []issueRow, ret
 		return panelData{}, err
 	case hidden:
 		return panelData{Live: true}, nil
-	case len(rows) == 0:
-		return panelData{Empty: true, Auto: true, Close: hideToggle(f), Live: true}, nil
 	}
-	d, err := p.panel(ctx, rows[0].ID, f, ret)
+	if v, ok, err := p.prefs.Preference(ctx, selectionKey(at)); err != nil {
+		return panelData{}, err
+	} else if id, e := positiveNumber(v); ok && e == nil {
+		d, err := p.panel(ctx, id, ret)
+		if err != nil || !d.Missing && !d.Deleted {
+			d.Auto = true
+			return d, err
+		}
+	}
+	if len(rows) == 0 {
+		return panelData{Empty: true, Auto: true, Close: hideToggle(ret), Live: true}, nil
+	}
+	d, err := p.panel(ctx, rows[0].ID, ret)
 	d.Auto = true
 	return d, err
+}
+
+// selectIssue answers a selection: the issue's panel alone and the status
+// text. Its actions return to the page it was asked from. A choice made on a
+// view's page is remembered for that view.
+func (p *pages) selectIssue(w http.ResponseWriter, r *http.Request) {
+	id, ok := issueID(w, r)
+	if !ok {
+		return
+	}
+	ret := currentAddress(r)
+	d, err := p.panel(r.Context(), id, ret)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	d.Selected, d.Fragment = true, true
+	p.rememberSelection(r, id)
+	render(w, r, http.StatusOK, issuePanelFragment(d))
+}
+
+// currentAddress is the page the request was made from, where an action in
+// its answer returns: htmx names it, and returnPath keeps it to our pages.
+func currentAddress(r *http.Request) string {
+	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	if err != nil {
+		return returnPath("")
+	}
+	return returnPath(u.RequestURI())
+}
+
+// rememberSelection saves id as the selection of the view the request came
+// from, only for a choice htmx made on a view's page, as remember saves a
+// view's state. A failed write is the store's to log.
+func (p *pages) rememberSelection(r *http.Request, id int64) {
+	if !fragmentRequest(r) || r.Header.Get("Todos-View-Choice") != "true" {
+		return
+	}
+	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	if err != nil {
+		return
+	}
+	at, ok := viewAt(u.Path)
+	if !ok {
+		return
+	}
+	_ = p.prefs.SetPreference(r.Context(), selectionKey(at), strconv.FormatInt(id, 10))
 }
 
 // panelKey is the preference that hides the panel on every view.
@@ -287,13 +376,10 @@ func (p *pages) panelHidden(ctx context.Context) (bool, error) {
 }
 
 // panelToggle is the form that hides or shows the panel, in the header and,
-// as Close, in the panel. Next is where it returns: hiding drops the issue
-// the address names, which would show the panel still, and so pushes the new
-// address.
+// as Close, in the panel. Next is the view it returns to.
 type panelToggle struct {
 	Hide bool
 	Next string
-	Push bool
 }
 
 // name says what the toggle does.
@@ -304,9 +390,7 @@ func (t panelToggle) name() string {
 	return "Show the issue panel"
 }
 
-func hideToggle(f filterSet) panelToggle {
-	return panelToggle{Hide: true, Next: f.closed(), Push: f.Issue != 0}
-}
+func hideToggle(next string) panelToggle { return panelToggle{Hide: true, Next: next} }
 
 // panelToolClass marks the header's toggle while the panel shows, as a set
 // Filter or Display is marked.
@@ -318,9 +402,9 @@ func panelToolClass(t panelToggle) string {
 }
 
 // toggleFor is the header's toggle for a panel that is shown or hidden.
-func toggleFor(f filterSet, panel panelData, ret string) panelToggle {
+func toggleFor(panel panelData, ret string) panelToggle {
 	if panel.Shown() {
-		return hideToggle(f)
+		return hideToggle(ret)
 	}
 	return panelToggle{Next: ret}
 }
@@ -342,14 +426,6 @@ func (p *pages) setPanel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, returnPath(r.PostFormValue("next")), http.StatusSeeOther)
-}
-
-// panelRequest reports whether htmx asked for the panel, as an issue link and
-// Close do. The answer is the panel, with the list and the header out of band:
-// links drawn before the opening name the issue opened then, so they are drawn
-// again with the one opened now.
-func panelRequest(r *http.Request) bool {
-	return fragmentRequest(r) && r.Header.Get("HX-Target") == "issue-panel"
 }
 
 // outOfBand is d carried in a list fragment, so a pick, a status or priority

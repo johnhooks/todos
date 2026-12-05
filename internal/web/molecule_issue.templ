@@ -3,7 +3,12 @@ package web
 import "strconv"
 
 templ issue(row issueRow) {
-	<li class={ "issue", templ.KV("issue--opened", row.Opened) }>
+	<li
+		class={ "issue", templ.KV("issue--opened", row.Opened) }
+		if row.Selectable && !row.Inert {
+			data-issue={ strconv.FormatInt(row.ID, 10) }
+		}
+	>
 		if row.Inert {
 			if !row.HidePriority {
 				@priority(row.Priority)
@@ -24,14 +29,14 @@ templ issue(row issueRow) {
 		if !row.HideID {
 			<span class="issue__id">{ strconv.FormatInt(row.ID, 10) }</span>
 		}
-		if row.Open != "" && !row.Inert {
+		if row.Selectable && !row.Inert {
 			<a
 				class="issue__title"
-				href={ templ.SafeURL(row.Open) }
+				href={ templ.SafeURL(issuePath(row.ID)) }
 				if row.Opened {
 					aria-current="true"
 				}
-				{ panelLink()... }
+				{ selectLink(row.ID)... }
 			>{ row.Title }</a>
 		} else {
 			<span class="issue__title">{ row.Title }</span>

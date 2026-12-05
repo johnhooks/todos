@@ -28,10 +28,8 @@ type todayData struct {
 	// Live is the page's own panel, which a dialog's form can name as its
 	// target; the design page and experiments draw several, so none has the id.
 	Live bool
-	// Panel is the issue opened beside the list, or the empty slot.
+	// Panel is the issue beside the list, or the empty slot.
 	Panel panelData
-	// OOB carries the list out of band, in the answer to an opening.
-	OOB bool
 }
 
 // Bar is Today's bar: its name, the day and how many are picked.
@@ -81,34 +79,48 @@ type issueRow struct {
 	// HideID, HideStatus and HidePriority leave out a part whose property is
 	// off, so a row the design page makes up shows them all.
 	HideID, HideStatus, HidePriority bool
-	// Open is the view with this issue opened in the panel, which the title
-	// links to; Opened marks the row whose issue the panel holds.
-	Open   string
-	Opened bool
-	// InPanel draws the actions in the issue panel, beside the row's own.
-	InPanel bool
+	// Selectable makes the title select the issue on a view's page, and link
+	// to its page without script; Opened marks the row whose issue the panel
+	// holds.
+	Selectable, Opened bool
+	// Place draws the actions in the issue panel or on the issue page instead
+	// of the row.
+	Place string
 }
 
-// priorityMenuID and statusMenuID name the row's menus; the panel's copy of
-// a row's actions has its own, so the two never share an id.
-func (r issueRow) priorityMenuID() string { return priorityMenuID(r.ID) + r.place() }
-func (r issueRow) statusMenuID() string   { return statusMenuID(r.ID) + r.place() }
+// Where a row's actions are drawn besides the row itself.
+const (
+	placePanel = "panel"
+	placePage  = "page"
+)
 
-func (r issueRow) place() string {
-	if r.InPanel {
-		return "-panel"
+// priorityMenuID and statusMenuID name the row's menus; the panel's and the
+// issue page's copies have their own, so none shares an id.
+func (r issueRow) priorityMenuID() string { return priorityMenuID(r.ID) + r.suffix() }
+func (r issueRow) statusMenuID() string   { return statusMenuID(r.ID) + r.suffix() }
+
+func (r issueRow) suffix() string {
+	if r.Place != "" {
+		return "-" + r.Place
 	}
 	return ""
 }
 
-// target is what an action's answer replaces: the row's own list panel, or,
-// from the issue panel, which no section holds, the list by its id.
+// target is what an action's answer replaces: the row's own list panel; from
+// the issue panel, which no section holds, the list by its id; and on the
+// issue page, the page's issue.
 func (r issueRow) target() string {
-	if r.InPanel {
+	switch r.Place {
+	case placePanel:
 		return "#list"
+	case placePage:
+		return "#issue"
 	}
 	return "closest section"
 }
+
+// issuePath is an issue's page.
+func issuePath(id int64) string { return "/issues/" + strconv.FormatInt(id, 10) }
 
 // detail is one of a row's details. Kind marks it waiting or alert, and a
 // project's detail carries the project's colour.
@@ -177,16 +189,16 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range data.Issues {
 		data.Issues[i].Return = r.URL.RequestURI()
-		data.Issues[i].Open = f.opened(data.Issues[i].ID)
+		data.Issues[i].Selectable = true
 	}
-	if data.Panel, err = p.viewPanel(r.Context(), f, append(data.doing(), data.next()...), r.URL.RequestURI()); err != nil {
+	if data.Panel, err = p.viewPanel(r.Context(), r, at, append(data.doing(), data.next()...), r.URL.RequestURI()); err != nil {
 		fail(w, r, err)
 		return
 	}
 	for i := range data.Issues {
 		data.Issues[i].Opened = data.Issues[i].ID == data.Panel.ID
 	}
-	data.Header.Panel = toggleFor(f, data.Panel, r.URL.RequestURI())
+	data.Header.Panel = toggleFor(data.Panel, r.URL.RequestURI())
 	closed, err := p.svc.ListIssues(r.Context(), f.closedToday(data.Day))
 	if err != nil {
 		fail(w, r, err)
@@ -195,15 +207,11 @@ func (p *pages) today(w http.ResponseWriter, r *http.Request) {
 	for _, is := range closed.Items {
 		data.Closed = append(data.Closed, closedRow{ID: is.ID, Title: is.Title, Status: is.Status})
 	}
-	switch {
-	case panelRequest(r):
-		data.Panel.Fragment, data.OOB = true, true
-		render(w, r, http.StatusOK, todayPanelAnswer(data))
-	case fragmentRequest(r):
+	if fragmentRequest(r) {
 		render(w, r, http.StatusOK, todayFragment(data))
-	default:
-		render(w, r, http.StatusOK, todayPage(data))
+		return
 	}
+	render(w, r, http.StatusOK, todayPage(data))
 }
 
 // newIssueRow is d as a row on now's day with only the parts and details shows

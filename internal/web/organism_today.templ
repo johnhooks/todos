@@ -14,9 +14,6 @@ templ todayPanel(d todayData, wide, fragment bool) {
 		if d.Live {
 			id="list"
 		}
-		if d.OOB {
-			hx-swap-oob="true"
-		}
 		class={ "today", templ.KV("today--wide",wide) }
 		tabindex="-1"
 		autofocus?={ fragment }
