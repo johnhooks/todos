@@ -92,8 +92,8 @@ func TestTodayOrdering(t *testing.T) {
 	nextSooner := pick("next sooner", store.StatusOpen, store.PriorityLow, "2026-12-05")
 
 	body := s.get("/today?order=due").body
-	doing := between(body, `<h2 class="today__heading">Doing</h2>`, `</ol>`)
-	next := between(body, `<h2 class="today__heading">Next</h2>`, `</ol>`)
+	doing := between(body, `<h2 class="issue-group__heading">Doing</h2>`, `</ol>`)
+	next := between(body, `<h2 class="issue-group__heading">Next</h2>`, `</ol>`)
 	if got := inRows(doing); !slices.Equal(got, []int64{doingSooner, doingLater}) {
 		t.Errorf("Doing lists %v", got)
 	}
@@ -156,7 +156,8 @@ var (
 
 func orderingOf(t *testing.T, body string) orderingRow {
 	t.Helper()
-	menu := between(body, `<div class="display-menu`, `<section`)
+	// From the Ordering row, so a Grouping row above it is not read as one.
+	menu := between(body, `<span class="display-menu__label">Ordering</span>`, `<section`)
 	r := orderingRow{Links: map[string]string{}}
 	if m := fieldButton.FindStringSubmatch(menu); m != nil {
 		r.Field = strings.TrimSpace(html.UnescapeString(m[1]))

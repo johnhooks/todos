@@ -121,6 +121,10 @@ templ designPage(d designData) {
 					@stage("frame") {
 						@viewHeader(d.Display, false)
 					}
+					<h3 class="design__label">Display popover, grouped</h3>
+					@stage("frame") {
+						@viewHeader(d.GroupDisplay, false)
+					}
 					<h3 class="design__label">Row</h3>
 					@stage("view") {
 						<ul class="design__rows">
@@ -136,6 +140,7 @@ templ designPage(d designData) {
 				<h3 class="design__label">Work lists</h3>
 				@workLists(d)
 				@stage("frame") {
+					@workListPanel(d.Grouped, false, false)
 					@today(d.Picked)
 					@today(d.Doing)
 					@today(d.Empty)

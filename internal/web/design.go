@@ -29,8 +29,12 @@ type designData struct {
 	// Filters is a header with its menu open and chips naming a deleted and
 	// a missing project.
 	Filters headerData
-	// Display is a header ordered by due date with its Display popover open.
-	Display headerData
+	// Display is a header ordered by due date with its Display popover open,
+	// and GroupDisplay a grouped Backlog's, with its Grouping row.
+	Display      headerData
+	GroupDisplay headerData
+	// Grouped is a Backlog grouped by project.
+	Grouped workListData
 	Empty   todayData
 	// Panel is an issue panel with every section filled, and EmptyPanel one
 	// with nothing but its title and status.
@@ -166,20 +170,21 @@ func (p *pages) designData() designData {
 	now := p.now()
 	today := now.Format(time.DateOnly)
 	data := designData{
-		Roles:       palette,
-		Tokens:      tokens,
-		Priorities:  []store.Priority{store.PriorityNone, store.PriorityUrgent, store.PriorityHigh, store.PriorityMedium, store.PriorityLow},
-		Colors:      store.ProjectColors(),
-		Day:         today,
-		Picked:      todayData{Day: today},
-		Doing:       todayData{Day: today, Header: todayHeader(today)},
-		Filters:     designHeader("/backlog", "priority=urgent,high&project=1,2,9", "priority"),
-		Display:     designDisplay("/issues", "order=due", true),
-		Empty:       todayData{Day: today},
-		Problem:     problemData{Title: "Not found", Message: "Nothing is at /example."},
-		Notice:      noticeData{Title: "Could not reach the server", Message: "The change was not sent. The issue may not have been updated.", Retry: true, Open: true},
-		Confirm:     madeUpConfirm(true),
-		Experiments: p.experiments,
+		Roles:        palette,
+		Tokens:       tokens,
+		Priorities:   []store.Priority{store.PriorityNone, store.PriorityUrgent, store.PriorityHigh, store.PriorityMedium, store.PriorityLow},
+		Colors:       store.ProjectColors(),
+		Day:          today,
+		Picked:       todayData{Day: today},
+		Doing:        todayData{Day: today, Header: todayHeader(today)},
+		Filters:      designHeader("/backlog", "priority=urgent,high&project=1,2,9", "priority"),
+		Display:      designDisplay("/issues", "order=due", true),
+		GroupDisplay: designDisplay("/backlog", "group=project", true),
+		Empty:        todayData{Day: today},
+		Problem:      problemData{Title: "Not found", Message: "Nothing is at /example."},
+		Notice:       noticeData{Title: "Could not reach the server", Message: "The change was not sent. The issue may not have been updated.", Retry: true, Open: true},
+		Confirm:      madeUpConfirm(true),
+		Experiments:  p.experiments,
 	}
 	// The variations draw every state a row can be in, so they show every
 	// property; the day's list shows Today's defaults, as Today draws it.
@@ -209,7 +214,18 @@ func (p *pages) designData() designData {
 			rows[i].Inert = true
 		}
 	}
+	// After the rows are inert, as its groups hold copies of them.
+	data.Grouped = madeUpGrouped(now, data.Picked.Issues)
 	return data
+}
+
+// madeUpGrouped is a Backlog grouped by project, from the day's made-up
+// rows grouped by the real grouping.
+func madeUpGrouped(now time.Time, rows []issueRow) workListData {
+	g, _ := groupingAt("project")
+	d := workListData{Path: "/backlog", Title: "Backlog", Header: designHeader("/backlog", "group=project", ""), Page: 1, TotalPages: 1, Total: len(rows), Issues: rows}
+	d.Groups = group(g, rows, picks(now), now.Format(time.DateOnly))
+	return d
 }
 
 // madeUpPanels are a full issue panel and an empty one, drawn inert from

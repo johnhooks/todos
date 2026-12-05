@@ -20,9 +20,9 @@ templ todayPanel(d todayData, wide, fragment bool) {
 	>
 		@bar(barData{Count: d.Bar().Count})
 		if doing := d.doing(); len(doing) > 0 {
-			@todayGroup("Doing", doing)
+			@groupOfIssues("Doing", "", doing)
 			if next := d.next(); len(next) > 0 {
-				@todayGroup("Next", next)
+				@groupOfIssues("Next", "", next)
 			}
 		} else if len(d.Issues) > 0 {
 			<ol class="today__list">
@@ -77,10 +77,17 @@ templ todayFragment(d todayData) {
 	@clearModal()
 }
 
-templ todayGroup(heading string, rows []issueRow) {
-	<div class="today__group">
-		<h2 class="today__heading">{ heading }</h2>
-		<ol class="today__list">
+// groupOfIssues is one group of rows under a heading, Today's Doing and Next
+// and a grouped work list's groups alike; a work list's heading says how many
+// it holds.
+templ groupOfIssues(heading, count string, rows []issueRow) {
+	<div class="issue-group">
+		if count == "" {
+			<h2 class="issue-group__heading">{ heading }</h2>
+		} else {
+			<h2 class="issue-group__heading"><span class="issue-group__name">{ heading }</span><span class="issue-group__count">{ count }</span></h2>
+		}
+		<ol class="issue-group__list">
 			for _, row := range rows {
 				@issue(row)
 			}

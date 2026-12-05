@@ -84,8 +84,11 @@ type issueRow struct {
 	// holds.
 	Selectable, Opened bool
 	// Place draws the actions in the issue panel or on the issue page instead
-	// of the row.
+	// of the row. Copy counts a row's earlier copies in a grouped list, where
+	// an issue under two labels is listed twice, so each copy's menus have ids
+	// of their own.
 	Place string
+	Copy  int
 }
 
 // Where a row's actions are drawn besides the row itself.
@@ -100,10 +103,14 @@ func (r issueRow) priorityMenuID() string { return priorityMenuID(r.ID) + r.suff
 func (r issueRow) statusMenuID() string   { return statusMenuID(r.ID) + r.suffix() }
 
 func (r issueRow) suffix() string {
+	s := ""
 	if r.Place != "" {
-		return "-" + r.Place
+		s = "-" + r.Place
 	}
-	return ""
+	if r.Copy > 0 {
+		s += "-" + strconv.Itoa(r.Copy+1)
+	}
+	return s
 }
 
 // target is what an action's answer replaces: the row's own list panel; from

@@ -19,6 +19,9 @@ type workListData struct {
 	Issues                  []issueRow
 	Page, TotalPages, Total int
 	Prev, Next, First       string
+	// Groups is a grouped list's groups, which offers no paging; nil when the
+	// list is not grouped.
+	Groups []issueGroup
 	// Live is the page's own panel; see todayData.
 	Live bool
 	// Panel is the issue beside the list, or the empty slot.
@@ -70,12 +73,14 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, f.pageURL(last), http.StatusFound)
 		return
 	}
-	d.First = f.pageURL(1)
-	if d.Page > 1 {
-		d.Prev = f.pageURL(d.Page - 1)
-	}
-	if d.Page < d.TotalPages {
-		d.Next = f.pageURL(d.Page + 1)
+	if f.Group == "" {
+		d.First = f.pageURL(1)
+		if d.Page > 1 {
+			d.Prev = f.pageURL(d.Page - 1)
+		}
+		if d.Page < d.TotalPages {
+			d.Next = f.pageURL(d.Page + 1)
+		}
 	}
 	options, err := p.filterOptions(r.Context(), f)
 	if err != nil {
@@ -84,6 +89,7 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Header = f.header(at.Name, "", options)
 	colors := map[int64]store.ProjectColor{}
+	var details []store.IssueDetail
 	for _, is := range found.Items {
 		whole, e := p.svc.GetIssue(r.Context(), is.ID)
 		if errors.Is(e, errs.IssueNotFound) {
@@ -112,13 +118,27 @@ func (p *pages) workList(w http.ResponseWriter, r *http.Request) {
 		row.Return = r.URL.RequestURI()
 		row.Selectable = true
 		d.Issues = append(d.Issues, row)
+		details = append(details, whole)
 	}
-	if d.Panel, err = p.viewPanel(r.Context(), r, at, d.Issues, r.URL.RequestURI()); err != nil {
+	drawn := d.Issues
+	if g, ok := groupingAt(f.Group); ok {
+		d.Groups = group(g, d.Issues, details, day)
+		drawn = nil
+		for _, gr := range d.Groups {
+			drawn = append(drawn, gr.Rows...)
+		}
+	}
+	if d.Panel, err = p.viewPanel(r.Context(), r, at, drawn, r.URL.RequestURI()); err != nil {
 		fail(w, r, err)
 		return
 	}
 	for i := range d.Issues {
 		d.Issues[i].Opened = d.Issues[i].ID == d.Panel.ID
+	}
+	for _, gr := range d.Groups {
+		for i := range gr.Rows {
+			gr.Rows[i].Opened = gr.Rows[i].ID == d.Panel.ID
+		}
 	}
 	d.Header.Panel = toggleFor(d.Panel, r.URL.RequestURI())
 	if fragmentRequest(r) {

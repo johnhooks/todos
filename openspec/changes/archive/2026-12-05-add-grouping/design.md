@@ -17,7 +17,7 @@ After `add-display-properties`, the Display popover has sections (Ordering, the 
 
 ### Grouping is decided in the handler, not the store
 
-The store sorts by one field and pages; it has no notion of groups, and an issue under several labels or people would need a join that repeats rows. The handler reads every match in the ordering in effect, reads each issue whole as it already does, and puts each row under the group keys its issue gives (its priority, project, each label, each person it waits on or, under the other grouping, is owed to, its due bucket on the server's day). Groups are then sorted by the table's fixed order, so the ordering in effect survives within each group. The total is the store's count, which counts each issue once.
+The store sorts by one field and pages; it has no notion of groups, and an issue under several labels or people would need a join that repeats rows. The handler reads every match in the ordering in effect, reads each issue whole as it already does, and puts each row under the group keys its issue gives (its priority, project, each label, each person it is owed to, its due bucket on the server's day). Groups are then sorted by the table's fixed order, so the ordering in effect survives within each group. The total is the store's count, which counts each issue once.
 
 ### No paging when grouped, and `page` refused
 
@@ -34,7 +34,7 @@ The display's Reset leaves out `group` with the other display parameters, and th
 ## Risks / Trade-offs
 
 - [A grouped Backlog reads every issue whole] → one detail read per match, as the paged lists do per row; on a local SQLite file this is milliseconds per issue, and a backlog of hundreds stays well under a second. If it grows past that, the store can return the parts a row needs in the list read.
-- [An issue listed twice] → under a label, Waiting on or Owed to grouping an issue with two labels or two people in that role shows twice; the total counts it once and each group's count counts its own rows, as Linear does.
+- [An issue listed twice] → under a label or Owed to grouping an issue with two labels or owed to two people shows twice; the total counts it once and each group's count counts its own rows, as Linear does.
 
 ## Tests
 

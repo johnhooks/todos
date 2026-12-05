@@ -190,7 +190,9 @@ internal/web/
   a muted message saying nothing is picked; the error panel sits on the view, since
   its message is muted. When any pick is doing, Today's rows fall into two groups,
   Doing and Next, each under a heading on the surface, in the text colour since muted
-  text does not read there; with nothing doing there are no headings. Under the picks,
+  text does not read there; with nothing doing there are no headings. A group is one
+  shared part (`groupOfIssues`, the `issue-group` block): a heading and its rows, the
+  heading carrying a count in normal weight on a grouped work list and none on Today. Under the picks,
   what was done or dropped today, picked or not, is a fold (`doneToday`, a native
   `details`) headed "Done and dropped" and its count, folded when drawn: one line an
   issue, its status glyph as a mark, its id and its title, muted on the view, with
@@ -590,8 +592,11 @@ sub-issues and relations link to their pages.
 
 **Display.** The Display button opens a popover of labelled rows, the label muted
 on the left and its controls on the right, in sections divided by a thin line:
-Ordering, the toggles, and Display properties; grouping would be another section, not a
-new button. The Ordering row holds an arrow link, up for `asc` and
+Grouping and Ordering, the toggles, and Display properties. On Backlog and Someday a
+Grouping row comes first: a field button naming the grouping in effect ("No grouping",
+Priority, Project, Label, Owed to, Due date, from `grouping.go`) that opens its list as
+Ordering's does, each choice a link setting `group` or leaving it out. There is no
+Waiting on grouping, as neither view lists a waiting issue. The Ordering row holds an arrow link, up for `asc` and
 down for `desc`, that reverses the direction, and a field button naming the field in
 effect that opens the list of fields (`display.go`), a popover nested in the Display
 popover and drawn as a filter's submenu, below its button. A field links to its own
@@ -629,7 +634,14 @@ The `workListPanel` organism uses the existing issue row. Notes, links and what 
 issue blocks are in its issue panel, and on its row while their properties are shown;
 Someday offers no mutation or cascade controls. Backlog membership is live,
 open, unsnoozed and unpicked. The pages show 30 matches at a time; Today still
-shows every pick with Doing and Next grouping.
+shows every pick with Doing and Next grouping. Grouped, Backlog and Someday list every
+match at once under their groups and offer no paging, so `page` beside `group` is
+refused; groups come in a fixed order per field (priorities urgent to none, names
+alphabetically then none, due as Overdue, Today, This week, Later, No due date), a
+group with nothing in it is left out, and the ordering in effect holds within each. An
+issue with two labels, or owed to two people, is listed under each, a copy whose menus
+have ids of their own (`priority-menu-7-2`); the total counts it once. The issue
+panel's default is the first row of the first group.
 
 The work-lists experiment tried these controls before adoption. It remains as a
 review fixture for this change, alongside `/design` examples drawn with the actual

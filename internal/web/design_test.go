@@ -163,9 +163,9 @@ func TestDesignPage(t *testing.T) {
 			{"web link", strings.Contains(variations, `<a class="issue__link" href="`)},
 			{"file link", strings.Contains(variations, `<span class="issue__link issue__link--file">`)},
 			{"notes", strings.Contains(variations, `<details class="issue__notes">`)},
-			{"Today panel with picks", len(rows(panels[1])) > 0 && !strings.Contains(panels[1], "today__heading")},
-			{"Today panel with picks doing and next", strings.Contains(panels[2], `<h2 class="today__heading">Doing</h2>`) &&
-				strings.Contains(panels[2], `<h2 class="today__heading">Next</h2>`)},
+			{"Today panel with picks", len(rows(panels[1])) > 0 && !strings.Contains(panels[1], "issue-group__heading")},
+			{"Today panel with picks doing and next", strings.Contains(panels[2], `<h2 class="issue-group__heading">Doing</h2>`) &&
+				strings.Contains(panels[2], `<h2 class="issue-group__heading">Next</h2>`)},
 			{"Today panel with nothing picked", strings.Contains(panels[3], `<p class="today__empty">Nothing is picked for today.</p>`)},
 			{"error panel", strings.Contains(panels[3], `<section class="problem" tabindex="-1">`)},
 			{"open notice", strings.Contains(panels[3], `<dialog class="notice"`) && strings.Contains(panels[3], " open")},

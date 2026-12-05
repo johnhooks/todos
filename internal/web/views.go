@@ -30,6 +30,8 @@ type view struct {
 	// NoSearch offers no search box, and Bare no toggles: a view set up in
 	// advance, as Today is, whose rows can still show more properties.
 	NoSearch, Bare bool
+	// Groups offers grouping, which lists every match without paging.
+	Groups bool
 }
 
 var (
@@ -63,6 +65,7 @@ var views = []view{
 		Paged:   true,
 		Offers:  allButStatus,
 		Snoozed: hide,
+		Groups:  true,
 	},
 	{
 		Name:    "Someday",
@@ -72,6 +75,7 @@ var views = []view{
 		Paged:   true,
 		Offers:  allButStatus,
 		Snoozed: hide,
+		Groups:  true,
 	},
 	{
 		Name:     "Issues",

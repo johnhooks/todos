@@ -160,6 +160,8 @@ type filterSet struct {
 	// leaves them out.
 	props              []string
 	SubIssues, Snoozed string
+	// Group is the grouping in effect, empty for none.
+	Group string
 }
 
 // parseFilters reads raw against the fields at offers. A value is unescaped
@@ -193,6 +195,10 @@ func parseFilters(raw string, at view) (filterSet, error) {
 			f.Page = int(n)
 		case key == "order":
 			if f.Order, err = parseOrder(val, at); err != nil {
+				return f, err
+			}
+		case key == "group":
+			if f.Group, err = parseGroup(val, at); err != nil {
 				return f, err
 			}
 		case key == "dir":
@@ -229,6 +235,11 @@ func parseFilters(raw string, at view) (filterSet, error) {
 			}
 			return f, errs.Field(key, "Unsupported filter.")
 		}
+	}
+	// A page would cut across the groups, so a grouped view has none, and an
+	// old link that asks for one says so rather than being ignored.
+	if f.Group != "" && seen["page"] {
+		return f, errs.Field("page", "A grouped view lists every match on one page.")
 	}
 	return f, nil
 }
@@ -289,7 +300,7 @@ func words(cs []choice, all bool) string {
 // whose field the request leaves alone, and the chosen filters.
 func (f filterSet) view(day string) query.View {
 	v := query.View{Search: f.Search, PerPage: query.EveryMatch, Filters: append(slices.Clone(f.at.Locked), f.toggleFilters()...), Sort: f.sort()}
-	if f.at.Paged {
+	if f.at.Paged && f.Group == "" {
 		v.Page, v.PerPage = f.Page, 30
 	}
 	for _, d := range f.at.Defaults {
@@ -406,6 +417,9 @@ func (f filterSet) params() map[string]string {
 	}
 	if f.Snoozed != "" {
 		q["snoozed"] = f.Snoozed
+	}
+	if f.Group != "" {
+		q["group"] = f.Group
 	}
 	return q
 }
@@ -632,6 +646,9 @@ type headerData struct {
 	Changes []string
 	// DisplayReset puts the display back to the defaults; empty while it is.
 	DisplayReset string
+	// Grouping is the Display popover's Grouping row, nil on a view that
+	// offers no grouping.
+	Grouping *groupingData
 	// OpenDisplay draws the Display popover open in the flow; only an inert
 	// header has it.
 	OpenDisplay bool
@@ -641,7 +658,7 @@ type headerData struct {
 
 func (f filterSet) header(name, day string, o filterOptions) headerData {
 	h := headerData{Name: name, Day: day, Path: f.at.Path, Live: true, SearchBox: !f.at.NoSearch, Search: f.Search, Hidden: f.hidden(), Chips: f.chips(o), Menu: f.menu(o),
-		Display: f.display(), Toggles: f.toggles(), Props: f.propertyChips()}
+		Display: f.display(), Toggles: f.toggles(), Props: f.propertyChips(), Grouping: f.groupingRow()}
 	h.Changes = f.changes()
 	h.Changed = len(h.Changes) > 0
 	if h.Changed {

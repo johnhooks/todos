@@ -130,8 +130,8 @@ func TestTodayFilters(t *testing.T) {
 
 	t.Run("One person's picks", func(t *testing.T) {
 		a := s.get(fmt.Sprintf("/today?person=%d", sam.ID))
-		doingGroup := between(a.body, `<h2 class="today__heading">Doing</h2>`, `</ol>`)
-		nextGroup := between(a.body, `<h2 class="today__heading">Next</h2>`, `</ol>`)
+		doingGroup := between(a.body, `<h2 class="issue-group__heading">Doing</h2>`, `</ol>`)
+		nextGroup := between(a.body, `<h2 class="issue-group__heading">Next</h2>`, `</ol>`)
 		if rows(doingGroup)[doing.ID] == "" || rows(nextGroup)[next.ID] == "" || len(listed(a.body)) != 2 || !strings.Contains(a.body, "2 match") {
 			t.Errorf("answered %d: %s", a.status, a.body)
 		}

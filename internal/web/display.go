@@ -175,6 +175,9 @@ func (f filterSet) orderName() string {
 // button says it beside its mark.
 func (f filterSet) changes() []string {
 	var out []string
+	if g, ok := groupingAt(f.Group); ok {
+		out = append(out, "grouped by "+g.Name)
+	}
 	if f.Reordered() {
 		out = append(out, "ordered by "+f.orderName())
 	}
@@ -393,7 +396,7 @@ func (f filterSet) propLink(word string) string {
 // filter and the search kept, as the filters' Reset keeps the display.
 func (f filterSet) displayReset() string {
 	q := f.params()
-	for _, k := range []string{"page", "order", "dir", "subissues", "snoozed", "props"} {
+	for _, k := range []string{"page", "order", "dir", "subissues", "snoozed", "props", "group"} {
 		delete(q, k)
 	}
 	return f.at.Path + encode(q)

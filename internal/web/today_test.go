@@ -201,8 +201,8 @@ func TestToday(t *testing.T) {
 		s := newSite(t)
 		next, doing := s.pick(store.NewIssue{Title: "next"}), s.pick(store.NewIssue{Title: "doing"})
 		s.start(doing, time.Date(2026, 10, 26, 9, 12, 0, 0, time.Local))
-		_, groups, _ := strings.Cut(s.get("/today").body, `<h2 class="today__heading">Doing</h2>`)
-		doingGroup, nextGroup, found := strings.Cut(groups, `<h2 class="today__heading">Next</h2>`)
+		_, groups, _ := strings.Cut(s.get("/today").body, `<h2 class="issue-group__heading">Doing</h2>`)
+		doingGroup, nextGroup, found := strings.Cut(groups, `<h2 class="issue-group__heading">Next</h2>`)
 		if !found {
 			t.Fatalf("no Doing group followed by a Next group:\n%s", groups)
 		}
@@ -227,7 +227,7 @@ func TestToday(t *testing.T) {
 		s := newSite(t)
 		s.pick(store.NewIssue{Title: "a"})
 		s.pick(store.NewIssue{Title: "b"})
-		if body := s.get("/today").body; len(rows(body)) != 2 || strings.Contains(body, "today__heading") {
+		if body := s.get("/today").body; len(rows(body)) != 2 || strings.Contains(body, "issue-group__heading") {
 			t.Errorf("page:\n%s", body)
 		}
 	})

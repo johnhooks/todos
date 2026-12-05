@@ -1,11 +1,11 @@
 ## Why
 
-Backlog and Someday are long lists read 30 at a time, so the shape of the work (how much is urgent, which project is piling up, what waits on whom, what falls due this week) shows only page by page. Grouped into buckets, a list reads as a few short lists, and the buckets themselves keep it from overwhelming; paging would cut across them, so a grouped view lists everything at once.
+Backlog and Someday are long lists read 30 at a time, so the shape of the work (how much is urgent, which project is piling up, who is owed what, what falls due this week) shows only page by page. Grouped into buckets, a list reads as a few short lists, and the buckets themselves keep it from overwhelming; paging would cut across them, so a grouped view lists everything at once.
 
 ## What Changes
 
-- **Grouping row.** The Display popover on Backlog and Someday gains a Grouping row above Ordering, with a field button opening a list as Ordering's does: No grouping, Priority, Project, Label, Waiting on, Owed to and Due date.
-- **Groups.** A grouped view lists every matching issue under group headings, each with its name and count, in a fixed order per field: priorities urgent to low then no priority; projects and labels by name, then none; for Waiting on and Owed to, each a grouping of its own, the people in that role by name, then no one; due date as Overdue, Today, This week, Later and No due date. Empty groups are left out. An issue with several labels or people is listed under each. The ordering applies within each group.
+- **Grouping row.** The Display popover on Backlog and Someday gains a Grouping row above Ordering, with a field button opening a list as Ordering's does: No grouping, Priority, Project, Label, Owed to and Due date. There is no Waiting on grouping: neither view lists waiting issues, and only a waiting issue waits on anyone.
+- **Groups.** A grouped view lists every matching issue under group headings, each with its name and count, in a fixed order per field: priorities urgent to low then no priority; projects and labels by name, then none; for Owed to, the people it is owed to by name, then no one; due date as Overdue, Today, This week, Later and No due date. Empty groups are left out. An issue with several labels or people is listed under each. The ordering applies within each group.
 - **No paging when grouped.** A grouped view shows every match on one page and offers no paging; `page` on a grouped view is refused. Ungrouped, Backlog and Someday page 30 at a time as now.
 - **URL.** `group` names the field, left out for no grouping; every link the view draws keeps it, the Display button's mark covers it, and the display's Reset clears it.
 - **Unchanged.** Issues stays the flat, paged list of everything, and Today keeps Doing and Next; neither offers grouping. What Today shows and offers is reshaped by `shape-today`. Without `group`, every view is as it is now.

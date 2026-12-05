@@ -225,6 +225,27 @@ templ displayMenu(h headerData) {
 // reverses the direction.
 templ displaySections(h headerData, static bool) {
 	<div class="display-menu__section">
+		if h.Grouping != nil {
+			<div class="display-menu__row">
+				<span class="display-menu__label">Grouping</span>
+				if static {
+					<span class="display-menu__field">
+						{ h.Grouping.Field }
+						@iconChevronDown()
+					</span>
+				} else {
+					<button class="display-menu__field" type="button" popovertarget="display-group">
+						{ h.Grouping.Field }
+						@iconChevronDown()
+					</button>
+				}
+			</div>
+			if !static {
+				<div class="filter-sub display-sub" id="display-group" popover>
+					@displayFields(displayData{Fields: h.Grouping.Fields}, false)
+				</div>
+			}
+		}
 		<div class="display-menu__row">
 			<span class="display-menu__label">Ordering</span>
 			if static {

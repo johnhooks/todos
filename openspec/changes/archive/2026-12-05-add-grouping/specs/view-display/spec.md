@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Grouping
-Backlog's and Someday's Display popover SHALL hold, above the Ordering row, a row labelled "Grouping" with a field button naming the grouping in effect that opens a list nested in the popover, as Ordering's does, of No grouping, Priority, Project, Label, Waiting on, Owed to and Due date, the one in effect marked by `aria-current` and a visible check. Each choice SHALL link to the view with `group` set to its field (`priority`, `project`, `label`, `waiting`, `owed`, `due`) or left out for No grouping, every other parameter kept but `page`, boosted as the ordering links are and leaving the Display popover open after the swap. Today and Issues SHALL offer no Grouping row, and `group` on them, an unknown field and a repeated `group` SHALL answer status 400 with an HTML explanation naming `group`. The view's filter, chip, Reset, ordering, toggle, property and search links SHALL keep `group`; the Display button SHALL carry its mark while a grouping is in effect, and the display's Reset SHALL leave `group` out.
+Backlog's and Someday's Display popover SHALL hold, above the Ordering row, a row labelled "Grouping" with a field button naming the grouping in effect that opens a list nested in the popover, as Ordering's does, of No grouping, Priority, Project, Label, Owed to and Due date, the one in effect marked by `aria-current` and a visible check. Each choice SHALL link to the view with `group` set to its field (`priority`, `project`, `label`, `owed`, `due`) or left out for No grouping, every other parameter kept but `page`, boosted as the ordering links are and leaving the Display popover open after the swap. Today and Issues SHALL offer no Grouping row, and `group` on them, an unknown field and a repeated `group` SHALL answer status 400 with an HTML explanation naming `group`. The view's filter, chip, Reset, ordering, toggle, property and search links SHALL keep `group`; the Display button SHALL carry its mark while a grouping is in effect, and the display's Reset SHALL leave `group` out.
 
 #### Scenario: Grouping choices
 - **WHEN** `/backlog?priority=high&page=2` is requested
@@ -19,11 +19,10 @@ A view with a grouping SHALL list every issue that matches it, in groups, each u
 | `priority` | Urgent, High, Medium, Low, No priority |
 | `project` | each project by name, then No project |
 | `label` | each label by name, then No label |
-| `waiting` | each person it waits on, by name, then No one |
 | `owed` | each person it is owed to, by name, then No one |
 | `due` | Overdue (before today), Today, This week (the six days after today), Later, No due date |
 
-Waiting on and Owed to SHALL be separate groupings: an issue SHALL be grouped by the people it waits on under one and by the people it is owed to under the other. An issue with several labels, or several people in the grouping's role, SHALL be listed under each of them. Within a group, issues SHALL keep the ordering in effect. Without `group`, Backlog and Someday SHALL page as before.
+There SHALL be no Waiting on grouping, as no view that groups lists a waiting issue, and only a waiting issue waits on anyone. An issue with several labels, or owed to several people, SHALL be listed under each of them. Within a group, issues SHALL keep the ordering in effect. Without `group`, Backlog and Someday SHALL page as before.
 
 #### Scenario: By priority
 - **WHEN** Backlog holds two urgent issues, one low one and one with no priority, and `/backlog?group=priority` is requested
@@ -37,9 +36,9 @@ Waiting on and Owed to SHALL be separate groupings: an issue SHALL be grouped by
 - **WHEN** an issue on Someday is labelled review and release, and `/someday?group=label` is requested
 - **THEN** it is listed under both release and review, and the total counts it once
 
-#### Scenario: Waiting on and Owed to apart
-- **WHEN** an issue on Backlog waits on Sam and is owed to Kim, and `/backlog?group=waiting` and `/backlog?group=owed` are requested
-- **THEN** the first lists it under Sam only and the second under Kim only
+#### Scenario: Owed to
+- **WHEN** an issue on Backlog is owed to Sam and Kim, another is owed to no one, and `/backlog?group=owed` is requested, and then `/backlog?group=waiting`
+- **THEN** the first lists the issue under Kim and under Sam, then the other under No one, and the second answers status 400 naming `group`
 
 #### Scenario: Due buckets
 - **WHEN** the day is 2026-10-26 and Backlog holds issues due 2026-10-20, 2026-10-26, 2026-10-30, 2026-11-15 and none, and `/backlog?group=due` is requested

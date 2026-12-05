@@ -1281,6 +1281,7 @@ a.display-chip:hover {
 .work-list__rows,
 .work-list__empty,
 .today__list,
+.issue-group__list,
 .today__empty {
   margin: 0;
   background: var(--color-view);
@@ -1288,7 +1289,8 @@ a.display-chip:hover {
 }
 
 .work-list__rows,
-.today__list {
+.today__list,
+.issue-group__list {
   padding: 0;
   list-style: none;
 }
@@ -1300,14 +1302,22 @@ a.display-chip:hover {
 }
 
 /* A group's heading sits on the panel's surface, where muted text does not
-   read, so it is in the text colour. */
-.today__heading {
+   read, so it and its count are in the text colour; the count is told apart by
+   weight. */
+.issue-group__heading {
+  display: flex;
+  gap: var(--space-2);
   margin: 0;
   padding: var(--space-1) var(--space-3);
   border-top: var(--line) solid var(--color-line);
   font-size: var(--text-sm);
   font-weight: bold;
   line-height: var(--control-height);
+}
+
+.issue-group__count {
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 /* What was wrapped up today folds under the picks, one quiet line each, muted;
