@@ -5,10 +5,15 @@ reviews, investigations and conversations, each linked to the PR, ticket or thre
 came from. It is a work queue, not a document store.
 
 The plan, phases and next change are in `docs/roadmap.md`; each change is tracked with
-OpenSpec under `openspec/`. Until the app exists, the list is `tmp/TODO.md`.
+OpenSpec under `openspec/`.
 
-`tmp/` is not in source control and holds personal context: the list, notes, the
-original design (`tmp/todos-design.md`) and `tmp/HANDOFF.md`. Read the handoff first if
+The real list is the database at `~/.local/share/todos/todos.db`. Set `TODOS_DB` to a
+scratch file on every `./todos` call when trying the binary; unset, it opens and
+migrates the real one.
+
+`tmp/` is not in source control and holds personal context: notes, the original design
+(`tmp/todos-design.md`), `tmp/HANDOFF.md`, and `tmp/demo/`, whose `seed.sh` builds the
+made-up list the screenshots in `docs/images` are taken from. Read the handoff first if
 it exists. Nothing with real tasks, names, tickets or PRs goes outside `tmp/`.
 
 ## Relation to ../ideas
