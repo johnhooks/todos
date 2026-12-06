@@ -36,13 +36,13 @@ type designData struct {
 	// Grouped is a Backlog grouped by project.
 	Grouped workListData
 	Empty   todayData
-	// Panel is an issue panel with every section filled, and EmptyPanel one
-	// with nothing but its title and status.
-	Panel, EmptyPanel panelData
-	Problem           problemData
-	Notice            noticeData
-	Confirm           confirmData
-	Experiments       []experiment
+	// Panel is an issue panel with every section filled, EmptyPanel one with
+	// nothing but its title and status, and Page the full one's issue page.
+	Panel, EmptyPanel, Page panelData
+	Problem                 problemData
+	Notice                  noticeData
+	Confirm                 confirmData
+	Experiments             []experiment
 }
 
 // experiment is a concept tried out before it becomes a part, with its styles
@@ -132,6 +132,7 @@ var tokens = []tokenGroup{
 		{"text-sm", "11px", "details, displays and notes", "text", "Today 0123"},
 		{"text-md", "12px", "titles", "text", "Today 0123"},
 		{"text-lg", "14px", "a page's name", "text", "Today 0123"},
+		{"text-xl", "18px", "an issue page's title", "text", "Today 0123"},
 		{"leading", "1.35", "the line height", "text", "Two lines\nof text"},
 	}},
 	{"Spacing", []token{
@@ -206,6 +207,8 @@ func (p *pages) designData() designData {
 	data.Doing.FoldOpen = true
 	data.Bars = []barData{{Name: "Today"}, data.Picked.Bar()}
 	data.Panel, data.EmptyPanel = madeUpPanels(now)
+	data.Page = data.Panel
+	data.Page.Page, data.Page.Row.Place = true, placePage
 	// Its own row, so the menu's current choice does not depend on the rows'.
 	data.Menu = issueRow{ID: 1, Priority: store.PriorityMedium, Status: store.StatusDoing, Inert: true}
 	// The made-up ids can equal real ones, so no action here may write.

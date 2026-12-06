@@ -44,64 +44,29 @@ templ issuePanel(d panelData) {
 					@panelToggleForm(d.Close, "issue-panel__close", "Close")
 				}
 			</div>
-			@issueBody(d)
+			@issueProperties(d)
 		</aside>
 	}
 }
 
-// issueBody is the issue whole, the panel's content and the issue page's: its
-// head and actions, its properties, and its boxes. On the issue page the title
-// is the page's heading.
-templ issueBody(d panelData) {
+// issueProperties is what a pass through a list needs of an issue: its head
+// and actions, its properties, links, parent and relations. Beside a list it
+// also says how many sub-issues are closed and points at the issue page for
+// the notes and comments; on the issue page it stands beside the main column,
+// whose heading already names the issue.
+templ issueProperties(d panelData) {
 	if d.Missing || d.Deleted || d.Empty {
 		<h2 class="issue-panel__heading" id={ panelHeadingID(d) } tabindex="-1" autofocus?={ d.Fragment }>{ d.Heading() }</h2>
 	} else {
 		<div class="issue-panel__head">
-			if d.Inert {
-				@priority(d.Priority)
-				@statusMark(d.Status)
-			} else {
-				@priorityButton(d.Row)
-				@priorityMenu(d.Row, false)
-				@statusButton(d.Row)
-				@statusMenu(d.Row, false)
-			}
-			<span class="issue-panel__id">{ itoa(d.ID) }</span>
-			if d.Page {
-				<h1 class="issue-panel__heading" id={ panelHeadingID(d) }>{ d.Title }</h1>
-			} else {
+			@issueMenus(d)
+			if !d.Page {
+				<span class="issue-panel__id">{ itoa(d.ID) }</span>
 				<h2 class="issue-panel__heading" id={ panelHeadingID(d) } tabindex="-1" autofocus?={ d.Fragment }>{ d.Title }</h2>
 			}
 		</div>
 		<div class="issue-panel__actions">
-			if d.Row.Pickable {
-				@issueMove(d.Row, "pick", "Pick for today", iconCalendarPlus())
-			}
-			if d.Row.Unpickable {
-				@issueMove(d.Row, "unpick", "Unpick", iconCalendarMinus())
-			}
-			if d.PickedSince != "" {
-				<span class="issue-panel__since">{ "Picked " + d.PickedSince }</span>
-			}
-			if d.Inert {
-				<span class="issue__action" title="Copy context">
-					<span class="issue__action-icon">
-						@iconCopy()
-					</span>
-					<span class="issue__action-name">Copy context</span>
-				</span>
-			} else {
-				<a class="issue__action" href={ templ.SafeURL("/issues/" + itoa(d.ID) + "/context") } title="Copy context" data-copy data-copied="Copied">
-					<span class="issue__action-icon issue__action-icon--copy">
-						@iconCopy()
-					</span>
-					<span class="issue__action-icon issue__action-icon--check">
-						@iconCheck()
-					</span>
-					<span class="issue__action-name">Copy context</span>
-				</a>
-				<span class="issue__action-status" role="status"></span>
-			}
+			@issueActions(d)
 		</div>
 		<dl class="issue-panel__properties">
 			for _, pr := range d.Properties {
@@ -118,30 +83,9 @@ templ issueBody(d panelData) {
 				</dd>
 			}
 		</dl>
-		<div class="issue-panel__box">
-			<h3 class="issue-panel__box-heading">Links</h3>
-			if len(d.Links) == 0 {
-				<p class="issue-panel__none">No links</p>
-			} else {
-				<ul class="issue-panel__list">
-					for _, l := range d.Links {
-						if l.URL != "" && !d.Inert {
-							<li><a class="issue__link" href={ templ.SafeURL(l.URL) } target="_blank" rel="noopener">{ l.Ref }</a></li>
-						} else {
-							<li><span class="issue__link issue__link--file">{ l.Ref }</span></li>
-						}
-					}
-				</ul>
-			}
-		</div>
-		<div class="issue-panel__box">
-			<h3 class="issue-panel__box-heading">Notes</h3>
-			if d.Notes == "" {
-				<p class="issue-panel__none">No notes</p>
-			} else {
-				<p class="issue-panel__notes">{ d.Notes }</p>
-			}
-		</div>
+		if !d.Page {
+			@issueLinks(d)
+		}
 		if d.Parent != nil {
 			<div class="issue-panel__box">
 				<h3 class="issue-panel__box-heading">Parent</h3>
@@ -150,19 +94,12 @@ templ issueBody(d panelData) {
 				</ul>
 			</div>
 		}
-		<div class="issue-panel__box">
-			if len(d.SubIssues) == 0 {
+		if !d.Page && len(d.SubIssues) > 0 {
+			<div class="issue-panel__box">
 				<h3 class="issue-panel__box-heading">Sub-issues</h3>
-				<p class="issue-panel__none">No sub-issues</p>
-			} else {
-				<h3 class="issue-panel__box-heading">{ fmt.Sprintf("Sub-issues, %d of %d closed", d.SubClosed, len(d.SubIssues)) }</h3>
-				<ul class="issue-panel__list">
-					for _, s := range d.SubIssues {
-						@panelIssueItem(s, d, "")
-					}
-				</ul>
-			}
-		</div>
+				<p>{ fmt.Sprintf("%d of %d closed", d.SubClosed, len(d.SubIssues)) }</p>
+			</div>
+		}
 		if len(d.BlockedBy) > 0 || len(d.Blocks) > 0 {
 			<div class="issue-panel__box">
 				<h3 class="issue-panel__box-heading">Relations</h3>
@@ -176,6 +113,114 @@ templ issueBody(d panelData) {
 				</ul>
 			</div>
 		}
+		if more := d.more(); more != "" && !d.Page {
+			<div class="issue-panel__box">
+				if d.Inert {
+					<span class="issue-panel__more">{ more }</span>
+				} else {
+					<a class="issue-panel__more" href={ templ.SafeURL(issuePath(d.ID)) }>{ more }</a>
+				}
+			</div>
+		}
+	}
+}
+
+// issueLinks are an issue's links, a web address opening in a new tab and a
+// file as text: in the panel beside a list, and under the notes on the issue
+// page.
+templ issueLinks(d panelData) {
+	<div class="issue-panel__box">
+		<h3 class="issue-panel__box-heading">Links</h3>
+		if len(d.Links) == 0 {
+			<p class="issue-panel__none">No links</p>
+		} else {
+			<ul class="issue-panel__list">
+				for _, l := range d.Links {
+					if l.URL != "" && !d.Inert {
+						<li><a class="issue__link" href={ templ.SafeURL(l.URL) } target="_blank" rel="noopener">{ l.Ref }</a></li>
+					} else {
+						<li><span class="issue__link issue__link--file">{ l.Ref }</span></li>
+					}
+				}
+			</ul>
+		}
+	</div>
+}
+
+// issueMenus are an issue's priority and status, menus on a live page and
+// marks on a made-up one.
+templ issueMenus(d panelData) {
+	if d.Inert {
+		@priority(d.Priority)
+		@statusMark(d.Status)
+	} else {
+		@priorityButton(d.Row)
+		@priorityMenu(d.Row, false)
+		@statusButton(d.Row)
+		@statusMenu(d.Row, false)
+	}
+}
+
+// issueActions are an issue's pick or unpick, the day a carried-over pick was
+// made, and copy context.
+templ issueActions(d panelData) {
+	if d.Row.Pickable {
+		@issueMove(d.Row, "pick", "Pick for today", iconCalendarPlus())
+	}
+	if d.Row.Unpickable {
+		@issueMove(d.Row, "unpick", "Unpick", iconCalendarMinus())
+	}
+	if d.PickedSince != "" {
+		<span class="issue-panel__since">{ "Picked " + d.PickedSince }</span>
+	}
+	if d.Inert {
+		<span class="issue__action" title="Copy context">
+			<span class="issue__action-icon">
+				@iconCopy()
+			</span>
+			<span class="issue__action-name">Copy context</span>
+		</span>
+	} else {
+		<a class="issue__action" href={ templ.SafeURL("/issues/" + itoa(d.ID) + "/context") } title="Copy context" data-copy data-copied="Copied">
+			<span class="issue__action-icon issue__action-icon--copy">
+				@iconCopy()
+			</span>
+			<span class="issue__action-icon issue__action-icon--check">
+				@iconCheck()
+			</span>
+			<span class="issue__action-name">Copy context</span>
+		</a>
+		<span class="issue__action-status" role="status"></span>
+	}
+}
+
+// issueMain is the issue page's main column: the title as the page's heading,
+// the notes read under it as the body, the links under them, then the
+// sub-issues and comments.
+templ issueMain(d panelData) {
+	<div class="issue-main">
+		<h1 class="issue-main__title" id={ panelHeadingID(d) }>{ d.Title }</h1>
+		<div class="issue-main__body">
+			if d.Notes == "" {
+				<p class="issue-panel__none">No notes</p>
+			} else {
+				<p class="issue-main__notes">{ d.Notes }</p>
+			}
+		</div>
+		@issueLinks(d)
+		<div class="issue-panel__box">
+			if len(d.SubIssues) == 0 {
+				<h3 class="issue-panel__box-heading">Sub-issues</h3>
+				<p class="issue-panel__none">No sub-issues</p>
+			} else {
+				<h3 class="issue-panel__box-heading">{ fmt.Sprintf("Sub-issues, %d of %d closed", d.SubClosed, len(d.SubIssues)) }</h3>
+				<ul class="issue-panel__list">
+					for _, s := range d.SubIssues {
+						@panelIssueItem(s, d, "")
+					}
+				</ul>
+			}
+		</div>
 		<div class="issue-panel__box">
 			<h3 class="issue-panel__box-heading">Comments</h3>
 			if len(d.Comments) == 0 {
@@ -191,7 +236,7 @@ templ issueBody(d panelData) {
 				</ol>
 			}
 		</div>
-	}
+	</div>
 }
 
 // panelIssueItem is another issue the panel names, linked to its page and,
@@ -265,8 +310,10 @@ func selectLink(id int64) templ.Attributes {
 // so only the live one has the plain id, and the issue page has its own.
 func panelHeadingID(d panelData) string {
 	switch {
-	case d.Page:
+	case d.Page && d.Live:
 		return "issue-heading"
+	case d.Page:
+		return "issue-heading-" + itoa(d.ID)
 	case d.Live:
 		return "issue-panel-heading"
 	}
@@ -288,9 +335,45 @@ templ issuePageView(d panelData) {
 	}
 }
 
+// issueSection is the issue page's content: a header bar, a trail to the
+// issue; then the main column and, as a list has it, the properties panel
+// beside it, which holds the actions. One section, so an action's answer
+// refreshes all of it.
 templ issueSection(d panelData) {
-	<section id="issue" class="issue-panel issue-page" tabindex="-1" autofocus?={ d.Fragment } aria-labelledby={ panelHeadingID(d) }>
-		@issueBody(d)
+	<section
+		if d.Live {
+			id="issue"
+		}
+		class="issue-page"
+		tabindex="-1"
+		autofocus?={ d.Fragment }
+		aria-labelledby={ panelHeadingID(d) }
+	>
+		<div class="view-header issue-page__header">
+			<header class="bar">
+				<nav class="issue-page__trail" aria-label="Breadcrumb">
+					if d.Inert {
+						<span class="issue-page__crumb">Issues</span>
+					} else {
+						<a class="issue-page__crumb" href="/issues">Issues</a>
+					}
+					if d.ProjectName != "" {
+						<span class="issue-page__step" aria-hidden="true">›</span>
+						if d.Inert || d.ProjectID == 0 {
+							<span class="issue-page__crumb">{ d.ProjectName }</span>
+						} else {
+							<a class="issue-page__crumb" href={ templ.SafeURL("/issues?project=" + itoa(d.ProjectID)) }>{ d.ProjectName }</a>
+						}
+					}
+					<span class="issue-page__step" aria-hidden="true">›</span>
+					<span class="issue-page__crumb issue-page__crumb--current" aria-current="page"><span class="issue-page__id">{ itoa(d.ID) }</span>{ d.Title }</span>
+				</nav>
+			</header>
+		</div>
+		@issueMain(d)
+		<aside class="issue-panel issue-page__properties" aria-label="Properties">
+			@issueProperties(d)
+		</aside>
 	</section>
 }
 

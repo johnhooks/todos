@@ -115,10 +115,14 @@ func TestWorkLists(t *testing.T) {
 	}
 	// The panel raw, so the notes are seen escaped.
 	_, panel, _ := strings.Cut(opened, `<aside class="issue-panel"`)
-	for _, text := range []string{`<span class="issue-panel__relation">Blocked by</span>`, fmt.Sprintf(`<span class="issue-panel__issue-id">%d</span>`, someday.ID), "https://example.com/review", "&lt;script&gt;notes&lt;/script&gt;"} {
+	for _, text := range []string{`<span class="issue-panel__relation">Blocked by</span>`, fmt.Sprintf(`<span class="issue-panel__issue-id">%d</span>`, someday.ID), "https://example.com/review"} {
 		if !strings.Contains(panel, text) {
 			t.Errorf("panel lacks %s", text)
 		}
+	}
+	// The notes are the issue page's, seen escaped.
+	if page := s.get(fmt.Sprintf("/issues/%d", backlog.ID)).body; !strings.Contains(page, "&lt;script&gt;notes&lt;/script&gt;") {
+		t.Error("the issue page lacks the notes, escaped")
 	}
 	panel = issuePanelOf(s.selectFrom("/someday?q=maybe", someday.ID).body)
 	for _, id := range []int64{backlog.ID, later.ID} {

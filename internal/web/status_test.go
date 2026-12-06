@@ -356,9 +356,10 @@ func TestStatusMenus(t *testing.T) {
 			if !strings.Contains(row, `popovertarget="status-menu-`+id+`"`) || !strings.Contains(row, `<div class="status-menu" popover id="status-menu-`+id+`">`) {
 				t.Errorf("%s %d: no button for its menu:\n%s", tt.path, tt.id, row)
 			}
-			// After the priority button, before the id.
+			// Priority, id, status, then the preview and the title.
 			at := func(s string) int { return strings.Index(row, s) }
-			inOrder := at("priority--button") < at(`status--button`) && at(`status--button`) < at(`<span class="issue__id">`)
+			inOrder := at("priority--button") < at(`<span class="issue__id">`) && at(`<span class="issue__id">`) < at(`status--button`) &&
+				at(`status--button`) < at(`<a class="issue__preview" href="/issues/`+id+`"`) && at(`<a class="issue__preview"`) < at(`<a class="issue__title" href="/issues/`+id+`">`)
 			if !inOrder {
 				t.Errorf("%s %d: the glyph is out of place:\n%s", tt.path, tt.id, row)
 			}

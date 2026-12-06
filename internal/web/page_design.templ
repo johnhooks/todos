@@ -149,12 +149,17 @@ templ designPage(d designData) {
 					@confirm(d.Confirm)
 				}
 				<h3 class="design__label">Issue panel</h3>
-				<p class="design__use">One issue whole, as it sits beside a list: with every section filled, and with nothing but its title and status. Neither links nor acts.</p>
+				<p class="design__use">An issue's properties, as they sit beside a list: with every section filled, pointing at the issue page for its notes and comment, and with nothing but its title and status. Neither links nor acts.</p>
 				@stage("frame") {
 					<div class="design__panels">
 						@issuePanel(d.Panel)
 						@issuePanel(d.EmptyPanel)
 					</div>
+				}
+				<h3 class="design__label">Issue page</h3>
+				<p class="design__use">The full panel's issue as its own page: the main column with its notes, sub-issues and comment, and the properties beside it. Neither links nor acts.</p>
+				@stage("frame") {
+					@issueSection(d.Page)
 				}
 				<h3 class="design__label">Confirm from the server</h3>
 				<p class="design__use">The button loads a made-up confirm into the page's modal dock and opens it as a modal. It writes nothing.</p>

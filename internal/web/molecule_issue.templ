@@ -9,35 +9,41 @@ templ issue(row issueRow) {
 			data-issue={ strconv.FormatInt(row.ID, 10) }
 		}
 	>
-		if row.Inert {
-			if !row.HidePriority {
+		if !row.HidePriority {
+			if row.Inert {
 				@priority(row.Priority)
-			}
-			if !row.HideStatus {
-				@statusMark(row.Status)
-			}
-		} else {
-			if !row.HidePriority {
+			} else {
 				@priorityButton(row)
 				@priorityMenu(row, false)
-			}
-			if !row.HideStatus {
-				@statusButton(row)
-				@statusMenu(row, false)
 			}
 		}
 		if !row.HideID {
 			<span class="issue__id">{ strconv.FormatInt(row.ID, 10) }</span>
 		}
+		if !row.HideStatus {
+			if row.Inert {
+				@statusMark(row.Status)
+			} else {
+				@statusButton(row)
+				@statusMenu(row, false)
+			}
+		}
 		if row.Selectable && !row.Inert {
 			<a
-				class="issue__title"
+				class="issue__preview"
 				href={ templ.SafeURL(issuePath(row.ID)) }
+				title={ "Preview issue " + strconv.FormatInt(row.ID, 10) }
 				if row.Opened {
 					aria-current="true"
 				}
 				{ selectLink(row.ID)... }
-			>{ row.Title }</a>
+			>
+				@iconEye()
+				<span class="issue__action-name">{ "Preview issue " + strconv.FormatInt(row.ID, 10) }</span>
+			</a>
+		}
+		if row.Selectable && !row.Inert {
+			<a class="issue__title" href={ templ.SafeURL(issuePath(row.ID)) }>{ row.Title }</a>
 		} else {
 			<span class="issue__title">{ row.Title }</span>
 		}

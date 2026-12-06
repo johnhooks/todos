@@ -63,13 +63,11 @@ func TestIssuePanel(t *testing.T) {
 		WaitingOn: []int64{sam.ID}, DueOn: "2026-10-25", Notes: "Rollback per stage.\nSign-off by Sam."})
 	must(s.st.AddLink(ctx, is.ID, "https://github.com/acme/repo/pull/12"))
 	done, dropped := store.StatusDone, store.StatusDropped
-	var subs []store.Issue
 	for i, status := range []*store.Status{&done, &dropped, nil} {
 		sub := addWork(t, s, store.NewIssue{Title: fmt.Sprintf("Stage %d", i+1), ParentID: is.ID})
 		if status != nil {
 			must(s.st.UpdateIssue(ctx, sub.ID, store.IssuePatch{Status: status}))
 		}
-		subs = append(subs, sub)
 	}
 	if err := s.st.AddRelation(ctx, blocker.ID, store.RelationBlocks, is.ID); err != nil {
 		t.Fatal(err)
@@ -94,19 +92,19 @@ func TestIssuePanel(t *testing.T) {
 			`<dd class="issue-panel__value--waiting">Sam Lee</dd>`,
 			`<dd class="issue-panel__value--alert">2026-10-25</dd>`,
 			`href="https://github.com/acme/repo/pull/12" target="_blank" rel="noopener">acme/repo#12</a>`,
-			"Rollback per stage.\nSign-off by Sam.",
-			"Sub-issues, 2 of 3 closed",
+			`<h3 class="issue-panel__box-heading">Sub-issues</h3><p>2 of 3 closed</p>`,
 			`issue-panel__issue--alert`, `<span class="issue-panel__relation">Blocked by</span>`,
 			fmt.Sprintf(`href="/issues/%d" data-select="%d"`, blocker.ID, blocker.ID), `<span class="issue-panel__issue-title">Answer the pricing question</span>`,
-			"Sam wants billing first.",
+			fmt.Sprintf(`<a class="issue-panel__more" href="/issues/%d">Notes and 1 comment</a>`, is.ID),
 		} {
 			if !strings.Contains(panel, want) {
 				t.Errorf("the panel lacks %q:\n%s", want, panel)
 			}
 		}
-		for _, sub := range subs {
-			if !strings.Contains(panel, fmt.Sprintf(`href="/issues/%d" data-select="%d"`, sub.ID, sub.ID)) {
-				t.Errorf("sub-issue %d is not a link selecting it", sub.ID)
+		// The notes, the sub-issues' titles and the comment are the page's.
+		for _, gone := range []string{"Rollback per stage.", "Stage 1", "Sam wants billing first."} {
+			if strings.Contains(panel, gone) {
+				t.Errorf("the panel holds %q", gone)
 			}
 		}
 		if strings.Contains(panel, "Settled question") {
@@ -123,10 +121,24 @@ func TestIssuePanel(t *testing.T) {
 			`<dd class="issue-panel__none">No project</dd>`,
 			`<dd class="issue-panel__none">No due date</dd>`,
 			`<dd class="issue-panel__none">No labels</dd>`,
-			`<p class="issue-panel__none">No notes</p>`,
 		} {
 			if !strings.Contains(panel, want) {
 				t.Errorf("the panel lacks %q:\n%s", want, panel)
+			}
+		}
+		if strings.Contains(panel, "issue-panel__more") || strings.Contains(panel, "No notes") {
+			t.Errorf("the panel says something about notes or comments:\n%s", panel)
+		}
+	})
+
+	t.Run("Notes alone, comments alone", func(t *testing.T) {
+		noted := addWork(t, s, store.NewIssue{Title: "noted", Notes: "a note"})
+		discussed := addWork(t, s, store.NewIssue{Title: "discussed"})
+		must(s.st.AddComment(ctx, discussed.ID, "one"))
+		must(s.st.AddComment(ctx, discussed.ID, "two"))
+		for id, want := range map[int64]string{noted.ID: ">Notes</a>", discussed.ID: ">2 comments</a>"} {
+			if panel := issuePanelOf(s.selectFrom("/backlog", id).body); !strings.Contains(panel, want) {
+				t.Errorf("issue %d's line lacks %s:\n%s", id, want, panel)
 			}
 		}
 	})
@@ -181,7 +193,7 @@ func TestSelectingAnIssue(t *testing.T) {
 	t.Run("A row's title", func(t *testing.T) {
 		body := s.get("/backlog?priority=high&page=2").body
 		row, ok := rows(body)[last.ID]
-		for _, want := range []string{fmt.Sprintf(`<a class="issue__title" href="/issues/%d"`, last.ID), fmt.Sprintf(`data-select="%d" hx-get="/issues/%d/panel"`, last.ID, last.ID)} {
+		for _, want := range []string{fmt.Sprintf(`<a class="issue__title" href="/issues/%d">`, last.ID), fmt.Sprintf(`<a class="issue__preview" href="/issues/%d"`, last.ID), fmt.Sprintf(`data-select="%d" hx-get="/issues/%d/panel"`, last.ID, last.ID)} {
 			if !ok || !strings.Contains(row, want) {
 				t.Errorf("row %d lacks %s:\n%s", last.ID, want, row)
 			}
@@ -317,14 +329,20 @@ func TestIssuePanelDesignExamples(t *testing.T) {
 	if err := s.st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	section := between(s.get("/design").body, `<h3 class="design__label">Issue panel</h3>`, `<h3 class="design__label">`)
+	body := s.get("/design").body
+	section := between(body, `<h3 class="design__label">Issue panel</h3>`, `<h3 class="design__label">`)
 	panels := strings.Split(section, `<aside class="issue-panel"`)[1:]
-	if len(panels) != 2 || !strings.Contains(panels[0], "Sub-issues, 2 of 3 closed") || !strings.Contains(panels[1], `<p class="issue-panel__none">No notes</p>`) {
+	if len(panels) != 2 || !strings.Contains(panels[0], "2 of 3 closed") || !strings.Contains(panels[0], `<span class="issue-panel__more">Notes and 1 comment</span>`) ||
+		strings.Contains(panels[0], "Sam wants the billing stage first.") || strings.Contains(panels[1], "issue-panel__more") {
 		t.Fatalf("not a full and an empty panel: %s", section)
 	}
-	for _, p := range panels {
+	page := between(body, `<h3 class="design__label">Issue page</h3>`, `<h3 class="design__label">`)
+	if !strings.Contains(page, `<h1 class="issue-main__title"`) || !strings.Contains(page, "Sam wants the billing stage first.") || !strings.Contains(page, `issue-page__properties`) || strings.Contains(page, `id="issue"`) {
+		t.Errorf("the design page's issue page: %s", page)
+	}
+	for _, p := range append(panels, page) {
 		if strings.Contains(p, "<a ") || strings.Contains(p, "<form") || strings.Contains(p, "popover") || strings.Contains(p, `id="issue-panel"`) {
-			t.Errorf("a design panel links, acts or takes the page's id: %s", p)
+			t.Errorf("a design example links, acts or takes the page's id: %s", p)
 		}
 	}
 }
@@ -351,7 +369,7 @@ func TestPanelToggle(t *testing.T) {
 			t.Errorf("not the first issue's panel, marked as the default:\n%s", panel)
 		}
 		marked := func(id int64) bool {
-			return strings.Contains(rows(body)[id], fmt.Sprintf(`href="/issues/%d" aria-current="true"`, id))
+			return strings.Contains(rows(body)[id], fmt.Sprintf(`<a class="issue__preview" href="/issues/%d" title="Preview issue %d" aria-current="true"`, id, id))
 		}
 		if !marked(first.ID) || marked(other.ID) {
 			t.Error("the first row is not the one marked")

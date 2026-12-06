@@ -77,7 +77,8 @@ Sizes are in pixels, as Live's interface is drawn; browser zoom still scales the
 - `--font`: the system sans. Numbers sit in tabular numerals: ids, the date, the
   count and the details.
 - `--text-sm` 11 px for details, displays and notes; `--text-md` 12 px for
-  titles; `--text-lg` 14 px for a page's name; `--leading` 1.35.
+  titles; `--text-lg` 14 px for a page's name; `--text-xl` 18 px for an issue page's
+  title, the one place a title is read on its own; `--leading` 1.35.
 - `--space-1` to `--space-4`: 4 to 16 px in steps of 4.
 - `--control-height` 20 px for displays, the page's name and an icon's square;
   `--row-height` 28 px, the least a row takes.
@@ -154,8 +155,13 @@ internal/web/
   day; the panel's holds only the count. The name is never lit: the accent would show
   every day and read as urgent.
 - **Row** (`issue`): on the view, at least a row high, separated by a line. Its
-  priority, its id in bold, as a prefix to the title, and the title share a first
-  line a control high, so they sit level even when the title wraps. A row with no
+  priority, its id in bold, its status, a preview and the title share a first
+  line a control high, so they sit level even when the title wraps. The id takes a
+  column four digits wide, its digits one width and right-aligned, so the status and
+  title line up for ids up to 9999. The title opens the issue's page; the preview, a
+  small eye named "Preview issue 7" just before it, shows the issue in the side panel
+  instead, and carries the selected row's `aria-current`. A click on the preview with
+  a modifier key or the middle button opens the page in a new tab, as any link would. A row with no
   priority shows a muted dash in the same square, so the ids stay aligned. A row's state is said in
   its details, never by changing the row's own background or edges, which reads as
   a pressed button, or by boxing a detail, which clutters the line. The one
@@ -164,9 +170,9 @@ internal/web/
   fill moves nothing, where bold would widen the title and rewrap it. Waiting and the
   people waited on are in the waiting colour; an overdue due date and what blocks
   the issue are in the alert colour; the project carries its colour. The title is a
-  link to the issue's page that, with script, selects the issue in the issue panel
+  link to the issue's page; the row's preview selects the issue in the issue panel
   instead; the selected issue's row takes the
-  selected colour (`issue--opened`, see above) and its title carries `aria-current`. A row shows only the
+  selected colour (`issue--opened`, see above) and its preview carries `aria-current`. A row shows only the
   properties in effect, short by default (see Display); everything else about the
   issue is in its panel. A doing
   issue's details start with since when it has been doing, in plain text, as the
@@ -198,7 +204,7 @@ internal/web/
   issue, its status glyph as a mark, its id and its title, muted on the view, with
   nothing to act on. It is a record of the day, not a list to work from.
 
-- **Issue panel** (`issuePanel`): one issue whole, an `<aside>` named by its heading,
+- **Issue panel** (`issuePanel`): an issue's properties, an `<aside>` named by its heading,
   under the view header on the list's right, level with the list's top. It is always
   there unless hidden: it holds the issue selected on the page, else, on a page load,
   the view's remembered selection or the list's first issue (`issue-panel--auto`, its
@@ -213,9 +219,13 @@ internal/web/
   ("No project", "Not snoozed"), and never status, priority or the pick, which the
   head and the actions already say (a pick carried over from an earlier day says its
   day beside unpick); then boxes, each under a small-capitals heading, for
-  links, notes in full, the parent, the sub-issues and how many are closed, the
-  relations (a blocker in the alert colour) and the comments. Parent, sub-issues and
-  relations select that issue, as a row's title does. The boxes are `div`s, so the
+  links, the parent, how many sub-issues are closed, and the relations (a blocker in
+  the alert colour); then, when the issue has notes or comments, a line naming them
+  ("Notes and 2 comments") that links to the issue page, which holds them. Its notes,
+  sub-issue list and comments are the page's, not the panel's, so it stays short
+  beside a list. Parent and relations select that issue, as a row's preview does. The
+  panel's content is `issueProperties`, the part the issue page draws beside its main
+  column too. The boxes are `div`s, so the
   list panel stays the page's one `section`. The actions' menus have ids of their own
   (`priority-menu-7-panel`), so they never share one with the row's, and their forms
   swap `#list`, as no section holds them. Hidden, the page draws an empty, `hidden`
@@ -345,7 +355,7 @@ the way it was last left, while any address with a query shows exactly what it n
 and saves nothing, nor does an action's redirect back to the view.
 
 **Selecting an issue.** The selected issue is page state, never in the address. A
-row's title and the panel's issue links are links to the issue's page (`/issues/7`),
+row's preview and the panel's issue links are links to the issue's page (`/issues/7`),
 so a page without script opens it, carrying `hx-get` to the panel's route
 (`/issues/7/panel`), `hx-target="#issue-panel"`, `hx-sync="#issue-panel:replace"`, no
 push, `Todos-View-Choice`, and `data-select` with the id. The route answers the panel
@@ -581,8 +591,19 @@ band, so a pick, a status or priority change or a filter refreshes it with the l
 the issue `Todos-Issue` names.
 
 **The issue page.** `GET /issues/7` is the issue whole at an address of its own, the
-one to share: the shell with no view current, and a `section#issue` drawn by the
-panel's parts (`issueBody`), the title as the page's `h1`, without Close or the toggle.
+one to share, where it is read in full: the shell with no view current, and a
+`section#issue`. A header bar in the view header's classes comes first, a trail
+(Issues, the project, the id and title, the last marked current) and no actions, so
+they appear once, in the panel. Under it the main column (`issueMain`, on the view's
+background with a thin line) opens on the title at `--text-xl` as the page's `h1`, the
+notes read under it as the body, the links under them, then the sub-issues with how
+many are closed and the comments under the panel's box headings. Beside it on the
+right, `--panel-width` wide and level with its top, is the properties part as a list's
+panel draws it (`issueProperties`), actions and all, without the links, the id and
+title, Close, the toggle, the Open link or the notes line, sticky as the column
+scrolls. At shell widths of 1000px or less the header, the properties and the
+column stack in that order. It is all one section, so an action's answer refreshes
+it.
 Its actions are a third placement of a row's: menus named for the page
 (`priority-menu-7-page`), forms targeting `#issue`, and `next` the page's address, which
 `returnPath` accepts (an issue page and nothing more under `/issues/`). A request htmx

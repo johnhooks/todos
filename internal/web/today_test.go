@@ -146,11 +146,11 @@ func TestToday(t *testing.T) {
 		s := newSite(t)
 		noted := s.pick(store.NewIssue{Title: "noted", Notes: "Approved, has conflicts.\nAfter the rebase it goes to QA."})
 		bare := s.pick(store.NewIssue{Title: "bare"})
-		if panel := issuePanelOf(s.selectFrom("/today", noted).body); !strings.Contains(panel, `<p class="issue-panel__notes">Approved, has conflicts.`+"\n"+`After the rebase it goes to QA.</p>`) {
-			t.Errorf("panel with notes:\n%s", panel)
+		if page := s.get(fmt.Sprintf("/issues/%d", noted)).body; !strings.Contains(page, `<p class="issue-main__notes">Approved, has conflicts.`+"\n"+`After the rebase it goes to QA.</p>`) {
+			t.Errorf("page with notes:\n%s", page)
 		}
-		if panel := issuePanelOf(s.selectFrom("/today", bare).body); !strings.Contains(panel, `<p class="issue-panel__none">No notes</p>`) {
-			t.Errorf("panel without notes:\n%s", panel)
+		if page := s.get(fmt.Sprintf("/issues/%d", bare)).body; !strings.Contains(page, `<p class="issue-panel__none">No notes</p>`) {
+			t.Errorf("page without notes:\n%s", page)
 		}
 	})
 

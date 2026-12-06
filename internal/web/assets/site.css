@@ -77,6 +77,7 @@
   --text-sm: 11px;
   --text-md: 12px;
   --text-lg: 14px;
+  --text-xl: 18px;
   --leading: 1.35;
 
   --space-1: 4px;
@@ -405,11 +406,46 @@ body {
   padding-block: calc((var(--control-height) - 1lh) / 2);
 }
 
+/* The id sits between priority and status in a column four digits wide, its
+   digits all one width, so ids up to 9999 line up and the status and title
+   never move. */
 .issue__id {
+  min-width: 4ch;
   color: var(--color-muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   font-weight: bold;
+  text-align: right;
+}
+
+/* The preview shows an issue in the side panel in one click beside its title,
+   which opens the issue's page; a bare icon a control high, its touch area a
+   row tall. */
+.issue__preview {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  color: var(--color-muted);
+}
+
+.issue__preview::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--control-height) - var(--row-height)) / 2) 0;
+}
+
+.issue__preview:hover,
+.issue__preview:focus-visible,
+.issue__preview[aria-current] {
+  color: var(--color-text);
+}
+
+.issue__preview .icon {
+  width: calc(var(--icon-size) * 0.75);
+  height: calc(var(--icon-size) * 0.75);
 }
 
 .issue__title {
@@ -1659,18 +1695,108 @@ a.display-chip:hover {
   line-height: var(--control-height);
 }
 
-/* The issue page: the panel's parts as a page's content, at a panel's width,
-   in the flow rather than stuck beside a list. */
+/* The issue page: a header bar across the top, a trail to the issue, then a
+   main column where the issue is read and, on the right, the same properties
+   panel a list has, level with the column's top and staying in sight as the
+   column scrolls. Below the width where both fit, the header, the properties
+   and the column stack in that order. */
 .issue-page {
-  position: static;
-  max-height: none;
-  max-width: var(--page-width);
-  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--panel-width);
+  column-gap: var(--space-2);
+  align-items: start;
   scroll-margin-top: var(--space-2);
 }
 
-.issue-page .issue-panel__head {
-  padding-top: var(--space-3);
+.issue-page__header {
+  grid-column: 1 / -1;
+}
+
+/* The bar is a trail to the issue, a line high as a view's name is; the
+   issue's id and title end it. */
+.issue-page__trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  line-height: var(--control-height);
+}
+
+.issue-page__crumb {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+a.issue-page__crumb:hover {
+  text-decoration: underline;
+}
+
+.issue-page__crumb--current {
+  min-width: 0;
+  font-weight: bold;
+}
+
+.issue-page__step,
+.issue-page__id {
+  color: var(--color-muted);
+}
+
+.issue-page__id {
+  margin-right: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The main column opens on the title, large, and the notes read under it as
+   the body, at the size titles are read. */
+.issue-main__title {
+  margin: 0;
+  padding: var(--space-4) var(--space-4) var(--space-2);
+  font-size: var(--text-xl);
+  line-height: var(--leading);
+}
+
+.issue-main__body {
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.issue-main__body p {
+  margin: 0;
+}
+
+.issue-main__notes {
+  font-size: var(--text-md);
+  white-space: pre-wrap;
+}
+
+.issue-main .issue-panel__box {
+  padding-inline: var(--space-4);
+}
+
+.issue-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-view);
+}
+
+.issue-panel__more {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+@container (max-width: 1000px) {
+  .issue-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .issue-page__properties {
+    grid-row: 2;
+    position: static;
+    max-height: none;
+    margin-bottom: var(--space-2);
+  }
 }
 
 /* Close is the toggle's form, drawn as the text link it reads as. */
@@ -2188,6 +2314,10 @@ body:has(.design) {
 
 .design__sample--text-lg {
   font-size: var(--text-lg);
+}
+
+.design__sample--text-xl {
+  font-size: var(--text-xl);
 }
 
 .design__sample--leading {

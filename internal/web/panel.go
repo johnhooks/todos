@@ -21,6 +21,10 @@ import (
 // else the list's first; hidden, it is the empty slot a selection swaps.
 type panelData struct {
 	ID int64
+	// ProjectID and ProjectName are the issue's project, for the issue page's
+	// trail; none for no project.
+	ProjectID   int64
+	ProjectName string
 	// Missing says the issue does not exist, and Deleted that it is deleted;
 	// either draws only that, and Close. Empty is the panel of a list with no
 	// issue to show.
@@ -76,6 +80,22 @@ func (d panelData) Heading() string {
 	return d.Title
 }
 
+// more names what only the issue page holds, its notes and comments, for the
+// panel's line pointing there; empty when it has neither.
+func (d panelData) more() string {
+	var parts []string
+	if d.Notes != "" {
+		parts = append(parts, "Notes")
+	}
+	switch n := len(d.Comments); {
+	case n == 1:
+		parts = append(parts, "1 comment")
+	case n > 1:
+		parts = append(parts, fmt.Sprintf("%d comments", n))
+	}
+	return strings.Join(parts, " and ")
+}
+
 // announcement is the panel read aloud once it is swapped in.
 func (d panelData) announcement() string {
 	switch {
@@ -123,7 +143,7 @@ type panelComment struct {
 // newPanel is d whole on now's day, its actions returning to ret and placed
 // in the panel or, for the issue page, the page.
 func newPanel(d store.IssueDetail, now time.Time, color store.ProjectColor, ret string, place string) panelData {
-	p := panelData{ID: d.ID, Title: d.Title, Status: d.Status, Priority: d.Priority, Notes: d.Notes, Close: hideToggle(ret), Live: true, Page: place == placePage}
+	p := panelData{ID: d.ID, ProjectID: d.ProjectID, ProjectName: d.ProjectName, Title: d.Title, Status: d.Status, Priority: d.Priority, Notes: d.Notes, Close: hideToggle(ret), Live: true, Page: place == placePage}
 	p.Row = newIssueRow(d, now, color, func(string) bool { return false })
 	p.Row.Return, p.Row.Place = ret, place
 	p.Properties = panelProperties(d, now, color)

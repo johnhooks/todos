@@ -121,6 +121,18 @@ function focusChoice(kept) {
   if (choice) choice.focus({ preventScroll: true });
 }
 
+// A row's preview selects its issue, but it is also a link to the issue's
+// page, so a click that asks for a new tab or window (a modifier key or the
+// middle button) is kept from htmx and left to the browser.
+document.addEventListener(
+  "click",
+  (evt) => {
+    if (!(evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.button === 1)) return;
+    if (evt.target.closest("a[data-select]")) evt.stopPropagation();
+  },
+  true,
+);
+
 htmx.defineExtension("todos", {
   // Returning false would cancel the event, so nothing is returned.
   onEvent(name, evt) {
