@@ -1841,6 +1841,7 @@ a.issue-page__crumb:hover {
   color: var(--color-muted);
   font-variant-numeric: tabular-nums;
   font-weight: bold;
+  white-space: nowrap;
 }
 
 .issue-panel__id {
